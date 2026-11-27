@@ -209,14 +209,16 @@ class ScheduleViewModel @Inject constructor(private val repository: ScheduleRepo
         }
     }
 
-    fun openCreateCourse() {
+    fun openCreateCourse(defaultDay: Int = 1, defaultStartSection: Int = 1) {
         val ready = uiState.value as? ScheduleUiState.Ready ?: return
         val config = ready.week.semester.config ?: return
         val currentWeek = ready.week.schedule.week
         _formState.value = CourseFormState.Create(
             semesterId = ready.week.semester.id,
             config = config,
+            defaultDay = defaultDay.coerceIn(1, 7),
             defaultWeek = currentWeek,
+            defaultStartSection = defaultStartSection.coerceIn(1, config.totalSections),
         )
     }
 

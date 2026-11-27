@@ -80,7 +80,7 @@ class UiAdaptationTest {
         }
         compose.onNodeWithTag("schedule_import").assertDoesNotExist()
         compose.onNodeWithTag("week_title").assertIsDisplayed()
-        compose.onNodeWithTag("week_switch_bar").assertIsDisplayed()
+        compose.onNodeWithTag("schedule_more_actions").assertIsDisplayed()
         compose.onNodeWithTag("overlap_1_1").assertIsDisplayed()
             .assertContentDescriptionContains("同一时段2门课程", substring = true)
         saveScreenshot("ui-narrow-dark-font-fixture.png", frameOnly = true)

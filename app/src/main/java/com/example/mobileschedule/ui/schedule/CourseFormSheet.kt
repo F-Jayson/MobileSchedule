@@ -77,6 +77,7 @@ sealed interface CourseFormState {
         val config: SemesterConfig,
         val defaultDay: Int = 1,
         val defaultWeek: Int = 1,
+        val defaultStartSection: Int = 1,
     ) : CourseFormState
     data class Edit(
         val arrangement: CourseArrangement,
@@ -134,7 +135,11 @@ fun CourseFormSheet(
         )
     }
     var startSection by remember(formState) {
-        mutableIntStateOf(initialArrangement?.startSection?.coerceIn(1, config.totalSections) ?: 1)
+        val defaultStart = when (formState) {
+            is CourseFormState.Create -> formState.defaultStartSection.coerceIn(1, config.totalSections)
+            else -> 1
+        }
+        mutableIntStateOf(initialArrangement?.startSection?.coerceIn(1, config.totalSections) ?: defaultStart)
     }
     var endSection by remember(formState) {
         mutableIntStateOf(

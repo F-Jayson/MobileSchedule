@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,6 +118,7 @@ import com.example.mobileschedule.data.rules.CourseSlotState
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.schedule.export.ScheduleExportSheet
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
@@ -175,6 +177,7 @@ internal fun calculateDisplayedDays(
 fun ScheduleRoute(
     onConfigure: () -> Unit,
     onSettings: () -> Unit,
+    onDisplaySettings: () -> Unit = {},
     onImport: () -> Unit,
     initialArrangementId: Long? = null,
     onClearInitialArrangementId: () -> Unit = {},
@@ -213,7 +216,8 @@ fun ScheduleRoute(
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
         onCourseClick = viewModel::showCourseDetail,
         onDismissDetail = viewModel::closeCourseDetail,
-        onAddCourse = viewModel::openCreateCourse,
+        onAddCourse = { viewModel.openCreateCourse() },
+        onEmptySlotClick = { day, section -> viewModel.openCreateCourse(day, section) },
         onEditCourse = viewModel::openEditCourse,
         onCopyCourse = viewModel::openCopyCourse,
         onDeleteCourse = { id -> viewModel.deleteCourse(id) },
@@ -222,6 +226,7 @@ fun ScheduleRoute(
         onCheckConflict = { draft, excludingId -> viewModel.checkConflict(draft, excludingId) },
         onConfigure = onConfigure,
         onSettings = onSettings,
+        onDisplaySettings = onDisplaySettings,
         onImport = onImport,
         onRetry = viewModel::retry,
         onCreateTask = { title, content, deadline, type ->
@@ -242,6 +247,7 @@ fun ScheduleScreen(
     formState: CourseFormState = CourseFormState.Closed,
     displayOptions: ScheduleDisplayOptions = ScheduleDisplayOptions(),
     isExpandedOverride: Boolean? = null,
+    currentTime: LocalTime = LocalTime.now(),
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
     onSelectWeek: (Int) -> Unit = {},
@@ -249,6 +255,7 @@ fun ScheduleScreen(
     onCourseClick: (Long) -> Unit = {},
     onDismissDetail: () -> Unit = {},
     onAddCourse: () -> Unit = {},
+    onEmptySlotClick: (Int, Int) -> Unit = { _, _ -> },
     onEditCourse: (CourseArrangement) -> Unit = {},
     onCopyCourse: (CourseArrangement) -> Unit = {},
     onDeleteCourse: (Long) -> Unit = {},
@@ -260,6 +267,7 @@ fun ScheduleScreen(
     onCheckConflict: suspend (ArrangementDraft, Long?) -> List<CourseArrangement> = { _, _ -> emptyList() },
     onConfigure: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onDisplaySettings: () -> Unit = {},
     onImport: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
@@ -299,8 +307,10 @@ fun ScheduleScreen(
             onSecondary = onSettings,
         )
         is ScheduleUiState.Ready -> {
-            var showWeekPicker by remember { mutableStateOf(false) }
+            var showWeekStrip by remember { mutableStateOf(false) }
             var showExportSheet by remember { mutableStateOf(false) }
+            val hasWeekendCourses = state.week.schedule.arrangements.any { it.dayOfWeek in 6..7 }
+            val effectiveShowWeekend = displayOptions.shouldShowWeekendFor(hasWeekendCourses)
             BoxWithConstraints(Modifier.fillMaxSize().testTag("schedule_container")) {
                 val isExpanded = isExpandedOverride ?: (maxWidth >= 840.dp)
                 if (isExpanded) {
@@ -322,34 +332,40 @@ fun ScheduleScreen(
                     Column(Modifier.fillMaxSize()) {
                         ScheduleSemesterHeader(
                             state = state,
-                            showWeekend = displayOptions.showWeekend,
+                            showWeekend = effectiveShowWeekend,
                             hasWallpaper = displayOptions.wallpaperPath != null,
                             isWallpaperDark = displayOptions.isWallpaperDark,
+                            isWeekStripExpanded = showWeekStrip,
+                            onToggleWeekStrip = { showWeekStrip = !showWeekStrip },
+                            onPreviousWeek = onPreviousWeek,
+                            onNextWeek = onNextWeek,
+                            onSelectWeek = {
+                                onSelectWeek(it)
+                                showWeekStrip = false
+                            },
+                            onReturnToCurrentWeek = {
+                                onReturnToCurrentWeek()
+                                showWeekStrip = false
+                            },
                             onImport = onImport,
                             onAddCourse = onAddCourse,
                             onExportImage = { showExportSheet = true },
+                            onDisplaySettings = onDisplaySettings,
                         )
                         Box(Modifier.weight(1f)) {
                             WeekScheduleGrid(
                                 state.week, state.today, onCourseClick,
                                 displayOptions = displayOptions,
                                 unfinishedTaskCounts = state.unfinishedTaskCounts,
-                                onWeekTitleClick = { showWeekPicker = true },
+                                currentTime = currentTime,
+                                onWeekTitleClick = { showWeekStrip = !showWeekStrip },
+                                onEmptySlotClick = onEmptySlotClick,
                                 onPreviousWeek = onPreviousWeek, onNextWeek = onNextWeek,
                             )
                         }
-                        ScheduleWeekControls(
-                            state = state,
-                            hasWallpaper = displayOptions.wallpaperPath != null,
-                            isWallpaperDark = displayOptions.isWallpaperDark,
-                            onPreviousWeek = onPreviousWeek,
-                            onNextWeek = onNextWeek,
-                            onReturnToCurrentWeek = onReturnToCurrentWeek,
-                        )
                     }
                 }
             }
-            if (showWeekPicker) WeekPickerDialog(state, onSelectWeek) { showWeekPicker = false }
             ScheduleExportSheet(
                 isOpen = showExportSheet,
                 activeWeek = state.week,
@@ -440,7 +456,9 @@ fun WeekScheduleGrid(
     onCourseClick: (Long) -> Unit = {},
     displayOptions: ScheduleDisplayOptions = ScheduleDisplayOptions(),
     unfinishedTaskCounts: Map<Long, Int> = emptyMap(),
+    currentTime: LocalTime = LocalTime.now(),
     onWeekTitleClick: () -> Unit = {},
+    onEmptySlotClick: (Int, Int) -> Unit = { _, _ -> },
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
 ) {
@@ -514,17 +532,36 @@ fun WeekScheduleGrid(
             )
         }
 
+        val displayedWeekSchedule = getWeekSchedule(displayedWeek)
+        val hasWeekendCourses = displayedWeekSchedule.arrangements.any { it.dayOfWeek in 6..7 }
+        val effectiveShowWeekend = displayOptions.shouldShowWeekendFor(hasWeekendCourses)
+        val effectiveDisplayOptions = remember(displayOptions, effectiveShowWeekend) {
+            if (displayOptions.showWeekend == effectiveShowWeekend) displayOptions
+            else displayOptions.copy(showWeekend = effectiveShowWeekend)
+        }
+        val displayedDaysCurrent = remember(displayedWeek, config.firstWeekMonday, effectiveShowWeekend, displayOptions.firstDayOfWeek) {
+            calculateDisplayedDays(
+                firstWeekMonday = config.firstWeekMonday,
+                weekNum = displayedWeek,
+                showWeekend = effectiveShowWeekend,
+                firstDayOfWeek = displayOptions.firstDayOfWeek,
+            )
+        }
+        val isTodayInDisplayedWeek = displayedDaysCurrent.any { it.date == today }
+        val timeIndicator = remember(currentTime, config, isTodayInDisplayedWeek) {
+            if (isTodayInDisplayedWeek) ScheduleTimeIndicatorHelper.compute(currentTime, config) else null
+        }
+
         val headerHeight = (44.dp * fontScale).coerceAtMost(78.dp)
         val availableBodyHeight = (maxHeight - headerHeight).coerceAtLeast(0.dp)
         val rowHeight = (availableBodyHeight / config.totalSections)
             .coerceIn(52.dp * fontScale, sectionHeight * fontScale)
-        val dayCount = if (displayOptions.showWeekend) 7 else 5
+        val dayCount = if (effectiveShowWeekend) 7 else 5
         val dayWidth = (maxWidth - rulerWidth) / dayCount
         val gridWidth = dayWidth * dayCount
         val gridHeight = rowHeight * config.totalSections
         val compactHeader = dayWidth < 45.dp || fontScale > 1.3f
         val gridWidthPx = with(density) { gridWidth.toPx() }
-        val hasWeekendCourses = getWeekSchedule(displayedWeek).arrangements.any { it.dayOfWeek in 6..7 }
 
         Column(
             Modifier.fillMaxSize()
@@ -596,35 +633,40 @@ fun WeekScheduleGrid(
                     )
                 }
         ) {
-            // Header row containing week title button and seven days
+            // Header row containing month label and day headers
             Row(
                 Modifier.fillMaxWidth().height(headerHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.width(rulerWidth)) {
+                    val monthNum = displayedWeekSchedule.monday.monthValue
                     TextButton(
                         onClick = onWeekTitleClick,
-                        modifier = Modifier.fillMaxWidth().testTag("week_title"),
+                        modifier = Modifier.fillMaxWidth().testTag("week_month_label"),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                     ) {
                         AnimatedContent(
-                            targetState = displayedWeek,
+                            targetState = monthNum,
                             transitionSpec = {
-                                (fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.85f, animationSpec = tween(220)))
-                                    .togetherWith(fadeOut(animationSpec = tween(180)) + scaleOut(targetScale = 1.15f, animationSpec = tween(180)))
+                                (fadeIn(animationSpec = tween(200)) + scaleIn(initialScale = 0.88f, animationSpec = tween(200)))
+                                    .togetherWith(fadeOut(animationSpec = tween(160)) + scaleOut(targetScale = 1.1f, animationSpec = tween(160)))
                             },
-                            label = "week_title_transition",
-                        ) { currentWeek ->
+                            label = "week_month_transition",
+                        ) { m ->
                             Text(
-                                "${currentWeek}\n周",
+                                "${m}\n月",
                                 textAlign = TextAlign.Center,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = if (displayOptions.wallpaperPath != null && displayOptions.isWallpaperDark) {
+                                    Color.White.copy(alpha = 0.9f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 13.sp),
                             )
                         }
                     }
-                    if (!displayOptions.showWeekend && hasWeekendCourses) {
+                    if (!effectiveShowWeekend && hasWeekendCourses) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -650,12 +692,12 @@ fun WeekScheduleGrid(
                     val offset = dragOffset.value
                     // 当前周日期
                     WeekHeaderRow(
-                        schedule = getWeekSchedule(displayedWeek),
+                        schedule = displayedWeekSchedule,
                         firstWeekMonday = config.firstWeekMonday,
                         today = today,
                         dayWidth = dayWidth,
                         compactHeader = compactHeader,
-                        displayOptions = displayOptions,
+                        displayOptions = effectiveDisplayOptions,
                         isCurrentPage = true,
                         modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { translationX = offset }
                             .testTag("week_header"),
@@ -668,7 +710,7 @@ fun WeekScheduleGrid(
                             today = today,
                             dayWidth = dayWidth,
                             compactHeader = compactHeader,
-                            displayOptions = displayOptions,
+                            displayOptions = effectiveDisplayOptions,
                             isCurrentPage = false,
                             modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { translationX = offset + gridWidthPx },
                         )
@@ -681,7 +723,7 @@ fun WeekScheduleGrid(
                             today = today,
                             dayWidth = dayWidth,
                             compactHeader = compactHeader,
-                            displayOptions = displayOptions,
+                            displayOptions = effectiveDisplayOptions,
                             isCurrentPage = false,
                             modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { translationX = offset - gridWidthPx },
                         )
@@ -696,26 +738,44 @@ fun WeekScheduleGrid(
                 // Left ruler column
                 Column(Modifier.width(rulerWidth)) {
                     repeat(config.totalSections) { index ->
-                        val interval = ScheduleDisplayDefaults.forSection(config, index + 1)
+                        val sectionNumber = index + 1
+                        val interval = ScheduleDisplayDefaults.forSection(config, sectionNumber)
+                        val isActiveSection = timeIndicator?.activeSection == sectionNumber
                         Column(
                             Modifier.height(rowHeight).fillMaxWidth().padding(top = 5.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            val sectionNumColor = if (displayOptions.wallpaperPath != null) {
-                                if (displayOptions.isWallpaperDark) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.85f)
-                            } else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                            val sectionTimeColor = if (displayOptions.wallpaperPath != null) {
-                                if (displayOptions.isWallpaperDark) Color.White.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.65f)
-                            } else MaterialTheme.colorScheme.outline
-                            Text(
-                                "${index + 1}",
-                                fontWeight = FontWeight.SemiBold,
-                                color = sectionNumColor,
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                            )
+                            val sectionNumColor = when {
+                                isActiveSection -> MaterialTheme.colorScheme.onPrimary
+                                displayOptions.wallpaperPath != null -> if (displayOptions.isWallpaperDark) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.85f)
+                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                            }
+                            val sectionTimeColor = when {
+                                isActiveSection -> MaterialTheme.colorScheme.primary
+                                displayOptions.wallpaperPath != null -> if (displayOptions.isWallpaperDark) Color.White.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.65f)
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+                            Box(
+                                modifier = if (isActiveSection) {
+                                    Modifier
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        .testTag("active_section_badge_$sectionNumber")
+                                } else {
+                                    Modifier
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "$sectionNumber",
+                                    fontWeight = if (isActiveSection) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = sectionNumColor,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                                )
+                            }
                             Text(
                                 interval?.let { "${it.start.format(timeFormat)}\n${it.end.format(timeFormat)}" } ?: "—",
-                                modifier = Modifier.testTag("section_time_${index + 1}"),
+                                modifier = Modifier.testTag("section_time_$sectionNumber"),
                                 textAlign = TextAlign.Center,
                                 color = sectionTimeColor,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
@@ -733,17 +793,19 @@ fun WeekScheduleGrid(
                     // 当前周网格及课程
                     Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset }) {
                         WeekScheduleContent(
-                            schedule = getWeekSchedule(displayedWeek),
+                            schedule = displayedWeekSchedule,
                             today = today,
                             config = config,
                             dayWidth = dayWidth,
                             rowHeight = rowHeight,
                             gridWidth = gridWidth,
                             gridHeight = gridHeight,
-                            displayOptions = displayOptions,
+                            displayOptions = effectiveDisplayOptions,
                             unfinishedTaskCounts = unfinishedTaskCounts,
+                            timeIndicator = timeIndicator,
                             isCurrentPage = true,
                             onCourseClick = onCourseClick,
+                            onEmptySlotClick = onEmptySlotClick,
                             onOverlappingClick = { overlappingCourses = it },
                         )
                     }
@@ -759,10 +821,12 @@ fun WeekScheduleGrid(
                                 rowHeight = rowHeight,
                                 gridWidth = gridWidth,
                                 gridHeight = gridHeight,
-                                displayOptions = displayOptions,
+                                displayOptions = effectiveDisplayOptions,
                                 unfinishedTaskCounts = unfinishedTaskCounts,
+                                timeIndicator = null,
                                 isCurrentPage = false,
                                 onCourseClick = onCourseClick,
+                                onEmptySlotClick = { _, _ -> },
                                 onOverlappingClick = { overlappingCourses = it },
                             )
                         }
@@ -779,10 +843,12 @@ fun WeekScheduleGrid(
                                 rowHeight = rowHeight,
                                 gridWidth = gridWidth,
                                 gridHeight = gridHeight,
-                                displayOptions = displayOptions,
+                                displayOptions = effectiveDisplayOptions,
                                 unfinishedTaskCounts = unfinishedTaskCounts,
+                                timeIndicator = null,
                                 isCurrentPage = false,
                                 onCourseClick = onCourseClick,
+                                onEmptySlotClick = { _, _ -> },
                                 onOverlappingClick = { overlappingCourses = it },
                             )
                         }
@@ -916,11 +982,14 @@ private fun WeekScheduleContent(
     gridHeight: Dp,
     displayOptions: ScheduleDisplayOptions,
     unfinishedTaskCounts: Map<Long, Int> = emptyMap(),
+    timeIndicator: CurrentTimeIndicator? = null,
     isCurrentPage: Boolean,
     onCourseClick: (Long) -> Unit,
+    onEmptySlotClick: (Int, Int) -> Unit,
     onOverlappingClick: (List<CourseArrangement>) -> Unit,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val displayedDays = remember(schedule.week, config.firstWeekMonday, displayOptions.showWeekend, displayOptions.firstDayOfWeek) {
         calculateDisplayedDays(
             firstWeekMonday = config.firstWeekMonday,
@@ -938,9 +1007,31 @@ private fun WeekScheduleContent(
         schedule.arrangements
     }
 
-    Box(Modifier.width(gridWidth).height(gridHeight)) {
+    val dayWidthPx = with(density) { dayWidth.toPx() }
+    val rowHeightPx = with(density) { rowHeight.toPx() }
+
+    Box(
+        Modifier
+            .width(gridWidth)
+            .height(gridHeight)
+            .then(
+                if (isCurrentPage) {
+                    Modifier.pointerInput(displayedDays, config.totalSections, dayWidthPx, rowHeightPx) {
+                        detectTapGestures { tapOffset ->
+                            if (dayWidthPx > 0f && rowHeightPx > 0f) {
+                                val col = (tapOffset.x / dayWidthPx).toInt().coerceIn(0, displayedDays.lastIndex)
+                                val sec = ((tapOffset.y / rowHeightPx).toInt() + 1).coerceIn(1, config.totalSections)
+                                val dayOfWeek = displayedDays[col].dayOfWeek
+                                onEmptySlotClick(dayOfWeek, sec)
+                            }
+                        }
+                    }
+                } else Modifier
+            )
+    ) {
         WeekGridLines(
             gridWidth, gridHeight, dayWidth, rowHeight, config.totalSections, columnCount, todayColumnIndex,
+            timeIndicator = timeIndicator,
             hasWallpaper = displayOptions.wallpaperPath != null,
             isWallpaperDark = displayOptions.isWallpaperDark,
         )
@@ -1032,30 +1123,58 @@ private fun WeekGridLines(
     sectionCount: Int,
     columnCount: Int,
     todayIndex: Int?,
+    timeIndicator: CurrentTimeIndicator? = null,
     hasWallpaper: Boolean = false,
     isWallpaperDark: Boolean = false,
 ) {
     val lineColor = if (hasWallpaper) {
         if (isWallpaperDark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.14f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
     }
-    val todayColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+    val periodDividerColor = if (hasWallpaper) {
+        if (isWallpaperDark) Color.White.copy(alpha = 0.36f) else Color.Black.copy(alpha = 0.24f)
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.26f)
+    }
+    val todayColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+    val nowIndicatorColor = MaterialTheme.colorScheme.primary
     Canvas(Modifier.width(gridWidth).height(gridHeight)) {
         if (todayIndex != null) {
             drawRect(
                 todayColor,
                 topLeft = Offset(dayWidth.toPx() * todayIndex, 0f),
-                size = androidx.compose.ui.geometry.Size(dayWidth.toPx(), size.height),
+                size = Size(dayWidth.toPx(), size.height),
             )
         }
         for (day in 0..columnCount) {
             val x = dayWidth.toPx() * day
-            drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 0.8.dp.toPx())
+            drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 0.75.dp.toPx())
         }
         for (section in 0..sectionCount) {
             val y = rowHeight.toPx() * section
-            drawLine(lineColor, Offset(0f, y), Offset(size.width, y), 0.8.dp.toPx())
+            val isPeriodBoundary = (section == 4 && sectionCount > 4) || (section == 8 && sectionCount > 8)
+            if (isPeriodBoundary) {
+                drawLine(periodDividerColor, Offset(0f, y), Offset(size.width, y), 1.4.dp.toPx())
+            } else {
+                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), 0.75.dp.toPx())
+            }
+        }
+        if (todayIndex != null && timeIndicator != null) {
+            val lineY = (timeIndicator.sectionPosition * rowHeight.toPx()).coerceIn(2f, size.height - 2f)
+            val startX = dayWidth.toPx() * todayIndex
+            val endX = startX + dayWidth.toPx()
+            drawLine(
+                color = nowIndicatorColor,
+                start = Offset(startX, lineY),
+                end = Offset(endX, lineY),
+                strokeWidth = 2.dp.toPx(),
+            )
+            drawCircle(
+                color = nowIndicatorColor,
+                radius = 3.5.dp.toPx(),
+                center = Offset(startX + 3.5.dp.toPx(), lineY),
+            )
         }
     }
 }
@@ -1141,7 +1260,7 @@ private fun WeekGridCard(
         } else {
             Color.White.copy(alpha = 0.65f)
         }
-        Modifier.border(0.6.dp, glassHighlight, RoundedCornerShape(8.dp))
+        Modifier.border(0.6.dp, glassHighlight, RoundedCornerShape(10.dp))
     } else Modifier
 
     val borderModifier = if (isInactive) {
@@ -1154,7 +1273,7 @@ private fun WeekGridCard(
                 color = borderColor,
                 topLeft = Offset(halfStroke, halfStroke),
                 size = Size(size.width - strokeWidth, size.height - strokeWidth),
-                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
                 style = Stroke(width = strokeWidth, pathEffect = dashEffect),
             )
         }
@@ -1163,28 +1282,43 @@ private fun WeekGridCard(
     Card(
         modifier = Modifier
             .offset(
-                x = dayWidth * columnIndex + dayWidth / laneCount * lane + 2.dp,
-                y = rowHeight * (slot.startSection - 1) + 3.dp,
+                x = dayWidth * columnIndex + dayWidth / laneCount * lane + 1.5.dp,
+                y = rowHeight * (slot.startSection - 1) + 2.dp,
             )
-            .width(dayWidth / laneCount - 4.dp)
-            .height(rowHeight * slot.sectionSpan - 6.dp)
+            .width(dayWidth / laneCount - 3.dp)
+            .height(rowHeight * slot.sectionSpan - 4.dp)
             .then(if (enableTag) Modifier.testTag(tag) else Modifier)
             .alpha(cardAlpha)
             .then(borderModifier)
             .then(glassBorderModifier)
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description },
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
             containerColor = cardContainerColor,
             contentColor = textContrast.title,
         ),
     ) {
         Box(Modifier.fillMaxSize()) {
+            if (!isInactive) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .align(Alignment.TopCenter)
+                        .background(palette.accent.copy(alpha = 0.85f)),
+                )
+            }
             Column(
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                    .padding(
+                        start = 4.dp,
+                        end = if (unfinishedTaskCount > 0 && course != null) 12.dp else 4.dp,
+                        top = if (!isInactive) 5.dp else 3.dp,
+                        bottom = 3.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 if (course == null) {
                     Text(
@@ -1219,18 +1353,18 @@ private fun WeekGridCard(
                         color = textContrast.title,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                     )
-                    if (displayOptions.showLocation) {
+                    if (displayOptions.showLocation && !course.location.isNullOrBlank()) {
                         Text(
-                            course.location ?: "地点未提供",
+                            "@${course.location}",
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = textContrast.secondary,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
                         )
                     }
-                    if (displayOptions.showTeacher) {
+                    if (displayOptions.showTeacher && !course.teacher.isNullOrBlank()) {
                         Text(
-                            course.teacher ?: "教师未提供",
+                            course.teacher,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = textContrast.secondary,
@@ -1251,7 +1385,7 @@ private fun WeekGridCard(
             }
             if (unfinishedTaskCount > 0 && course != null) {
                 Surface(
-                    shape = RoundedCornerShape(topEnd = 8.dp, bottomStart = 6.dp),
+                    shape = RoundedCornerShape(topEnd = 10.dp, bottomStart = 6.dp),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier
                         .align(Alignment.TopEnd)

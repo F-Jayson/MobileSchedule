@@ -65,6 +65,7 @@ fun TodayRoute(
         state = uiState,
         onCourseClick = { viewModel.showCourseDetail(it) },
         onCountdownClick = { viewModel.openCountdownSheet() },
+        onToggleTaskCompletion = viewModel::toggleTaskCompletion,
         onConfigure = { onConfigure(null) },
         onSettings = onSettings,
         onImport = onImport,
@@ -133,6 +134,7 @@ fun TodayScreen(
     state: TodayUiState,
     onCourseClick: (Long) -> Unit = {},
     onCountdownClick: () -> Unit = {},
+    onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
     onConfigure: () -> Unit = {},
     onSettings: () -> Unit = {},
     onImport: () -> Unit = {},
@@ -162,8 +164,11 @@ fun TodayScreen(
                     unfinishedTasksByCourse = state.unfinishedTasksByCourse,
                     countdowns = state.countdowns,
                     primaryCountdown = state.primaryCountdown,
+                    allUpcomingTasks = state.allUpcomingTasks,
+                    tomorrowCourses = state.tomorrowCourses,
                     onCourseClick = onCourseClick,
                     onCountdownClick = onCountdownClick,
+                    onToggleTaskCompletion = onToggleTaskCompletion,
                     onConfigure = onConfigure,
                     onSettings = onSettings,
                     onImport = onImport,
@@ -180,8 +185,11 @@ private fun TodayContent(
     unfinishedTasksByCourse: Map<Long, List<CourseTask>> = emptyMap(),
     countdowns: List<CountdownTarget> = emptyList(),
     primaryCountdown: CountdownTarget? = null,
+    allUpcomingTasks: List<TodayTaskPreview> = emptyList(),
+    tomorrowCourses: List<CourseArrangement> = emptyList(),
     onCourseClick: (Long) -> Unit,
     onCountdownClick: () -> Unit = {},
+    onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
     onConfigure: () -> Unit,
     onSettings: () -> Unit,
     onImport: () -> Unit,
@@ -301,8 +309,11 @@ private fun TodayContent(
                     unfinishedTasksByCourse = unfinishedTasksByCourse,
                     countdowns = countdowns,
                     primaryCountdown = primaryCountdown,
+                    allUpcomingTasks = allUpcomingTasks,
+                    tomorrowCourses = tomorrowCourses,
                     onCourseClick = onCourseClick,
                     onCountdownClick = onCountdownClick,
+                    onToggleTaskCompletion = onToggleTaskCompletion,
                 )
             }
         }
@@ -378,17 +389,22 @@ private fun TodayReadyScheduleView(
     unfinishedTasksByCourse: Map<Long, List<CourseTask>> = emptyMap(),
     countdowns: List<CountdownTarget> = emptyList(),
     primaryCountdown: CountdownTarget? = null,
+    allUpcomingTasks: List<TodayTaskPreview> = emptyList(),
+    tomorrowCourses: List<CourseArrangement> = emptyList(),
     onCourseClick: (Long) -> Unit,
     onCountdownClick: () -> Unit = {},
+    onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
 ) {
     val dateText = schedule.date.format(DateTimeFormatter.ofPattern("M月d日"))
     val dayChinese = LunarCalendarHelper.dayOfWeekChinese(schedule.dayOfWeek)
     val lunar = LunarCalendarHelper.getLunarDateString(schedule.date)
+    val allClassesFinished = schedule.courses.isEmpty() || schedule.courses.all { it.status == CourseStatus.PAST }
+    var selectedCountdownIndex by remember { mutableIntStateOf(0) }
 
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)
             .testTag("today_header"),
     ) {
         Row(
@@ -454,53 +470,363 @@ private fun TodayReadyScheduleView(
         }
     }
 
-    if (schedule.courses.isEmpty()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            TodayEmptyCard(
-                title = "今天没有课",
-                message = if (schedule.dayOfWeek in 6..7) {
-                    "惬意的周末时光，好好放松休息一下，为新的一周积蓄能量吧！"
-                } else {
-                    "今天全天没有排课，给自己充充电，去图书馆看看书或者运动一下吧~"
-                },
-                badge = "轻松无课日",
-            )
-            if (countdowns.isNotEmpty()) {
-                var selectedIndex by remember { mutableIntStateOf(0) }
+    if (schedule.courses.isNotEmpty()) {
+        TodayStatusSummaryBanner(schedule.courses, currentTime)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            .testTag("today_course_list"),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (schedule.courses.isEmpty()) {
+            item(key = "today_empty_card") {
+                TodayEmptyCard(
+                    title = "今天没有课",
+                    message = if (schedule.dayOfWeek in 6..7) {
+                        "惬意的周末时光，好好放松休息一下，为新的一周积蓄能量吧！"
+                    } else {
+                        "今天全天没有排课，给自己充充电，去图书馆看看书或者运动一下吧~"
+                    },
+                    badge = "轻松无课日",
+                )
+            }
+        } else {
+            schedule.courses.forEachIndexed { index, item ->
+                if (index > 0) {
+                    val prev = schedule.courses[index - 1]
+                    val gap = TodayTimelineHelper.calculateBreakGap(prev.endTime, item.startTime)
+                    if (gap != null) {
+                        item(key = "break_gap_${prev.arrangement.id}_${item.arrangement.id}") {
+                            TodayBreakGapRow(gap = gap, index = index)
+                        }
+                    }
+                }
+                item(key = "course_${item.arrangement.id}") {
+                    TodayTimelineCourseRow(
+                        item = item,
+                        currentTime = currentTime,
+                        tasks = unfinishedTasksByCourse[item.arrangement.id] ?: emptyList(),
+                        isFirst = index == 0,
+                        isLast = index == schedule.courses.lastIndex,
+                        onClick = { onCourseClick(item.arrangement.id) },
+                    )
+                }
+            }
+        }
+
+        // Tomorrow schedule preview when today's classes are done or empty
+        if (allClassesFinished && tomorrowCourses.isNotEmpty()) {
+            item(key = "tomorrow_preview_card") {
+                TodayTomorrowPreviewCard(
+                    tomorrowCourses = tomorrowCourses,
+                    onCourseClick = onCourseClick,
+                )
+            }
+        }
+
+        // Cross-course upcoming tasks digest
+        if (allUpcomingTasks.isNotEmpty()) {
+            item(key = "upcoming_tasks_digest") {
+                TodayUpcomingTasksCard(
+                    tasks = allUpcomingTasks,
+                    onToggleComplete = onToggleTaskCompletion,
+                    onCourseClick = onCourseClick,
+                )
+            }
+        }
+
+        // Countdown encouragement card (always visible on both class days and free days)
+        if (countdowns.isNotEmpty()) {
+            item(key = "countdown_encouragement_card") {
                 TodayCountdownEncouragementCard(
                     countdowns = countdowns,
-                    selectedIndex = selectedIndex,
-                    onSelectIndex = { selectedIndex = it },
+                    selectedIndex = selectedCountdownIndex.coerceIn(0, countdowns.lastIndex),
+                    onSelectIndex = { selectedCountdownIndex = it },
                     onManageClick = onCountdownClick,
                 )
             }
         }
-    } else {
-        // Summary banner for ongoing / upcoming class
-        TodayStatusSummaryBanner(schedule.courses, currentTime)
+    }
+}
 
-        // Course list timeline
-        LazyColumn(
+@Composable
+private fun TodayTimelineCourseRow(
+    item: TodayCourseItem,
+    currentTime: LocalTime,
+    tasks: List<CourseTask>,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onClick: () -> Unit,
+) {
+    val dotColor = when (item.status) {
+        CourseStatus.CURRENT -> MaterialTheme.colorScheme.primary
+        CourseStatus.UPCOMING -> if (item.isNext) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+        CourseStatus.PAST -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val railColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Vertical timeline axis rail
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
-                .testTag("today_course_list"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .width(18.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            items(schedule.courses, key = { it.arrangement.id }) { item ->
-                TodayCourseCard(
-                    item = item,
-                    currentTime = currentTime,
-                    tasks = unfinishedTasksByCourse[item.arrangement.id] ?: emptyList(),
-                    onClick = { onCourseClick(item.arrangement.id) },
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(18.dp)
+                    .background(if (isFirst) Color.Transparent else railColor),
+            )
+            Box(
+                modifier = Modifier
+                    .size(if (item.status == CourseStatus.CURRENT) 12.dp else 9.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .weight(1f)
+                    .background(if (isLast) Color.Transparent else railColor),
+            )
+        }
+
+        Box(Modifier.weight(1f)) {
+            TodayCourseCard(
+                item = item,
+                currentTime = currentTime,
+                tasks = tasks,
+                onClick = onClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TodayBreakGapRow(gap: TodayBreakGap, index: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("today_break_gap_$index"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier.width(18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(26.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (gap.isLunchOrLongBreak) {
+                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+            },
+        ) {
+            Text(
+                text = gap.label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = if (gap.isLunchOrLongBreak) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TodayTomorrowPreviewCard(
+    tomorrowCourses: List<CourseArrangement>,
+    onCourseClick: (Long) -> Unit,
+) {
+    val firstCourse = tomorrowCourses.first()
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("today_tomorrow_preview"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = "明日预告",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    Text(
+                        text = "共 ${tomorrowCourses.size} 节课 · 第 ${firstCourse.startSection} 节起",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            tomorrowCourses.take(3).forEach { course ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onCourseClick(course.id) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    ) {
+                        Text(
+                            text = "${course.startSection}-${course.endSection}节",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = course.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!course.location.isNullOrBlank()) {
+                            Text(
+                                text = course.location,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayUpcomingTasksCard(
+    tasks: List<TodayTaskPreview>,
+    onToggleComplete: (Long, Boolean) -> Unit,
+    onCourseClick: (Long) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("today_upcoming_tasks_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "近期课程待办",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                 )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "${tasks.size} 项未完成",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            tasks.take(4).forEach { preview ->
+                val (notice, isUrgent) = formatTodayTaskNotice(preview.task)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onCourseClick(preview.task.courseId) }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = preview.task.isCompleted,
+                        onCheckedChange = { onToggleComplete(preview.task.id, it) },
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("today_upcoming_task_check_${preview.task.id}"),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isUrgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = preview.courseName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -521,34 +847,60 @@ private fun TodayStatusSummaryBanner(courses: List<TodayCourseItem>, currentTime
             val minutesLeft = currentCourse.endTime?.let {
                 ChronoUnit.MINUTES.between(currentTime, it).coerceAtLeast(0)
             } ?: 0
+            val progress = TodayTimelineHelper.calculateClassProgress(
+                currentCourse.startTime,
+                currentCourse.endTime,
+                currentTime,
+            )
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                 modifier = bannerModifier,
             ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "正在上课：${currentCourse.arrangement.name}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
                         )
-                        Text(
-                            text = "距离下课还有 $minutesLeft 分钟（${currentCourse.endTime ?: ""} 下课）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "正在上课：${currentCourse.arrangement.name}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val locSuffix = currentCourse.arrangement.location?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+                            Text(
+                                text = "距离下课还有 $minutesLeft 分钟（${currentCourse.endTime ?: ""} 下课）$locSuffix",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .testTag("today_current_progress"),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
                         )
                     }
                 }
@@ -559,12 +911,12 @@ private fun TodayStatusSummaryBanner(courses: List<TodayCourseItem>, currentTime
                 ChronoUnit.MINUTES.between(currentTime, it).coerceAtLeast(0)
             } ?: 0
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
                 modifier = bannerModifier,
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -580,12 +932,17 @@ private fun TodayStatusSummaryBanner(courses: List<TodayCourseItem>, currentTime
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         val timeStr = if (minutesUntilStart <= 60) "还有 $minutesUntilStart 分钟开始" else "预计 ${nextCourse.startTime} 开始"
+                        val locSuffix = nextCourse.arrangement.location?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
                         Text(
-                            text = "${nextCourse.startTime ?: ""} 开始 · $timeStr",
+                            text = "${nextCourse.startTime ?: ""} 开始 · $timeStr$locSuffix",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -593,15 +950,29 @@ private fun TodayStatusSummaryBanner(courses: List<TodayCourseItem>, currentTime
         }
         courses.all { it.status == CourseStatus.PAST } -> {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                 modifier = bannerModifier,
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("🎉", fontSize = 16.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = "今日课程已全部结束，辛苦啦！",

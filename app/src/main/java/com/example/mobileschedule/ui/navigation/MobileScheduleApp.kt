@@ -276,6 +276,7 @@ private fun AppNavHost(
             ScheduleRoute(
                 onConfigure = { navController.navigate("config/new") },
                 onSettings = { navController.navigate(Destination.SETTINGS.route) },
+                onDisplaySettings = { navController.navigate("schedule/display-settings") },
                 onImport = { navController.navigate("import") },
                 initialArrangementId = initialCourseId,
                 onClearInitialArrangementId = onClearInitialCourseId,

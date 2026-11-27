@@ -15,6 +15,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mobileschedule.data.model.ActiveWeek
@@ -228,9 +229,10 @@ class ScheduleImageExportUiTest {
             }
         }
 
+        compose.onNodeWithTag("schedule_more_actions").assertIsDisplayed().performClick()
         val exportButton = compose.onNodeWithTag("schedule_export_image")
         exportButton.assertIsDisplayed()
-        exportButton.assertTextContains("导出长图")
+        exportButton.assertTextContains("导出课表长图")
         exportButton.performClick()
         assertTrue(exportClicked)
     }
@@ -251,6 +253,7 @@ class ScheduleImageExportUiTest {
         }
 
         val exportEntry = compose.onNodeWithTag("display_export_image_entry")
+        exportEntry.performScrollTo()
         exportEntry.assertIsDisplayed()
         exportEntry.assertTextContains("导出本周课表长图", substring = true)
         exportEntry.performClick()

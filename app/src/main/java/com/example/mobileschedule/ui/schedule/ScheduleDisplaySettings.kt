@@ -56,6 +56,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+enum class WeekendDisplayMode(val title: String, val subtitle: String) {
+    ALWAYS_SHOW("始终显示", "始终展示完整七天"),
+    AUTO_SMART("智能展开", "本周有周末课时自动展开 7 列，无课时自动折叠为 5 宽列"),
+    HIDE_WEEKEND("仅工作日", "仅展示周一至周五（周末有课时显示角标提示）"),
+}
+
 data class ScheduleDisplayOptions(
     val showLocation: Boolean = true,
     val showTeacher: Boolean = true,
@@ -67,7 +73,14 @@ data class ScheduleDisplayOptions(
     val cardOpacity: Float = 0.85f,
     val isWallpaperDark: Boolean = false,
     val wallpaperUpdatedAt: Long = 0L,
-)
+    val weekendDisplayMode: WeekendDisplayMode = if (showWeekend) WeekendDisplayMode.ALWAYS_SHOW else WeekendDisplayMode.HIDE_WEEKEND,
+) {
+    fun shouldShowWeekendFor(hasWeekendCourses: Boolean): Boolean = when (weekendDisplayMode) {
+        WeekendDisplayMode.ALWAYS_SHOW -> true
+        WeekendDisplayMode.HIDE_WEEKEND -> false
+        WeekendDisplayMode.AUTO_SMART -> hasWeekendCourses
+    }
+}
 
 /** Presentation-only choices; imported courses and semester configuration remain in Room. */
 class ScheduleDisplaySettingsStore(context: Context, preferencesName: String = "schedule_display_settings") {
@@ -113,10 +126,19 @@ class ScheduleDisplaySettingsStore(context: Context, preferencesName: String = "
             0L
         }
 
+        val weekendDisplayMode = if (preferences.contains("weekend_display_mode")) {
+            val modeName = preferences.getString("weekend_display_mode", WeekendDisplayMode.ALWAYS_SHOW.name)
+                ?: WeekendDisplayMode.ALWAYS_SHOW.name
+            runCatching { WeekendDisplayMode.valueOf(modeName) }
+                .getOrDefault(if (showWeekend) WeekendDisplayMode.ALWAYS_SHOW else WeekendDisplayMode.HIDE_WEEKEND)
+        } else {
+            if (showWeekend) WeekendDisplayMode.ALWAYS_SHOW else WeekendDisplayMode.HIDE_WEEKEND
+        }
+
         return ScheduleDisplayOptions(
             showLocation = preferences.getBoolean("show_location", true),
             showTeacher = preferences.getBoolean("show_teacher", true),
-            showWeekend = showWeekend,
+            showWeekend = weekendDisplayMode != WeekendDisplayMode.HIDE_WEEKEND,
             firstDayOfWeek = firstDay,
             showFullCourseName = preferences.getBoolean("show_full_course_name", false),
             showNonCurrentWeekCourses = showNonCurrentWeek,
@@ -124,14 +146,17 @@ class ScheduleDisplaySettingsStore(context: Context, preferencesName: String = "
             cardOpacity = cardOpacity,
             isWallpaperDark = isWallpaperDark,
             wallpaperUpdatedAt = wallpaperUpdatedAt,
+            weekendDisplayMode = weekendDisplayMode,
         )
     }
 
     fun save(options: ScheduleDisplayOptions): Boolean {
+        val syncedShowWeekend = options.weekendDisplayMode != WeekendDisplayMode.HIDE_WEEKEND
         val editor = preferences.edit()
             .putBoolean("show_location", options.showLocation)
             .putBoolean("show_teacher", options.showTeacher)
-            .putBoolean("show_weekend", options.showWeekend)
+            .putBoolean("show_weekend", syncedShowWeekend)
+            .putString("weekend_display_mode", options.weekendDisplayMode.name)
             .putString("first_day_of_week", options.firstDayOfWeek.name)
             .putBoolean("show_full_course_name", options.showFullCourseName)
             .putBoolean("show_non_current_week_courses", options.showNonCurrentWeekCourses)
@@ -147,12 +172,12 @@ class ScheduleDisplaySettingsStore(context: Context, preferencesName: String = "
         }
 
         val ok1 = editor.commit()
-        val ok2 = appPreferences.saveShowWeekend(options.showWeekend)
+        val ok2 = appPreferences.saveShowWeekend(syncedShowWeekend)
         val ok3 = appPreferences.saveFirstDayOfWeek(options.firstDayOfWeek)
         val ok4 = appPreferences.saveShowNonCurrentWeekCourses(options.showNonCurrentWeekCourses)
         val success = ok1 && ok2 && ok3 && ok4
         if (success) {
-            notifyOptionsChanged(options)
+            notifyOptionsChanged(options.copy(showWeekend = syncedShowWeekend))
         }
         return success
     }
@@ -348,41 +373,63 @@ fun ScheduleDisplaySettingsScreen(
                 }
             }
 
-            // 网格高级排版控制（显示周末 & 每周起始日）
+            // 网格高级排版控制（周末显示模式 & 每周起始日）
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onOptionsChange(options.copy(showWeekend = !options.showWeekend)) }
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("显示周末", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                if (options.showWeekend) "展示完整七天；工作日与周末均匀排列" else "仅展示周一至周五工作日五天（周末有课将提示）",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline,
-                            )
-                        }
-                        Switch(
-                            checked = options.showWeekend,
-                            onCheckedChange = { onOptionsChange(options.copy(showWeekend = it)) },
-                            modifier = Modifier.testTag("display_weekend_switch"),
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        Text("周末列显示模式", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            options.weekendDisplayMode.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline,
                         )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().testTag("display_weekend_mode_group"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WeekendDisplayMode.entries.forEach { mode ->
+                            val selected = options.weekendDisplayMode == mode
+                            Surface(
+                                onClick = {
+                                    onOptionsChange(
+                                        options.copy(
+                                            showWeekend = mode != WeekendDisplayMode.HIDE_WEEKEND,
+                                            weekendDisplayMode = mode,
+                                        )
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("display_weekend_mode_${mode.name}"),
+                            ) {
+                                Text(
+                                    text = mode.title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
+                        }
                     }
 
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clickable { showFirstDayDialog = true }
-                            .padding(vertical = 12.dp),
+                            .padding(top = 6.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {

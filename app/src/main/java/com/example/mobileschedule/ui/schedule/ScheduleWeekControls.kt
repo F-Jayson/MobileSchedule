@@ -1,308 +1,555 @@
 package com.example.mobileschedule.ui.schedule
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.WeekPosition
 
+/**
+ * Single immersive top header for the week schedule:
+ * - Left: clickable "第 N 周 ▾" title (toggles inline horizontal week strip) + dynamic "回本周" pill + concise semester & date range subtitle.
+ * - Right: compact rounded icon buttons (+ add course, conditional quick import on empty week, overflow ⋯ menu).
+ */
 @Composable
 internal fun ScheduleSemesterHeader(
     state: ScheduleUiState.Ready,
     showWeekend: Boolean = true,
     hasWallpaper: Boolean = false,
     isWallpaperDark: Boolean = false,
+    isWeekStripExpanded: Boolean = false,
+    onToggleWeekStrip: () -> Unit = {},
+    onPreviousWeek: () -> Unit = {},
+    onNextWeek: () -> Unit = {},
+    onSelectWeek: (Int) -> Unit = {},
+    onReturnToCurrentWeek: () -> Unit = {},
     onImport: () -> Unit = {},
     onAddCourse: () -> Unit = {},
     onExportImage: () -> Unit = {},
-) {
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).testTag("schedule_semester_header"),
-        shape = RoundedCornerShape(16.dp),
-        color = if (hasWallpaper) {
-            if (isWallpaperDark) Color(0xFF1E293B).copy(alpha = 0.82f)
-            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
-        } else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (hasWallpaper) {
-            BorderStroke(
-                0.8.dp,
-                if (isWallpaperDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.65f)
-            )
-        } else null,
-        tonalElevation = if (hasWallpaper) 0.dp else 1.dp,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = if (state.week.schedule.arrangements.isEmpty()) 42.dp else 34.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        state.week.semester.displayName,
-                        modifier = Modifier.testTag("semester_name"),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    when (state.currentPosition) {
-                        WeekPosition.BeforeSemester -> Text(
-                            "学期尚未开始",
-                            Modifier.padding(top = 2.dp).testTag("semester_boundary"),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        WeekPosition.AfterSemester -> Text(
-                            "本学期已结束",
-                            Modifier.padding(top = 2.dp).testTag("semester_boundary"),
-                            color = MaterialTheme.colorScheme.outline,
-                            fontWeight = FontWeight.Medium,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        is WeekPosition.InSemester -> Unit
-                    }
-                    val hasWeekendCourses = state.week.schedule.arrangements.any { it.dayOfWeek in 6..7 }
-                    if (!showWeekend && hasWeekendCourses) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.padding(top = 3.dp).testTag("weekend_course_notice"),
-                        ) {
-                            Text(
-                                "周末有课（已折叠）",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                fontWeight = FontWeight.Medium,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton(
-                        onClick = onAddCourse,
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.padding(start = 6.dp).testTag("schedule_add_course"),
-                    ) {
-                        Text("+ 添加课程", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                    }
-                    FilledTonalButton(
-                        onClick = onExportImage,
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.padding(start = 6.dp).testTag("schedule_export_image"),
-                    ) {
-                        Text("导出长图", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (state.week.schedule.arrangements.isEmpty()) FilledTonalButton(
-                        onClick = onImport,
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.padding(start = 6.dp).testTag("schedule_import"),
-                    ) {
-                        Text("导入课表", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-    }
-    }
-}
-
-@Composable
-internal fun ScheduleWeekControls(
-    state: ScheduleUiState.Ready,
-    hasWallpaper: Boolean = false,
-    isWallpaperDark: Boolean = false,
-    onPreviousWeek: () -> Unit,
-    onNextWeek: () -> Unit,
-    onReturnToCurrentWeek: () -> Unit,
+    onDisplaySettings: () -> Unit = {},
 ) {
     val schedule = state.week.schedule
-    val totalWeeks = requireNotNull(state.week.semester.config).totalWeeks
-    val buttonHeight = if (LocalDensity.current.fontScale > 1.2f) 48.dp else 36.dp
+    val config = requireNotNull(state.week.semester.config)
+    val totalWeeks = config.totalWeeks
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides buttonHeight) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = if (hasWallpaper) {
-            if (isWallpaperDark) Color(0xFF1E293B).copy(alpha = 0.82f)
-            else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
-        } else MaterialTheme.colorScheme.surfaceContainer,
-        border = if (hasWallpaper) {
-            BorderStroke(
-                0.8.dp,
-                if (isWallpaperDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.60f)
-            )
-        } else null,
-        tonalElevation = if (hasWallpaper) 0.dp else 2.dp,
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp).testTag("week_switch_bar"),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isWeekStripExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "week_strip_chevron_rotation",
+    )
+
+    val containerColor = if (hasWallpaper) {
+        if (isWallpaperDark) Color(0xFF0F172A).copy(alpha = 0.78f)
+        else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+    val primaryTextColor = if (hasWallpaper && isWallpaperDark) Color.White else MaterialTheme.colorScheme.onBackground
+    val secondaryTextColor = if (hasWallpaper && isWallpaperDark) Color.White.copy(alpha = 0.75f)
+        else MaterialTheme.colorScheme.onSurfaceVariant
+
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 38.dp) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("schedule_semester_header"),
+            color = containerColor,
         ) {
-            FilledTonalButton(
-                onClick = onPreviousWeek,
-                enabled = schedule.week > 1,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier.weight(1f).height(buttonHeight).testTag("previous_week"),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            ) {
-                Text("‹ 上周", maxLines = 1, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.labelSmall)
-            }
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // Clickable "第 N 周 ▾" title
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onToggleWeekStrip)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .testTag("week_title"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "第 ${schedule.week} 周",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = primaryTextColor,
+                                    maxLines = 1,
+                                )
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_expand_more),
+                                    contentDescription = if (isWeekStripExpanded) "收起周次条" else "展开周次条",
+                                    tint = primaryTextColor.copy(alpha = 0.75f),
+                                    modifier = Modifier
+                                        .padding(start = 2.dp)
+                                        .size(20.dp)
+                                        .rotate(chevronRotation),
+                                )
+                            }
 
-            when (val position = state.currentPosition) {
-                is WeekPosition.InSemester -> FilledTonalButton(
-                    onClick = onReturnToCurrentWeek,
-                    enabled = schedule.week != position.week,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp).height(buttonHeight).testTag("return_to_current"),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                ) {
-                    Text("回到本周", maxLines = 1, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
-                }
-                WeekPosition.BeforeSemester -> FilledTonalButton(
-                    onClick = onReturnToCurrentWeek,
-                    enabled = schedule.week != 1,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp).height(buttonHeight).testTag("return_to_boundary"),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                ) {
-                    Text("到第1周", maxLines = 1, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.labelSmall)
-                }
-                WeekPosition.AfterSemester -> FilledTonalButton(
-                    onClick = onReturnToCurrentWeek,
-                    enabled = schedule.week != totalWeeks,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp).height(buttonHeight).testTag("return_to_boundary"),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                ) {
-                    Text("到末周", maxLines = 1, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.labelSmall)
-                }
-            }
+                            // Status / dynamic Return-to-current pill
+                            when (val position = state.currentPosition) {
+                                is WeekPosition.InSemester -> {
+                                    if (schedule.week == position.week) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                        ) {
+                                            Text(
+                                                text = "本周",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Surface(
+                                            onClick = onReturnToCurrentWeek,
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.testTag("return_to_current"),
+                                        ) {
+                                            Text(
+                                                text = "↩ 回本周",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                WeekPosition.BeforeSemester -> {
+                                    if (schedule.week != 1) {
+                                        Surface(
+                                            onClick = onReturnToCurrentWeek,
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            modifier = Modifier.testTag("return_to_boundary"),
+                                        ) {
+                                            Text(
+                                                text = "↩ 到第1周",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = "学期尚未开始",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    .testTag("semester_boundary"),
+                                            )
+                                        }
+                                    }
+                                }
+                                WeekPosition.AfterSemester -> {
+                                    if (schedule.week != totalWeeks) {
+                                        Surface(
+                                            onClick = onReturnToCurrentWeek,
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            modifier = Modifier.testTag("return_to_boundary"),
+                                        ) {
+                                            Text(
+                                                text = "↩ 到末周",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        ) {
+                                            Text(
+                                                text = "本学期已结束",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    .testTag("semester_boundary"),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
-            FilledTonalButton(
-                onClick = onNextWeek,
-                enabled = schedule.week < totalWeeks,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier.weight(1f).height(buttonHeight).testTag("next_week"),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            ) {
-                Text("下周 ›", maxLines = 1, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.labelSmall)
+                        // Compact single-line semester + date span subtitle
+                        val dateRange = "${schedule.monday.monthValue}/${schedule.monday.dayOfMonth}–${schedule.sunday.monthValue}/${schedule.sunday.dayOfMonth}"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(start = 4.dp),
+                        ) {
+                            Text(
+                                text = "${state.week.semester.displayName} · $dateRange",
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .testTag("semester_name"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = secondaryTextColor,
+                            )
+                            val hasWeekendCourses = schedule.arrangements.any { it.dayOfWeek in 6..7 }
+                            if (!showWeekend && hasWeekendCourses) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.testTag("weekend_course_notice"),
+                                ) {
+                                    Text(
+                                        text = "周末有课",
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Right action cluster: compact rounded icon buttons
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (schedule.arrangements.isEmpty()) {
+                            IconButton(
+                                onClick = onImport,
+                                modifier = Modifier.testTag("schedule_import"),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_refresh),
+                                    contentDescription = "导入课表",
+                                    tint = primaryTextColor,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onAddCourse,
+                            modifier = Modifier.testTag("schedule_add_course"),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_add),
+                                contentDescription = "添加课程",
+                                tint = primaryTextColor,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier.testTag("schedule_more_actions"),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_more_vert),
+                                    contentDescription = "更多课表操作",
+                                    tint = primaryTextColor,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("导出课表长图") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_share),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onExportImage()
+                                    },
+                                    modifier = Modifier.testTag("schedule_export_image"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("课表显示设置") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_tune),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onDisplaySettings()
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_display_settings"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("导入教务课表") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_refresh),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onImport()
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_import"),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Inline animated horizontal week strip
+                AnimatedVisibility(
+                    visible = isWeekStripExpanded,
+                    enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
+                    exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140)),
+                ) {
+                    ScheduleInlineWeekStrip(
+                        state = state,
+                        onPreviousWeek = onPreviousWeek,
+                        onNextWeek = onNextWeek,
+                        onSelectWeek = onSelectWeek,
+                    )
+                }
             }
         }
-    }
     }
 }
 
 @Composable
-internal fun WeekPickerDialog(
+internal fun ScheduleInlineWeekStrip(
     state: ScheduleUiState.Ready,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
     onSelectWeek: (Int) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     val config = requireNotNull(state.week.semester.config)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text("选择周次", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-        },
-        text = {
-            LazyColumn(
-                Modifier.heightIn(max = 380.dp).testTag("week_picker"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+    val schedule = state.week.schedule
+    val currentRealWeek = (state.currentPosition as? WeekPosition.InSemester)?.week
+    val allArrangements = schedule.allArrangements.ifEmpty { schedule.arrangements }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(schedule.week) {
+        val targetIndex = (schedule.week - 2).coerceAtLeast(0)
+        listState.animateScrollToItem(targetIndex)
+    }
+
+    val weekCounts = remember(allArrangements, config.totalWeeks) {
+        (1..config.totalWeeks).associateWith { w ->
+            allArrangements.count { w in it.weeks }
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .testTag("week_picker"),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onPreviousWeek,
+                enabled = schedule.week > 1,
+                modifier = Modifier
+                    .size(34.dp)
+                    .testTag("previous_week"),
             ) {
-                items((1..config.totalWeeks).toList()) { week ->
-                    val monday = config.firstWeekMonday.plusWeeks((week - 1).toLong())
-                    val isCurrent = (state.currentPosition as? WeekPosition.InSemester)?.week == week
-                    val isBrowsing = state.week.schedule.week == week
-                    val currentMark = if (isCurrent) " · 本周" else ""
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_left),
+                    contentDescription = "上一周",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            LazyRow(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items((1..config.totalWeeks).toList(), key = { it }) { week ->
+                    val isSelected = week == schedule.week
+                    val isCurrent = week == currentRealWeek
+                    val count = weekCounts[week] ?: 0
+                    val dotCount = when {
+                        count == 0 -> 0
+                        count <= 4 -> 1
+                        count <= 8 -> 2
+                        else -> 3
+                    }
 
                     Surface(
-                        onClick = { onSelectWeek(week); onDismiss() },
+                        onClick = { onSelectWeek(week) },
                         shape = RoundedCornerShape(12.dp),
                         color = when {
-                            isBrowsing -> MaterialTheme.colorScheme.primaryContainer
-                            isCurrent -> MaterialTheme.colorScheme.secondaryContainer
-                            else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            isSelected -> MaterialTheme.colorScheme.primary
+                            isCurrent -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.surface
                         },
-                        border = if (isBrowsing) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.fillMaxWidth().testTag("week_option_$week"),
+                        border = when {
+                            isSelected -> null
+                            isCurrent -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            else -> BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        },
+                        modifier = Modifier.testTag("week_option_$week"),
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(
-                                "第${week}周$currentMark · ${monday.monthValue}/${monday.dayOfMonth}–${monday.plusDays(6).monthValue}/${monday.plusDays(6).dayOfMonth}",
-                                fontWeight = if (isBrowsing || isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isBrowsing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "第${week}周",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected || isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
                             )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.height(5.dp),
+                            ) {
+                                if (dotCount > 0) {
+                                    repeat(dotCount) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(4.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                                        isCurrent -> MaterialTheme.colorScheme.primary
+                                                        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                                    }
+                                                ),
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = if (isCurrent) "本周" else "无课",
+                                        fontSize = 8.sp,
+                                        lineHeight = 9.sp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                                        else MaterialTheme.colorScheme.outline,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭", fontWeight = FontWeight.SemiBold) }
-        },
-    )
+
+            IconButton(
+                onClick = onNextWeek,
+                enabled = schedule.week < config.totalWeeks,
+                modifier = Modifier
+                    .size(34.dp)
+                    .testTag("next_week"),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = "下一周",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
 }

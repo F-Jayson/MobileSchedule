@@ -28,6 +28,8 @@ sealed interface TodayUiState {
         val unfinishedTasksByCourse: Map<Long, List<CourseTask>> = emptyMap(),
         val countdowns: List<CountdownTarget> = emptyList(),
         val primaryCountdown: CountdownTarget? = null,
+        val allUpcomingTasks: List<TodayTaskPreview> = emptyList(),
+        val tomorrowCourses: List<CourseArrangement> = emptyList(),
     ) : TodayUiState
 }
 
@@ -55,15 +57,19 @@ class TodayViewModel @Inject constructor(
 
     val uiState: StateFlow<TodayUiState> = tickerFlow
         .flatMapLatest { now ->
+            val today = LocalDate.now()
             combine(
-                repository.observeTodaySchedule(LocalDate.now(), now),
+                repository.observeTodaySchedule(today, now),
+                repository.observeTodaySchedule(today.plusDays(1), LocalTime.MIN),
                 repository.observeTasksForActiveSemester(unfinishedOnly = true),
                 countdownStore.customCountdowns,
                 countdownStore.pinnedId,
-            ) { scheduleResult, tasksResult, customCountdowns, pinnedId ->
-                val taskMap = (tasksResult as? RepoResult.Ok)?.value
-                    ?.groupBy { it.courseId } ?: emptyMap()
+            ) { scheduleResult, tomorrowResult, tasksResult, customCountdowns, pinnedId ->
+                val unfinishedTasks = (tasksResult as? RepoResult.Ok)?.value.orEmpty()
+                val taskMap = unfinishedTasks.groupBy { it.courseId }
                 val schedule = (scheduleResult as? RepoResult.Ok)?.value
+                val tomorrowCourses = ((tomorrowResult as? RepoResult.Ok)?.value as? TodaySchedule.Ready)
+                    ?.courses?.map { it.arrangement }.orEmpty()
                 if (schedule != null) {
                     val (config, semesterName) = when (schedule) {
                         is TodaySchedule.Ready -> schedule.semester.config to schedule.semester.displayName
@@ -72,7 +78,6 @@ class TodayViewModel @Inject constructor(
                         is TodaySchedule.ConfigRequired -> schedule.semester.config to schedule.semester.displayName
                         else -> null to null
                     }
-                    val today = LocalDate.now()
                     val allCountdowns = CountdownCalculator.buildAllCountdowns(
                         today = today,
                         config = config,
@@ -84,15 +89,46 @@ class TodayViewModel @Inject constructor(
                         ?: allCountdowns.firstOrNull { !it.isPast }
                         ?: allCountdowns.firstOrNull()
 
-                    TodayUiState.Ready(
+                    val knownNames = buildMap<Long, String> {
+                        if (schedule is TodaySchedule.Ready) {
+                            schedule.courses.forEach { put(it.arrangement.id, it.arrangement.name) }
+                        }
+                        tomorrowCourses.forEach { putIfAbsent(it.id, it.name) }
+                    }
+                    val baseReady = TodayUiState.Ready(
                         schedule = schedule,
                         currentTime = now,
                         unfinishedTasksByCourse = taskMap,
                         countdowns = allCountdowns,
                         primaryCountdown = primary,
+                        allUpcomingTasks = unfinishedTasks
+                            .sortedBy { it.deadlineEpochMillis }
+                            .map { TodayTaskPreview(it, knownNames[it.courseId] ?: "课程待办") },
+                        tomorrowCourses = tomorrowCourses,
                     )
+                    Triple(baseReady, schedule, unfinishedTasks)
                 } else {
-                    TodayUiState.Error("未能读取今日课程")
+                    Triple(TodayUiState.Error("未能读取今日课程"), null, emptyList())
+                }
+            }.flatMapLatest { (state, schedule, unfinishedTasks) ->
+                if (state is TodayUiState.Ready && schedule is TodaySchedule.Ready && unfinishedTasks.isNotEmpty()) {
+                    repository.observeWeek(schedule.semester.id, schedule.currentWeek).map { weekRes ->
+                        val allArrangements = (weekRes as? RepoResult.Ok)?.value?.let { ws ->
+                            ws.allArrangements.ifEmpty { ws.arrangements }
+                        }.orEmpty()
+                        val fullNames = buildMap<Long, String> {
+                            allArrangements.forEach { put(it.id, it.name) }
+                            schedule.courses.forEach { putIfAbsent(it.arrangement.id, it.arrangement.name) }
+                            state.tomorrowCourses.forEach { putIfAbsent(it.id, it.name) }
+                        }
+                        state.copy(
+                            allUpcomingTasks = unfinishedTasks
+                                .sortedBy { it.deadlineEpochMillis }
+                                .map { TodayTaskPreview(it, fullNames[it.courseId] ?: "课程待办") }
+                        )
+                    }
+                } else {
+                    flowOf(state)
                 }
             }
         }

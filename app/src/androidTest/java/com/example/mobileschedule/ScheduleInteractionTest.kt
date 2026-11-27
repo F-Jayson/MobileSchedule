@@ -42,7 +42,7 @@ class ScheduleInteractionTest {
     @get:Rule val compose = createComposeRule()
     private val monday = LocalDate.of(2026, 9, 21)
 
-    @Test fun buttonsBelowGridAndWeekPickerRespectBoundsAndReturnToRealWeek() {
+    @Test fun singleTopHeaderAndInlineWeekStripRespectBoundsAndReturnToRealWeek() {
         compose.setContent {
             var browsing by remember { mutableIntStateOf(2) }
             TestScreenHost {
@@ -57,27 +57,33 @@ class ScheduleInteractionTest {
         }
         compose.onNodeWithTag("week_title").assertTextContains("2", substring = true)
         val weekTitle = compose.onNodeWithTag("week_title").fetchSemanticsNode().boundsInRoot
-        val firstDay = compose.onNodeWithTag("day_1").fetchSemanticsNode().boundsInRoot
-        assertTrue("week picker belongs in the grid's top-left header: title=$weekTitle day=$firstDay",
-            kotlin.math.abs(weekTitle.top - firstDay.top) < 20f)
         val grid = compose.onNodeWithTag("week_grid").fetchSemanticsNode().boundsInRoot
-        val switchBar = compose.onNodeWithTag("week_switch_bar").fetchSemanticsNode().boundsInRoot
-        assertTrue("week switch bar belongs below grid: grid=$grid bar=$switchBar",
-            switchBar.top >= grid.bottom - 1f)
-        compose.onNodeWithTag("schedule_display_settings").assertDoesNotExist()
+        assertTrue("week title belongs in single top header above grid: title=$weekTitle grid=$grid",
+            weekTitle.bottom <= grid.top + 4f)
+        // Permanent bottom bar removed
+        compose.onAllNodesWithTag("week_switch_bar").fetchSemanticsNodes().let {
+            assertTrue("permanent bottom week_switch_bar must not exist", it.isEmpty())
+        }
+        // On current week, dynamic return_to_current pill is hidden
+        assertTrue(compose.onAllNodesWithTag("return_to_current").fetchSemanticsNodes().isEmpty())
+
+        // Expand inline horizontal week strip
+        compose.onNodeWithTag("week_title").performClick()
+        compose.onNodeWithTag("week_picker").assertIsDisplayed()
         compose.onNodeWithTag("previous_week").performClick()
         compose.onNodeWithTag("week_title").assertTextContains("1", substring = true)
         compose.onNodeWithTag("previous_week").assertIsNotEnabled()
-        compose.onNodeWithTag("return_to_current").performClick()
+
+        // Dynamic return_to_current pill appears when browsing non-current week
+        compose.onNodeWithTag("return_to_current").assertIsDisplayed().performClick()
         compose.onNodeWithTag("week_title").assertTextContains("2", substring = true)
-        val previous = compose.onNodeWithTag("previous_week").fetchSemanticsNode().boundsInRoot
-        val current = compose.onNodeWithTag("return_to_current").fetchSemanticsNode().boundsInRoot
-        val next = compose.onNodeWithTag("next_week").fetchSemanticsNode().boundsInRoot
-        assertTrue("return-to-current belongs between previous and next", previous.right <= current.left && current.right <= next.left)
+
+        // Open strip again and select week 3
         compose.onNodeWithTag("week_title").performClick()
         compose.onNodeWithTag("week_picker").assertIsDisplayed()
         compose.onNodeWithTag("week_option_3").performClick()
         compose.onNodeWithTag("week_title").assertTextContains("3", substring = true)
+        compose.onNodeWithTag("week_title").performClick()
         compose.onNodeWithTag("next_week").assertIsNotEnabled()
     }
 
