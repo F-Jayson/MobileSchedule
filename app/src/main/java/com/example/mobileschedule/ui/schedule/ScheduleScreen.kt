@@ -178,6 +178,8 @@ fun ScheduleRoute(
     onConfigure: () -> Unit,
     onSettings: () -> Unit,
     onDisplaySettings: () -> Unit = {},
+    onOpenTaskCenter: () -> Unit = {},
+    onOpenCompare: () -> Unit = {},
     onImport: () -> Unit,
     initialArrangementId: Long? = null,
     onClearInitialArrangementId: () -> Unit = {},
@@ -227,6 +229,8 @@ fun ScheduleRoute(
         onConfigure = onConfigure,
         onSettings = onSettings,
         onDisplaySettings = onDisplaySettings,
+        onOpenTaskCenter = onOpenTaskCenter,
+        onOpenCompare = onOpenCompare,
         onImport = onImport,
         onRetry = viewModel::retry,
         onCreateTask = { title, content, deadline, type ->
@@ -239,6 +243,11 @@ fun ScheduleRoute(
         onDeleteTask = viewModel::deleteTask,
         onChangeCourseColor = { semesterId, name, colorIdx -> viewModel.updateCourseColor(semesterId, name, colorIdx) },
         onSaveCourseNote = { semesterId, name, text -> viewModel.saveCourseNote(semesterId, name, text) },
+        onAddHolidayOff = { semId, date, reason -> viewModel.addHolidayOff(semId, date, reason) },
+        onAddMakeupDay = { semId, src, mapped, reason -> viewModel.addMakeupDay(semId, src, mapped, reason) },
+        onSingleWeekCancel = { semId, courseId, wk -> viewModel.addSingleWeekCancel(semId, courseId, wk) },
+        onSingleWeekRelocate = { semId, courseId, wk, loc -> viewModel.addSingleWeekRelocate(semId, courseId, wk, loc) },
+        onDeleteOverride = viewModel::deleteScheduleOverride,
     )
 }
 
@@ -266,12 +275,19 @@ fun ScheduleScreen(
     onDeleteTask: (taskId: Long) -> Unit = {},
     onChangeCourseColor: (semesterId: Long, courseName: String, colorIndex: Int) -> Unit = { _, _, _ -> },
     onSaveCourseNote: (semesterId: Long, courseName: String, noteText: String) -> Unit = { _, _, _ -> },
+    onAddHolidayOff: (semesterId: Long, date: LocalDate, reason: String) -> Unit = { _, _, _ -> },
+    onAddMakeupDay: (semesterId: Long, sourceDate: LocalDate, mappedDate: LocalDate, reason: String) -> Unit = { _, _, _, _ -> },
+    onSingleWeekCancel: (semesterId: Long, courseId: Long, week: Int) -> Unit = { _, _, _ -> },
+    onSingleWeekRelocate: (semesterId: Long, courseId: Long, week: Int, newLocation: String) -> Unit = { _, _, _, _ -> },
+    onDeleteOverride: (Long) -> Unit = {},
     onDismissForm: () -> Unit = {},
     onSaveCourse: (ArrangementDraft, Int?) -> Unit = { _, _ -> },
     onCheckConflict: suspend (ArrangementDraft, Long?) -> List<CourseArrangement> = { _, _ -> emptyList() },
     onConfigure: () -> Unit = {},
     onSettings: () -> Unit = {},
     onDisplaySettings: () -> Unit = {},
+    onOpenTaskCenter: () -> Unit = {},
+    onOpenCompare: () -> Unit = {},
     onImport: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
@@ -313,6 +329,7 @@ fun ScheduleScreen(
         is ScheduleUiState.Ready -> {
             var showWeekStrip by remember { mutableStateOf(false) }
             var showExportSheet by remember { mutableStateOf(false) }
+            var showOverrideSheet by remember { mutableStateOf(false) }
             val hasWeekendCourses = state.week.schedule.arrangements.any { it.dayOfWeek in 6..7 }
             val effectiveShowWeekend = displayOptions.shouldShowWeekendFor(hasWeekendCourses)
             BoxWithConstraints(Modifier.fillMaxSize().testTag("schedule_container")) {
@@ -355,6 +372,9 @@ fun ScheduleScreen(
                             onAddCourse = onAddCourse,
                             onExportImage = { showExportSheet = true },
                             onDisplaySettings = onDisplaySettings,
+                            onOpenOverrides = { showOverrideSheet = true },
+                            onOpenTaskCenter = onOpenTaskCenter,
+                            onOpenCompare = onOpenCompare,
                         )
                         Box(Modifier.weight(1f)) {
                             WeekScheduleGrid(
@@ -377,6 +397,16 @@ fun ScheduleScreen(
                 displayOptions = displayOptions,
                 onDismiss = { showExportSheet = false },
             )
+            ScheduleOverrideSheet(
+                isOpen = showOverrideSheet,
+                semesterId = state.week.semester.id,
+                overrides = state.overrides,
+                today = state.today,
+                onAddHolidayOff = { date, reason -> onAddHolidayOff(state.week.semester.id, date, reason) },
+                onAddMakeupDay = { src, mapped, reason -> onAddMakeupDay(state.week.semester.id, src, mapped, reason) },
+                onDeleteOverride = onDeleteOverride,
+                onDismiss = { showOverrideSheet = false },
+            )
         }
     }
     CourseDetailSheet(
@@ -391,6 +421,8 @@ fun ScheduleScreen(
         onDeleteTask = onDeleteTask,
         onChangeCourseColor = onChangeCourseColor,
         onSaveCourseNote = onSaveCourseNote,
+        onSingleWeekCancel = onSingleWeekCancel,
+        onSingleWeekRelocate = onSingleWeekRelocate,
     )
     CourseFormSheet(
         formState = formState,

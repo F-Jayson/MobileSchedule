@@ -94,6 +94,13 @@ class MainActivity : ComponentActivity() {
             ScheduleWidgetUpdater.ACTION_OPEN_SCHEDULE -> {
                 targetTab = "schedule"
             }
+            ACTION_OPEN_TASKS -> {
+                targetTab = "tasks"
+            }
         }
+    }
+
+    companion object {
+        const val ACTION_OPEN_TASKS = "com.example.mobileschedule.action.OPEN_TASKS"
     }
 }

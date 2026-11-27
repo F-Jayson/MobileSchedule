@@ -1,8 +1,10 @@
 package com.example.mobileschedule.data.repository
 
 import com.example.mobileschedule.data.model.ArrangementDraft
+import com.example.mobileschedule.data.model.CampusTask
 import com.example.mobileschedule.data.model.CourseArrangement
 import com.example.mobileschedule.data.model.RepoResult
+import com.example.mobileschedule.data.model.ScheduleOverride
 import com.example.mobileschedule.data.model.ImportRequest
 import com.example.mobileschedule.data.model.ImportPreview
 import com.example.mobileschedule.data.model.ImportConfirmation
@@ -77,4 +79,15 @@ interface ScheduleRepository {
         noteText: String,
         customColorIndex: Int? = null,
     ): RepoResult<Unit> = RepoResult.Ok(Unit)
+
+    fun observeOverridesForSemester(semesterId: Long): Flow<RepoResult<List<ScheduleOverride>>> =
+        flowOf(RepoResult.Ok(emptyList()))
+    suspend fun createScheduleOverride(override: ScheduleOverride): RepoResult<Long> = RepoResult.Ok(0L)
+    suspend fun deleteScheduleOverride(overrideId: Long): RepoResult<Unit> = RepoResult.Ok(Unit)
+
+    fun observeCampusTasksForSemester(semesterId: Long): Flow<RepoResult<List<CampusTask>>> =
+        flowOf(RepoResult.Ok(emptyList()))
+    suspend fun createCampusTask(task: CampusTask): RepoResult<Long> = RepoResult.Ok(0L)
+    suspend fun updateCampusTaskCompletion(taskId: Long, isCompleted: Boolean): RepoResult<Unit> = RepoResult.Ok(Unit)
+    suspend fun deleteCampusTask(taskId: Long): RepoResult<Unit> = RepoResult.Ok(Unit)
 }

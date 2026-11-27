@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_today"
+        android:enabled="true"
+        android:icon="@drawable/ic_today_filled"
+        android:shortcutShortLabel="@string/shortcut_today_short"
+        android:shortcutLongLabel="@string/shortcut_today_long">
+        <intent
+            android:action="com.example.mobileschedule.action.OPEN_TODAY"
+            android:targetPackage="com.example.mobileschedule"
+            android:targetClass="com.example.mobileschedule.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_tasks"
+        android:enabled="true"
+        android:icon="@drawable/ic_task_homework"
+        android:shortcutShortLabel="@string/shortcut_tasks_short"
+        android:shortcutLongLabel="@string/shortcut_tasks_long">
+        <intent
+            android:action="com.example.mobileschedule.action.OPEN_TASKS"
+            android:targetPackage="com.example.mobileschedule"
+            android:targetClass="com.example.mobileschedule.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_schedule"
+        android:enabled="true"
+        android:icon="@drawable/ic_schedule_filled"
+        android:shortcutShortLabel="@string/shortcut_schedule_short"
+        android:shortcutLongLabel="@string/shortcut_schedule_long">
+        <intent
+            android:action="com.example.mobileschedule.action.OPEN_SCHEDULE"
+            android:targetPackage="com.example.mobileschedule"
+            android:targetClass="com.example.mobileschedule.MainActivity" />
+    </shortcut>
+</shortcuts>

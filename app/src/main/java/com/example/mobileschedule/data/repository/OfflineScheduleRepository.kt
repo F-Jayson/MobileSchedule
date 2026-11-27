@@ -22,10 +22,12 @@ import com.example.mobileschedule.data.model.ImportPreview
 import com.example.mobileschedule.data.model.ImportConfirmation
 import com.example.mobileschedule.data.model.ImportReceipt
 import com.example.mobileschedule.data.model.ActiveWeek
+import com.example.mobileschedule.data.model.CampusTask
 import com.example.mobileschedule.data.model.CourseDetail
 import com.example.mobileschedule.data.model.CourseNote
 import com.example.mobileschedule.data.model.ImportBatch
 import com.example.mobileschedule.data.model.ImportSourceStatus
+import com.example.mobileschedule.data.model.ScheduleOverride
 import com.example.mobileschedule.data.model.SemesterImportStatus
 import com.example.mobileschedule.data.model.SourceScope
 import com.example.mobileschedule.data.model.RepoResult
@@ -36,6 +38,9 @@ import com.example.mobileschedule.data.model.TodaySchedule
 import com.example.mobileschedule.data.model.WidgetScheduleData
 import com.example.mobileschedule.data.model.WeekPosition
 import com.example.mobileschedule.data.model.WeekSchedule
+import com.example.mobileschedule.data.model.toEntity
+import com.example.mobileschedule.data.model.toModel
+import com.example.mobileschedule.data.rules.ScheduleOverrideRules
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.data.reminder.CourseReminderNotifier
 import com.example.mobileschedule.ui.widget.ScheduleWidgetNotifier
@@ -57,6 +62,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
     private val courses = database.courseDao()
     private val tasks = database.courseTaskDao()
     private val notes = database.courseNoteDao()
+    private val overrides = database.scheduleOverrideDao()
+    private val campusTasks = database.campusTaskDao()
     private val batches = database.importBatchDao()
     private val imports = ImportCoordinator(database)
 
@@ -86,14 +93,26 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         }.asReadResult()
 
     override fun observeWeek(semesterId: Long, week: Int): Flow<RepoResult<WeekSchedule>> =
-        combine(semesters.observeSemester(semesterId), courses.observeSemesterCourses(semesterId)) { row, courseRows ->
+        combine(
+            semesters.observeSemester(semesterId),
+            courses.observeSemesterCourses(semesterId),
+            overrides.observeOverridesForSemester(semesterId),
+        ) { row, courseRows, overrideRows ->
             when {
                 row == null -> RepoResult.Err(DataError(DataErrorCode.SEMESTER_NOT_FOUND))
                 row.config == null -> RepoResult.Err(DataError(DataErrorCode.CONFIG_REQUIRED))
                 else -> {
                     val config = requireNotNull(row.toModel().config)
                     if (week !in 1..config.totalWeeks) RepoResult.Err(DataError(DataErrorCode.WEEK_OUT_OF_RANGE))
-                    else RepoResult.Ok(ScheduleRules.weekSchedule(semesterId, config, week, courseRows.map { it.toArrangement() }))
+                    else RepoResult.Ok(
+                        ScheduleOverrideRules.applyToWeek(
+                            semesterId = semesterId,
+                            config = config,
+                            week = week,
+                            allArrangements = courseRows.map { it.toArrangement() },
+                            overrides = overrideRows.map { it.toModel() },
+                        )
+                    )
                 }
             }
         }.asReadResult()
@@ -150,10 +169,28 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             if (active == null) {
                 flowOf(RepoResult.Ok(TodaySchedule.NoActiveSemester))
             } else {
-                courses.observeSemesterCourses(active.semester.id).map { courseRows ->
+                combine(
+                    courses.observeSemesterCourses(active.semester.id),
+                    overrides.observeOverridesForSemester(active.semester.id),
+                ) { courseRows, overrideRows ->
                     val semester = active.toModel()
-                    val arrangements = courseRows.map { it.toArrangement() }
-                    RepoResult.Ok(ScheduleRules.todaySchedule(semester, arrangements, today, now))
+                    val allArrangements = courseRows.map { it.toArrangement() }
+                    val config = semester.config
+                    val adjustedArrangements = if (config != null && overrideRows.isNotEmpty()) {
+                        val effective = ScheduleOverrideRules.applyToDay(
+                            semesterId = semester.id,
+                            config = config,
+                            date = today,
+                            allArrangements = allArrangements,
+                            overrides = overrideRows.map { it.toModel() },
+                        )
+                        val position = ScheduleRules.weekPosition(config, today)
+                        val weekNum = (position as? WeekPosition.InSemester)?.week
+                        if (weekNum != null) {
+                            effective.map { it.copy(weeks = it.weeks + weekNum, dayOfWeek = today.dayOfWeek.value) }
+                        } else allArrangements
+                    } else allArrangements
+                    RepoResult.Ok(ScheduleRules.todaySchedule(semester, adjustedArrangements, today, now))
                 }
             }
         }.asReadResult()
@@ -500,6 +537,64 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             )
         }
         ScheduleWidgetNotifier.notifyDataChanged()
+        RepoResult.Ok(Unit)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
+    }
+
+    override fun observeOverridesForSemester(semesterId: Long): Flow<RepoResult<List<ScheduleOverride>>> =
+        overrides.observeOverridesForSemester(semesterId)
+            .map { list -> list.map { it.toModel() } }
+            .asResult()
+
+    override suspend fun createScheduleOverride(override: ScheduleOverride): RepoResult<Long> = try {
+        val id = overrides.insertOverride(override.toEntity())
+        ScheduleWidgetNotifier.notifyDataChanged()
+        CourseReminderNotifier.notifyDataChanged()
+        RepoResult.Ok(id)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
+    }
+
+    override suspend fun deleteScheduleOverride(overrideId: Long): RepoResult<Unit> = try {
+        overrides.deleteOverride(overrideId)
+        ScheduleWidgetNotifier.notifyDataChanged()
+        CourseReminderNotifier.notifyDataChanged()
+        RepoResult.Ok(Unit)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
+    }
+
+    override fun observeCampusTasksForSemester(semesterId: Long): Flow<RepoResult<List<CampusTask>>> =
+        campusTasks.observeTasksForSemester(semesterId)
+            .map { list -> list.map { it.toModel() } }
+            .asResult()
+
+    override suspend fun createCampusTask(task: CampusTask): RepoResult<Long> = try {
+        RepoResult.Ok(campusTasks.insertTask(task.toEntity()))
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
+    }
+
+    override suspend fun updateCampusTaskCompletion(taskId: Long, isCompleted: Boolean): RepoResult<Unit> = try {
+        campusTasks.updateTaskCompletion(taskId, isCompleted)
+        RepoResult.Ok(Unit)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
+    }
+
+    override suspend fun deleteCampusTask(taskId: Long): RepoResult<Unit> = try {
+        campusTasks.deleteTaskById(taskId)
         RepoResult.Ok(Unit)
     } catch (cancel: CancellationException) {
         throw cancel

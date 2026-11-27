@@ -76,6 +76,9 @@ internal fun ScheduleSemesterHeader(
     onAddCourse: () -> Unit = {},
     onExportImage: () -> Unit = {},
     onDisplaySettings: () -> Unit = {},
+    onOpenOverrides: () -> Unit = {},
+    onOpenTaskCenter: () -> Unit = {},
+    onOpenCompare: () -> Unit = {},
 ) {
     val schedule = state.week.schedule
     val config = requireNotNull(state.week.semester.config)
@@ -362,6 +365,51 @@ internal fun ScheduleSemesterHeader(
                                         onDisplaySettings()
                                     },
                                     modifier = Modifier.testTag("schedule_menu_display_settings"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("调休与临时调课") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_calendar_manage),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenOverrides()
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_overrides"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("待办与考试中心") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_task_homework),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenTaskCenter()
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_tasks"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("共同空闲对比") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_person),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenCompare()
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_compare"),
                                 )
                                 DropdownMenuItem(
                                     text = { Text("导入教务课表") },

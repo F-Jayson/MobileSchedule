@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 fun TodayRoute(
     onConfigure: (Long?) -> Unit,
     onSettings: () -> Unit,
+    onOpenTaskCenter: () -> Unit = {},
     onImport: () -> Unit,
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
@@ -66,6 +67,7 @@ fun TodayRoute(
         onCourseClick = { viewModel.showCourseDetail(it) },
         onCountdownClick = { viewModel.openCountdownSheet() },
         onToggleTaskCompletion = viewModel::toggleTaskCompletion,
+        onOpenTaskCenter = onOpenTaskCenter,
         onConfigure = { onConfigure(null) },
         onSettings = onSettings,
         onImport = onImport,
@@ -137,6 +139,7 @@ fun TodayScreen(
     onCourseClick: (Long) -> Unit = {},
     onCountdownClick: () -> Unit = {},
     onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
+    onOpenTaskCenter: () -> Unit = {},
     onConfigure: () -> Unit = {},
     onSettings: () -> Unit = {},
     onImport: () -> Unit = {},
@@ -171,6 +174,7 @@ fun TodayScreen(
                     onCourseClick = onCourseClick,
                     onCountdownClick = onCountdownClick,
                     onToggleTaskCompletion = onToggleTaskCompletion,
+                    onOpenTaskCenter = onOpenTaskCenter,
                     onConfigure = onConfigure,
                     onSettings = onSettings,
                     onImport = onImport,
@@ -192,6 +196,7 @@ private fun TodayContent(
     onCourseClick: (Long) -> Unit,
     onCountdownClick: () -> Unit = {},
     onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
+    onOpenTaskCenter: () -> Unit = {},
     onConfigure: () -> Unit,
     onSettings: () -> Unit,
     onImport: () -> Unit,
@@ -316,6 +321,7 @@ private fun TodayContent(
                     onCourseClick = onCourseClick,
                     onCountdownClick = onCountdownClick,
                     onToggleTaskCompletion = onToggleTaskCompletion,
+                    onOpenTaskCenter = onOpenTaskCenter,
                 )
             }
         }
@@ -396,6 +402,7 @@ private fun TodayReadyScheduleView(
     onCourseClick: (Long) -> Unit,
     onCountdownClick: () -> Unit = {},
     onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
+    onOpenTaskCenter: () -> Unit = {},
 ) {
     val dateText = schedule.date.format(DateTimeFormatter.ofPattern("M月d日"))
     val dayChinese = LunarCalendarHelper.dayOfWeekChinese(schedule.dayOfWeek)
@@ -537,6 +544,7 @@ private fun TodayReadyScheduleView(
                     tasks = allUpcomingTasks,
                     onToggleComplete = onToggleTaskCompletion,
                     onCourseClick = onCourseClick,
+                    onOpenTaskCenter = onOpenTaskCenter,
                 )
             }
         }
@@ -756,6 +764,7 @@ private fun TodayUpcomingTasksCard(
     tasks: List<TodayTaskPreview>,
     onToggleComplete: (Long, Boolean) -> Unit,
     onCourseClick: (Long) -> Unit,
+    onOpenTaskCenter: () -> Unit = {},
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -774,22 +783,34 @@ private fun TodayUpcomingTasksCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "近期课程待办",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "${tasks.size} 项未完成",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        text = "近期课程待办",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                     )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = "${tasks.size} 项",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onOpenTaskCenter,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.testTag("today_open_task_center"),
+                ) {
+                    Text("管理全部", style = MaterialTheme.typography.labelMedium)
                 }
             }
 

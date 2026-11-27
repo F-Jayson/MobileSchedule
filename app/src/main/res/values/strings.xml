@@ -15,4 +15,11 @@
     <string name="settings_title">设置</string>
     <string name="widget_name">今日课表</string>
     <string name="widget_description">展示当前周次、今日待上课程及明日预告</string>
+    <string name="shortcut_today_short">今日课表</string>
+    <string name="shortcut_today_long">查看今日课程时间轴</string>
+    <string name="shortcut_tasks_short">待办中心</string>
+    <string name="shortcut_tasks_long">打开全局待办与考试中心</string>
+    <string name="shortcut_schedule_short">本周课表</string>
+    <string name="shortcut_schedule_long">查看本周课程表</string>
+    <string name="tile_class_dnd_label">上课静音</string>
 </resources>

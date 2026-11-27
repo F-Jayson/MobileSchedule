@@ -15,6 +15,8 @@ import com.example.mobileschedule.data.model.RuleIssueCode
 import com.example.mobileschedule.data.model.WeekPosition
 import com.example.mobileschedule.data.model.CourseTask
 import com.example.mobileschedule.data.model.CourseTaskType
+import com.example.mobileschedule.data.model.ScheduleOverride
+import com.example.mobileschedule.data.model.ScheduleOverrideType
 import com.example.mobileschedule.data.repository.ScheduleRepository
 import com.example.mobileschedule.data.rules.CourseSlotItem
 import com.example.mobileschedule.data.rules.CourseSlotState
@@ -46,6 +48,7 @@ sealed interface ScheduleUiState {
         val currentPosition: WeekPosition,
         val today: LocalDate,
         val unfinishedTaskCounts: Map<Long, Int> = emptyMap(),
+        val overrides: List<ScheduleOverride> = emptyList(),
     ) : ScheduleUiState
     data object Error : ScheduleUiState
 }
@@ -101,7 +104,8 @@ class ScheduleViewModel @Inject constructor(private val repository: ScheduleRepo
                                 repository.observeActiveWeek(selectedWeek),
                                 repository.observeTasksForActiveSemester(unfinishedOnly = true),
                                 repository.observeCourseNotesForSemester(semester.id),
-                            ) { active, tasksResult, notesResult ->
+                                repository.observeOverridesForSemester(semester.id),
+                            ) { active, tasksResult, notesResult, overridesResult ->
                                 (notesResult as? RepoResult.Ok)?.value?.forEach { note ->
                                     note.customColorIndex?.let { idx ->
                                         if (CourseColorStore.getColorIndex(note.courseName) != idx) {
@@ -112,10 +116,11 @@ class ScheduleViewModel @Inject constructor(private val repository: ScheduleRepo
                                 val taskCounts = (tasksResult as? RepoResult.Ok)?.value
                                     ?.groupBy { it.courseId }
                                     ?.mapValues { it.value.size } ?: emptyMap()
+                                val overridesList = (overridesResult as? RepoResult.Ok)?.value.orEmpty()
                                 when (active) {
                                     is RepoResult.Err -> ScheduleUiState.Error
                                     is RepoResult.Ok -> active.value?.let {
-                                        ScheduleUiState.Ready(it, position.value, date, taskCounts)
+                                        ScheduleUiState.Ready(it, position.value, date, taskCounts, overridesList)
                                     } ?: ScheduleUiState.NoSemester
                                 }
                             }
@@ -242,6 +247,70 @@ class ScheduleViewModel @Inject constructor(private val repository: ScheduleRepo
             val currentColor = (detailState.value as? CourseDetailUiState.Ready)?.note?.customColorIndex
                 ?: CourseColorStore.getColorIndex(courseName.trim())
             repository.saveCourseNote(semesterId, courseName, noteText, currentColor)
+        }
+    }
+
+    fun addHolidayOff(semesterId: Long, date: LocalDate, reason: String) {
+        viewModelScope.launch {
+            repository.createScheduleOverride(
+                ScheduleOverride(
+                    semesterId = semesterId,
+                    type = ScheduleOverrideType.HOLIDAY_OFF,
+                    sourceDate = date,
+                    reason = reason,
+                )
+            )
+        }
+    }
+
+    fun addMakeupDay(semesterId: Long, sourceDate: LocalDate, mappedDate: LocalDate, reason: String) {
+        viewModelScope.launch {
+            repository.createScheduleOverride(
+                ScheduleOverride(
+                    semesterId = semesterId,
+                    type = ScheduleOverrideType.MAKEUP_DAY,
+                    sourceDate = sourceDate,
+                    mappedDate = mappedDate,
+                    reason = reason,
+                )
+            )
+        }
+    }
+
+    fun addSingleWeekCancel(semesterId: Long, courseId: Long, week: Int, reason: String = "仅本周临时停课") {
+        viewModelScope.launch {
+            repository.createScheduleOverride(
+                ScheduleOverride(
+                    semesterId = semesterId,
+                    type = ScheduleOverrideType.CANCEL_COURSE,
+                    targetCourseId = courseId,
+                    targetWeek = week,
+                    reason = reason,
+                )
+            )
+            closeCourseDetail()
+        }
+    }
+
+    fun addSingleWeekRelocate(semesterId: Long, courseId: Long, week: Int, newLocation: String, reason: String = "临时更换教室") {
+        viewModelScope.launch {
+            repository.createScheduleOverride(
+                ScheduleOverride(
+                    semesterId = semesterId,
+                    type = ScheduleOverrideType.RESCHEDULE_COURSE,
+                    targetCourseId = courseId,
+                    targetWeek = week,
+                    overrideLocation = newLocation.trim(),
+                    reason = reason,
+                )
+            )
+            closeCourseDetail()
+        }
+    }
+
+    fun deleteScheduleOverride(overrideId: Long) {
+        viewModelScope.launch {
+            repository.deleteScheduleOverride(overrideId)
         }
     }
 

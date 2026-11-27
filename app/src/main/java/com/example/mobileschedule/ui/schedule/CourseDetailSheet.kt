@@ -89,12 +89,15 @@ internal fun CourseDetailSheet(
     onDeleteTask: (taskId: Long) -> Unit = {},
     onChangeCourseColor: (semesterId: Long, courseName: String, colorIndex: Int) -> Unit = { _, _, _ -> },
     onSaveCourseNote: (semesterId: Long, courseName: String, noteText: String) -> Unit = { _, _, _ -> },
+    onSingleWeekCancel: (semesterId: Long, courseId: Long, week: Int) -> Unit = { _, _, _ -> },
+    onSingleWeekRelocate: (semesterId: Long, courseId: Long, week: Int, newLocation: String) -> Unit = { _, _, _, _ -> },
 ) {
     if (state == CourseDetailUiState.Closed) return
     val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showEditNoteDialog by remember { mutableStateOf(false) }
+    var showRelocateDialog by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -382,6 +385,39 @@ internal fun CourseDetailSheet(
                             }
                         }
 
+                        // 单周临时调停课（仅影响当前浏览周，不修改教务原课表）
+                        if (currentWeek != null && currentWeek in course.weeks) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth().testTag("detail_temp_override"),
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "第 ${currentWeek} 周临时调整",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { onSingleWeekCancel(course.semesterId, course.id, currentWeek) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f).testTag("detail_single_week_cancel"),
+                                        ) {
+                                            Text("仅本周停课")
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { showRelocateDialog = true },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f).testTag("detail_single_week_relocate"),
+                                        ) {
+                                            Text("仅本周换教室")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // 待办与日程卡片
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -580,6 +616,40 @@ internal fun CourseDetailSheet(
                             }
                         },
                         modifier = Modifier.testTag("detail_note_dialog"),
+                    )
+                }
+                if (showRelocateDialog && currentWeek != null) {
+                    var tempLocation by remember(course.id) { mutableStateOf(course.location.orEmpty()) }
+                    AlertDialog(
+                        onDismissRequest = { showRelocateDialog = false },
+                        shape = RoundedCornerShape(24.dp),
+                        title = { Text("第 ${currentWeek} 周临时换教室", fontWeight = FontWeight.Bold) },
+                        text = {
+                            OutlinedTextField(
+                                value = tempLocation,
+                                onValueChange = { tempLocation = it.take(40) },
+                                label = { Text("新教室 / 地点") },
+                                placeholder = { Text("例如：知明2-203") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("detail_relocate_input"),
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    if (tempLocation.isNotBlank()) {
+                                        onSingleWeekRelocate(course.semesterId, course.id, currentWeek, tempLocation)
+                                        showRelocateDialog = false
+                                    }
+                                },
+                                enabled = tempLocation.isNotBlank(),
+                                modifier = Modifier.testTag("detail_relocate_save"),
+                            ) { Text("保存调整") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showRelocateDialog = false }) { Text("取消") }
+                        },
+                        modifier = Modifier.testTag("detail_relocate_dialog"),
                     )
                 }
             }

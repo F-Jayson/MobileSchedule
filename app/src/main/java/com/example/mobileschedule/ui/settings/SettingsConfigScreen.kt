@@ -1,6 +1,7 @@
 package com.example.mobileschedule.ui.settings
 
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,11 +14,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -32,16 +35,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.common.AppBackIconButton
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SettingsConfigRoute(
@@ -204,21 +212,82 @@ private fun ConfigFields(
             }
         }
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("填写每节起止时间", style = MaterialTheme.typography.titleMedium)
-                    Text("未核实学校作息时可先留空；启用后须填写每一节。")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("填写每节起止时间", style = MaterialTheme.typography.titleMedium)
+                        Text("未核实学校作息时可先留空；启用后须填写每一节。")
+                    }
+                    Switch(checked = input.timesEnabled, enabled = !state.saving,
+                        onCheckedChange = { onInputChange(input.copy(timesEnabled = it)) },
+                        modifier = Modifier.testTag("times_toggle"))
                 }
-                Switch(checked = input.timesEnabled, enabled = !state.saving,
-                    onCheckedChange = { onInputChange(input.copy(timesEnabled = it)) },
-                    modifier = Modifier.testTag("times_toggle"))
+                FilledTonalButton(
+                    onClick = {
+                        val fmt = DateTimeFormatter.ofPattern("HH:mm")
+                        val presetMap = ScheduleRules.defaultSectionTimes.associate { st ->
+                            st.section to SectionTimeText(st.start.format(fmt), st.end.format(fmt))
+                        }
+                        onInputChange(
+                            input.copy(
+                                totalSections = "12",
+                                timesEnabled = true,
+                                sectionTimes = presetMap,
+                            )
+                        )
+                    },
+                    enabled = !state.saving,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("apply_fjnu_preset"),
+                ) {
+                    Text("一键套用福师大标准作息（1–12 节）", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         if (input.timesEnabled) {
             items((1..sections).toList(), key = { it }) { section ->
                 val row = input.sectionTimes[section] ?: SectionTimeText()
+                val fmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
+                fun openTimePicker(current: String, fallback: LocalTime, onPicked: (String) -> Unit) {
+                    val parsed = runCatching { LocalTime.parse(current, fmt) }.getOrDefault(fallback)
+                    TimePickerDialog(
+                        context,
+                        { _, hour, minute -> onPicked("%02d:%02d".format(hour, minute)) },
+                        parsed.hour,
+                        parsed.minute,
+                        true,
+                    ).show()
+                }
                 Column {
-                    Text("第${section}节", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("第${section}节", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    val fb = ScheduleRules.defaultSectionTimes.getOrNull(section - 1)?.start ?: LocalTime.of(8, 20)
+                                    openTimePicker(row.start, fb) { picked ->
+                                        onInputChange(input.copy(sectionTimes = input.sectionTimes + (section to row.copy(start = picked))))
+                                    }
+                                },
+                                enabled = !state.saving,
+                                modifier = Modifier.testTag("pick_start_$section"),
+                            ) { Text("选开始", style = MaterialTheme.typography.labelSmall) }
+                            TextButton(
+                                onClick = {
+                                    val fb = ScheduleRules.defaultSectionTimes.getOrNull(section - 1)?.end ?: LocalTime.of(9, 5)
+                                    openTimePicker(row.end, fb) { picked ->
+                                        onInputChange(input.copy(sectionTimes = input.sectionTimes + (section to row.copy(end = picked))))
+                                    }
+                                },
+                                enabled = !state.saving,
+                                modifier = Modifier.testTag("pick_end_$section"),
+                            ) { Text("选结束", style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(row.start, onValueChange = { next ->
                             onInputChange(input.copy(sectionTimes = input.sectionTimes +

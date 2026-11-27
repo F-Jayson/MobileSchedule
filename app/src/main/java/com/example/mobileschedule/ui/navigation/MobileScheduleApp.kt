@@ -51,6 +51,7 @@ import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.about.AboutRoute
 import com.example.mobileschedule.ui.about.ChangelogRoute
 import com.example.mobileschedule.ui.about.LicensesRoute
+import com.example.mobileschedule.ui.compare.FreeTimeCompareRoute
 import com.example.mobileschedule.ui.importentry.ImportIntroRoute
 import com.example.mobileschedule.ui.importentry.ZhengfangOnlineReadRoute
 import com.example.mobileschedule.ui.schedule.ScheduleDisplaySettingsRoute
@@ -60,6 +61,7 @@ import com.example.mobileschedule.ui.settings.SettingsConfigRoute
 import com.example.mobileschedule.ui.settings.SettingsHomeViewModel
 import com.example.mobileschedule.ui.settings.SettingsRoute
 import com.example.mobileschedule.ui.settings.SettingsUpdateHost
+import com.example.mobileschedule.ui.tasks.TaskCenterRoute
 import com.example.mobileschedule.ui.today.TodayRoute
 import com.example.mobileschedule.ui.widget.WidgetSettingsRoute
 
@@ -99,6 +101,11 @@ fun MobileScheduleApp(
     }
     LaunchedEffect(initialTab) {
         if (initialTab != null) {
+            if (initialTab == "tasks") {
+                navController.navigate("tasks") { launchSingleTop = true }
+                onClearInitialTab()
+                return@LaunchedEffect
+            }
             val targetRoute = when (initialTab) {
                 "today" -> Destination.TODAY.route
                 "schedule" -> Destination.SCHEDULE.route
@@ -277,6 +284,8 @@ private fun AppNavHost(
                 onConfigure = { navController.navigate("config/new") },
                 onSettings = { navController.navigate(Destination.SETTINGS.route) },
                 onDisplaySettings = { navController.navigate("schedule/display-settings") },
+                onOpenTaskCenter = { navController.navigate("tasks") },
+                onOpenCompare = { navController.navigate("schedule/compare") },
                 onImport = { navController.navigate("import") },
                 initialArrangementId = initialCourseId,
                 onClearInitialArrangementId = onClearInitialCourseId,
@@ -286,8 +295,15 @@ private fun AppNavHost(
             TodayRoute(
                 onConfigure = { navController.navigate("config/new") },
                 onSettings = { navController.navigate(Destination.SETTINGS.route) },
+                onOpenTaskCenter = { navController.navigate("tasks") },
                 onImport = { navController.navigate("import") },
             )
+        }
+        composable("tasks") {
+            TaskCenterRoute(onBack = { navController.popBackStack() })
+        }
+        composable("schedule/compare") {
+            FreeTimeCompareRoute(onBack = { navController.popBackStack() })
         }
         composable("schedule/display-settings") {
             ScheduleDisplaySettingsRoute(onBack = { navController.popBackStack() })
