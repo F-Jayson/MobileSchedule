@@ -6,6 +6,7 @@ import com.example.mobileschedule.data.model.ActiveWeek
 import com.example.mobileschedule.data.model.ArrangementDraft
 import com.example.mobileschedule.data.model.CourseArrangement
 import com.example.mobileschedule.data.model.CourseDetail
+import com.example.mobileschedule.data.model.CourseNote
 import com.example.mobileschedule.data.model.CourseOrigin
 import com.example.mobileschedule.data.model.DataError
 import com.example.mobileschedule.data.model.DataErrorCode
@@ -58,6 +59,7 @@ sealed interface CourseDetailUiState {
         val detail: CourseDetail,
         val sourceTermLabel: String?,
         val tasks: List<CourseTask> = emptyList(),
+        val note: CourseNote? = null,
     ) : CourseDetailUiState
 }
 
@@ -97,8 +99,16 @@ class ScheduleViewModel @Inject constructor(private val repository: ScheduleRepo
                         }.flatMapLatest { selectedWeek ->
                             combine(
                                 repository.observeActiveWeek(selectedWeek),
-                                repository.observeTasksForActiveSemester(unfinishedOnly = true)
-                            ) { active, tasksResult ->
+                                repository.observeTasksForActiveSemester(unfinishedOnly = true),
+                                repository.observeCourseNotesForSemester(semester.id),
+                            ) { active, tasksResult, notesResult ->
+                                (notesResult as? RepoResult.Ok)?.value?.forEach { note ->
+                                    note.customColorIndex?.let { idx ->
+                                        if (CourseColorStore.getColorIndex(note.courseName) != idx) {
+                                            CourseColorStore.setColorIndex(note.courseName, idx)
+                                        }
+                                    }
+                                }
                                 val taskCounts = (tasksResult as? RepoResult.Ok)?.value
                                     ?.groupBy { it.courseId }
                                     ?.mapValues { it.value.size } ?: emptyMap()
@@ -136,12 +146,21 @@ class ScheduleViewModel @Inject constructor(private val repository: ScheduleRepo
                         if (detail == null) flowOf(CourseDetailUiState.Missing)
                         else {
                             val scope = (detail.arrangement.origin as? CourseOrigin.SchoolImport)?.scope
-                            if (scope == null) flowOf(CourseDetailUiState.Ready(detail, null, tasks))
-                            else repository.observeImportStatus(detail.arrangement.semesterId).map { status ->
-                                val label = (status as? RepoResult.Ok)?.value?.sources
-                                    ?.firstOrNull { it.scope == scope }?.sourceTermLabel
-                                    ?.takeIf(String::isNotBlank) ?: scope.sourceTermId
-                                CourseDetailUiState.Ready(detail, label, tasks)
+                            val noteFlow = repository.observeCourseNote(detail.arrangement.semesterId, detail.arrangement.name)
+                            if (scope == null) {
+                                noteFlow.map { noteResult ->
+                                    CourseDetailUiState.Ready(detail, null, tasks, (noteResult as? RepoResult.Ok)?.value)
+                                }
+                            } else {
+                                combine(
+                                    repository.observeImportStatus(detail.arrangement.semesterId),
+                                    noteFlow,
+                                ) { status, noteResult ->
+                                    val label = (status as? RepoResult.Ok)?.value?.sources
+                                        ?.firstOrNull { it.scope == scope }?.sourceTermLabel
+                                        ?.takeIf(String::isNotBlank) ?: scope.sourceTermId
+                                    CourseDetailUiState.Ready(detail, label, tasks, (noteResult as? RepoResult.Ok)?.value)
+                                }
                             }
                         }
                     }
@@ -206,6 +225,23 @@ class ScheduleViewModel @Inject constructor(private val repository: ScheduleRepo
     fun deleteTask(taskId: Long) {
         viewModelScope.launch {
             repository.deleteTask(taskId)
+        }
+    }
+
+    fun updateCourseColor(semesterId: Long, courseName: String, colorIndex: Int) {
+        val bounded = colorIndex.coerceIn(0, 7)
+        CourseColorStore.setColorIndex(courseName.trim(), bounded)
+        viewModelScope.launch {
+            val currentNote = (detailState.value as? CourseDetailUiState.Ready)?.note?.noteText.orEmpty()
+            repository.saveCourseNote(semesterId, courseName, currentNote, bounded)
+        }
+    }
+
+    fun saveCourseNote(semesterId: Long, courseName: String, noteText: String) {
+        viewModelScope.launch {
+            val currentColor = (detailState.value as? CourseDetailUiState.Ready)?.note?.customColorIndex
+                ?: CourseColorStore.getColorIndex(courseName.trim())
+            repository.saveCourseNote(semesterId, courseName, noteText, currentColor)
         }
     }
 

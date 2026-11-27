@@ -13,20 +13,30 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,15 +49,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.importer.ParsedZhengfangSchedule
 import com.example.mobileschedule.data.importer.ZhengfangOnlineRead
 import com.example.mobileschedule.data.importer.ZhengfangParseErrorCode
@@ -73,10 +87,12 @@ fun ZhengfangOnlineReadRoute(
     viewModel: OnlineImportPreviewViewModel = hiltViewModel(),
 ) {
     val previewState by viewModel.state.collectAsStateWithLifecycle()
+    val semesterNames by viewModel.semesterNames.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val quickImport = remember { AppPreferencesStore(context).isQuickImportEnabled() }
     ZhengfangOnlineReadScreen(targetSemesterId, onExit,
         previewState = previewState,
+        targetSemesterName = semesterNames[targetSemesterId],
         quickImport = quickImport,
         onPreparePreview = { viewModel.show(it, quickImport) },
         onInvalidatePreview = viewModel::invalidate,
@@ -98,11 +114,13 @@ fun ZhengfangOnlineReadScreen(
     onConfirmPreview: () -> Unit = {},
     onOpenSchedule: () -> Unit = {},
     quickImport: Boolean = false,
+    targetSemesterName: String? = null,
 ) {
     val context = LocalContext.current
     val currentTerm = remember { ZhengfangOnlineRead.currentTerm() }
-    var yearText by remember { mutableStateOf(if (quickImport) currentTerm.yearStart.toString() else "") }
-    var termNumber by remember { mutableIntStateOf(if (quickImport) currentTerm.term else 1) }
+    var yearText by remember { mutableStateOf(currentTerm.yearStart.toString()) }
+    var termNumber by remember { mutableIntStateOf(currentTerm.term) }
+    var controlsExpanded by remember { mutableStateOf(true) }
     var pageUrl by remember { mutableStateOf("") }
     var pageLoading by remember { mutableStateOf(true) }
     var readState by remember { mutableStateOf<OnlineReadState>(OnlineReadState.Idle) }
@@ -300,9 +318,15 @@ fun ZhengfangOnlineReadScreen(
             }
             return
         }
-        OnlineImportPreviewScreen(previewState, onBack = ::closePreview, onReadAgain = ::closePreview,
-            onConfirm = onConfirmPreview, onOpenSchedule = ::finishToSchedule,
-            onConfirmFullCoverage = ::verifyCurrentRead)
+        OnlineImportPreviewScreen(
+            state = previewState,
+            onBack = ::closePreview,
+            onReadAgain = ::closePreview,
+            onConfirm = onConfirmPreview,
+            onOpenSchedule = ::finishToSchedule,
+            onConfirmFullCoverage = ::verifyCurrentRead,
+            targetSemesterName = targetSemesterName,
+        )
         return
     }
 
@@ -310,7 +334,18 @@ fun ZhengfangOnlineReadScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
-                title = { Text("福建师大课表读取") },
+                title = {
+                    Column {
+                        Text("福建师大课表读取", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (pageUrl.isSchoolHost()) "已连接教务系统 · 登录后点“解析课表”"
+                            else "请在下方学校网页安全登录",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (pageUrl.isSchoolHost()) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
                 windowInsets = WindowInsets(0),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -321,88 +356,176 @@ fun ZhengfangOnlineReadScreen(
                         Text("退出")
                     }
                 },
+                actions = {
+                    IconButton(
+                        onClick = { webView.reload() },
+                        modifier = Modifier.testTag("online_refresh"),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_refresh),
+                            contentDescription = "刷新教务页面",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    TextButton(
+                        onClick = { controlsExpanded = !controlsExpanded },
+                        modifier = Modifier.testTag("online_toggle_controls"),
+                    ) {
+                        Text(if (controlsExpanded) "收起" else "选学期", style = MaterialTheme.typography.labelMedium)
+                    }
+                },
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("请在下方学校页面自行登录和完成验证。账号、密码与验证码只输入在学校页面。",
-                style = MaterialTheme.typography.bodySmall)
-            if (quickImport) Text("快速导入：已自动选择当前学年和学期，解析完成后保存并返回课表。",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("quick_import_hint"))
-            Text(if (pageUrl.isSchoolHost()) "当前为福建师大教务域名" else "当前为登录跳转页或尚未打开学校页面",
-                style = MaterialTheme.typography.labelSmall)
-            OutlinedTextField(value = yearText, onValueChange = {
-                if (it != yearText) {
-                    onInvalidatePreview()
-                    readState = OnlineReadState.Idle
-                    previewRead = null
-                }
-                yearText = it
-            },
-                label = { Text("来源学年起始年份，例如 2026") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth().testTag("online_year"))
-            Row {
-                listOf(1, 2).forEach { number ->
-                    Row(modifier = Modifier.weight(1f)) {
-                        RadioButton(selected = termNumber == number, onClick = {
-                            if (termNumber != number) {
-                                onInvalidatePreview()
-                                readState = OnlineReadState.Idle
-                                previewRead = null
-                                termNumber = number
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (pageLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
+            }
+
+            AnimatedVisibility(visible = controlsExpanded) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (quickImport) {
+                            Text(
+                                "快速导入：已自动预选当前学年与学期，解析完成后自动保存。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("quick_import_hint"),
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = yearText,
+                                onValueChange = {
+                                    if (it != yearText) {
+                                        onInvalidatePreview()
+                                        readState = OnlineReadState.Idle
+                                        previewRead = null
+                                    }
+                                    yearText = it.filter(Char::isDigit).take(4)
+                                },
+                                label = { Text("学年起始年") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f).testTag("online_year"),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                listOf(1, 2).forEach { number ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        RadioButton(
+                                            selected = termNumber == number,
+                                            onClick = {
+                                                if (termNumber != number) {
+                                                    onInvalidatePreview()
+                                                    readState = OnlineReadState.Idle
+                                                    previewRead = null
+                                                    termNumber = number
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("online_term_$number"),
+                                        )
+                                        Text("第${number}学期", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
                             }
-                        },
-                            modifier = Modifier.testTag("online_term_$number"))
-                        Text("第 $number 学期", modifier = Modifier.padding(top = 12.dp))
+                        }
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(
+                                onClick = {
+                                    val sourceTerm = selected ?: return@Button
+                                    generation++
+                                    onInvalidatePreview()
+                                    previewRead = null
+                                    pendingTerm = sourceTerm
+                                    readState = OnlineReadState.Reading
+                                    webView.postUrl(
+                                        ZhengfangOnlineRead.SCHEDULE_URL,
+                                        ZhengfangOnlineRead.postBody(sourceTerm).toByteArray(Charsets.UTF_8),
+                                    )
+                                },
+                                enabled = selected != null && pageUrl.isSchoolHost() && !pageLoading && !reading,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).testTag("online_read_button"),
+                            ) {
+                                Text(if (reading) "解析中…" else "解析课表", fontWeight = FontWeight.SemiBold)
+                            }
+                            if (reading) {
+                                TextButton(
+                                    onClick = ::cancelRead,
+                                    modifier = Modifier.testTag("online_cancel"),
+                                ) {
+                                    Text("取消")
+                                }
+                            }
+                        }
+
+                        when (val state = readState) {
+                            OnlineReadState.Idle -> Text(
+                                "账号、密码与验证码仅输入在下方学校官方网页，本地不保存登录凭据。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OnlineReadState.Reading -> Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text("正在读取并解析课表…", style = MaterialTheme.typography.labelSmall)
+                            }
+                            OnlineReadState.Canceled -> Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("已取消读取，本地课表未改变。", style = MaterialTheme.typography.labelSmall)
+                                TextButton(onClick = ::exit, modifier = Modifier.testTag("online_return_schedule")) {
+                                    Text("返回本地课表")
+                                }
+                            }
+                            is OnlineReadState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    state.message,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.testTag("online_read_error"),
+                                )
+                                TextButton(onClick = ::exit, modifier = Modifier.testTag("online_return_schedule")) {
+                                    Text("返回本地课表")
+                                }
+                            }
+                            is OnlineReadState.Ready -> Text(
+                                "${state.parsed.request.sourceTermLabel ?: state.selected.sourceLabel}：读取 ${state.parsed.request.sourceObservedCount ?: 0} 条，" +
+                                    "解析 ${state.parsed.parsedRowCount} 条，错误 ${state.parsed.diagnostics.size} 条。",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.testTag("online_read_result"),
+                            )
+                        }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    val sourceTerm = selected ?: return@Button
-                    generation++
-                    onInvalidatePreview()
-                    previewRead = null
-                    pendingTerm = sourceTerm
-                    readState = OnlineReadState.Reading
-                    webView.postUrl(ZhengfangOnlineRead.SCHEDULE_URL,
-                        ZhengfangOnlineRead.postBody(sourceTerm).toByteArray(Charsets.UTF_8))
-                }, enabled = selected != null && pageUrl.isSchoolHost() && !pageLoading && !reading,
-                    modifier = Modifier.testTag("online_read_button")) { Text("解析课表") }
-                if (reading) TextButton(onClick = ::cancelRead,
-                    modifier = Modifier.testTag("online_cancel")) { Text("取消读取") }
-            }
-            when (val state = readState) {
-                OnlineReadState.Idle -> Text(if (quickImport) "登录完成后点击“解析课表”，课程将自动导入。"
-                    else "读取前请确认学校网页已登录；学年和学期为请求参数，完整性尚待核实。")
-                OnlineReadState.Reading -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator()
-                    Text("正在读取并解析课表…")
-                }
-                OnlineReadState.Canceled -> {
-                    Text("已取消读取，本地课表未改变。")
-                    TextButton(onClick = ::exit, modifier = Modifier.testTag("online_return_schedule")) {
-                        Text("返回本地课表")
-                    }
-                }
-                is OnlineReadState.Failed -> {
-                    Text(state.message, color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("online_read_error"))
-                    TextButton(onClick = ::exit, modifier = Modifier.testTag("online_return_schedule")) {
-                        Text("返回本地课表")
-                    }
-                }
-                is OnlineReadState.Ready -> Text(
-                    "${state.parsed.request.sourceTermLabel ?: state.selected.sourceLabel}：读取 ${state.parsed.request.sourceObservedCount ?: 0} 条课程安排，" +
-                        "解析 ${state.parsed.parsedRowCount} 条，错误 ${state.parsed.diagnostics.size} 条。" +
-                        if (state.parsed.request.sourceTermId == null) "来源学期身份与完整性仍未知，暂不保存。"
-                        else "学校已回显来源学期；课表完整性仍未知，暂不保存。",
-                    modifier = Modifier.testTag("online_read_result"),
-                )
-            }
-            if (pageLoading) Text("学校页面加载中…", style = MaterialTheme.typography.labelSmall)
+
             AndroidView(factory = { webView }, modifier = Modifier.fillMaxWidth().weight(1f))
         }
     }

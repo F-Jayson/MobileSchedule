@@ -19,7 +19,10 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed interface OnlineImportPreviewState {
@@ -158,6 +161,9 @@ class OnlineImportPreviewViewModel @Inject constructor(repository: ScheduleRepos
         repository::prepareImport, repository::discardImport,
         repository::commitImport, repository::setActiveSemester)
     val state: StateFlow<OnlineImportPreviewState> = session.state
+    val semesterNames: StateFlow<Map<Long, String>> = repository.observeSemesters()
+        .map { result -> (result as? RepoResult.Ok)?.value?.associate { it.id to it.displayName }.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun show(parsed: ParsedZhengfangSchedule, quickImport: Boolean = false) = session.show(parsed, quickImport)
     fun invalidate() = session.invalidate()

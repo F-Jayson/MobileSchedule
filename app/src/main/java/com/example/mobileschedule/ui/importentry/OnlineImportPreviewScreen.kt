@@ -1,12 +1,18 @@
 package com.example.mobileschedule.ui.importentry
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
@@ -16,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -26,11 +33,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.mobileschedule.data.importer.ZhengfangImportPreviewSummary
 import com.example.mobileschedule.data.importer.ZhengfangParseDiagnostic
@@ -41,6 +53,8 @@ import com.example.mobileschedule.data.model.ImportIssueCode
 import com.example.mobileschedule.data.model.ImportIssueStage
 import com.example.mobileschedule.data.model.PreviewArrangement
 import com.example.mobileschedule.data.model.RuleIssueCode
+import com.example.mobileschedule.ui.theme.CourseColorTheme
+import com.example.mobileschedule.ui.theme.LocalIsDarkTheme
 
 /** The page displays only the repository's normalized preview; no course is written here. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,6 +66,7 @@ fun OnlineImportPreviewScreen(
     onConfirm: () -> Unit = {},
     onOpenSchedule: () -> Unit = {},
     onConfirmFullCoverage: (Int) -> Unit = {},
+    targetSemesterName: String? = null,
 ) {
     var confirmationOpen by remember { mutableStateOf(false) }
     var coverageOpen by remember { mutableStateOf(false) }
@@ -187,7 +202,7 @@ fun OnlineImportPreviewScreen(
                 is OnlineImportPreviewState.Saving -> {
                     CircularProgressIndicator(modifier = Modifier.testTag("preview_saving"))
                     Text("正在保存课程安排并更新活动学期…")
-                    PreviewSummaryContent(state.summary, onReadAgain = null)
+                    PreviewSummaryContent(state.summary, onReadAgain = null, targetSemesterName = targetSemesterName)
                 }
                 is OnlineImportPreviewState.Saved -> {
                     Text("保存成功：写入 ${state.receipt.savedCount} 条课程安排，" +
@@ -196,18 +211,18 @@ fun OnlineImportPreviewScreen(
                         color = MaterialTheme.colorScheme.primary)
                     state.activationError?.let { Text(it, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("preview_activation_error")) }
-                    PreviewSummaryContent(state.summary, onReadAgain = null)
+                    PreviewSummaryContent(state.summary, onReadAgain = null, targetSemesterName = targetSemesterName)
                 }
                 is OnlineImportPreviewState.SaveFailed -> {
                     Text(state.message, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("preview_save_error"))
-                    PreviewSummaryContent(state.summary, onReadAgain)
+                    PreviewSummaryContent(state.summary, onReadAgain, targetSemesterName = targetSemesterName)
                     TextButton(onClick = onOpenSchedule, modifier = Modifier.testTag("preview_leave")) {
                         Text("放弃导入并返回课表")
                     }
                 }
                 is OnlineImportPreviewState.Ready -> {
-                    PreviewSummaryContent(state.summary, onReadAgain)
+                    PreviewSummaryContent(state.summary, onReadAgain, targetSemesterName = targetSemesterName)
                     if (canVerifyCoverage) TextButton(onClick = { coverageOpen = true },
                         modifier = Modifier.testTag("preview_verify_full")) {
                         Text("已与学校官方完整学期课表逐条核对")
@@ -222,26 +237,67 @@ fun OnlineImportPreviewScreen(
 }
 
 @Composable
-private fun PreviewSummaryContent(summary: ZhengfangImportPreviewSummary, onReadAgain: (() -> Unit)?) {
-    androidx.compose.material3.Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+private fun PreviewSummaryContent(
+    summary: ZhengfangImportPreviewSummary,
+    onReadAgain: (() -> Unit)?,
+    targetSemesterName: String? = null,
+) {
+    var previewAsGrid by remember { mutableStateOf(false) }
+
+    // 3-column stat dashboard
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("preview_stat_dashboard"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PreviewStatTile(
+            label = "有效课程",
+            value = "${summary.validCount}",
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.weight(1f),
+        )
+        PreviewStatTile(
+            label = "重复跳过",
+            value = "${summary.duplicateCount}",
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.weight(1f),
+        )
+        PreviewStatTile(
+            label = "异常错误",
+            value = "${summary.errorCount}",
+            containerColor = if (summary.errorCount > 0) MaterialTheme.colorScheme.errorContainer
+            else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (summary.errorCount > 0) MaterialTheme.colorScheme.onErrorContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("福建师范大学 · 正方教务", modifier = Modifier.testTag("preview_school"),
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium)
             Text("来源学期：${summary.sourceTermLabel ?: "未确认"}" +
                 "（${summary.sourceTermId ?: "学校未回显标识"}）",
                 modifier = Modifier.testTag("preview_source_term"),
                 style = MaterialTheme.typography.bodyMedium)
-            Text("本地目标学期 ID：${summary.targetSemesterId}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            Text(
+                if (!targetSemesterName.isNullOrBlank()) "目标本地学期：$targetSemesterName"
+                else "目标本地学期：学期 #${summary.targetSemesterId}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.testTag("preview_target_semester"),
+            )
             Text(completenessText(summary.completeness.status),
                 modifier = Modifier.testTag("preview_block_reason"),
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                fontWeight = FontWeight.Medium,
                 color = if (summary.completeness.status == CompletenessStatus.VERIFIED_FULL)
                     MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             Text("读取 ${summary.readCount?.toString() ?: "未知"} · 解析 ${summary.parsedCount} · " +
@@ -256,14 +312,14 @@ private fun PreviewSummaryContent(summary: ZhengfangImportPreviewSummary, onRead
         }
     }
 
-    androidx.compose.material3.Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    Surface(
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("校验与提示", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Text("校验与提示", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
             Text(if (summary.issues.isEmpty()) "无校验问题" else
                 summary.issues.joinToString("\n") { issueText(it, summary.parseDiagnostics) },
                 modifier = Modifier.testTag("preview_issues"),
@@ -274,19 +330,197 @@ private fun PreviewSummaryContent(summary: ZhengfangImportPreviewSummary, onRead
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("课程安排列表（${summary.arrangements.size}）",
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "课程安排（${summary.arrangements.size}）",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (summary.arrangements.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        onClick = { previewAsGrid = false },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (!previewAsGrid) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.testTag("preview_mode_list"),
+                    ) {
+                        Text(
+                            "列表",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (!previewAsGrid) FontWeight.Bold else FontWeight.Normal,
+                            color = if (!previewAsGrid) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                    Surface(
+                        onClick = { previewAsGrid = true },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (previewAsGrid) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.testTag("preview_mode_grid"),
+                    ) {
+                        Text(
+                            "迷你课表",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (previewAsGrid) FontWeight.Bold else FontWeight.Normal,
+                            color = if (previewAsGrid) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+        }
         if (summary.arrangements.isEmpty()) {
             Text("没有可预览的有效课程安排。", color = MaterialTheme.colorScheme.outline)
+        } else if (previewAsGrid) {
+            PreviewMiniWeekGrid(summary.arrangements)
+        } else {
+            summary.arrangements.forEach { row -> PreviewCourseRow(row) }
         }
-        summary.arrangements.forEach { row -> PreviewCourseRow(row) }
     }
 
     if (onReadAgain != null) {
         TextButton(onClick = onReadAgain,
             modifier = Modifier.testTag("preview_read_again")) {
-            Text("返回重新读取", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text("返回重新读取", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun PreviewStatTile(
+    label: String,
+    value: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = contentColor,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.85f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewMiniWeekGrid(arrangements: List<PreviewArrangement>) {
+    val isDark = LocalIsDarkTheme.current
+    val dayLabels = listOf("一", "二", "三", "四", "五", "六", "日")
+    val slotLabels = listOf("1-2", "3-4", "5-6", "7-8", "晚")
+
+    fun overlaps(course: PreviewArrangement, slot: Int): Boolean {
+        val (s, e) = when (slot) {
+            1 -> 1 to 2
+            2 -> 3 to 4
+            3 -> 5 to 6
+            4 -> 7 to 8
+            else -> 9 to 99
+        }
+        return maxOf(course.startSection, s) <= minOf(course.endSection, e)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth().testTag("preview_mini_grid"),
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "节",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(0.6f),
+                )
+                dayLabels.forEach { d ->
+                    Text(
+                        d,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            slotLabels.forEachIndexed { idx, label ->
+                val slotNum = idx + 1
+                Row(
+                    Modifier.fillMaxWidth().height(42.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = MaterialTheme.colorScheme.outline,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(0.6f),
+                    )
+                    for (day in 1..7) {
+                        val match = arrangements.firstOrNull { it.dayOfWeek == day && overlaps(it, slotNum) }
+                        if (match != null) {
+                            val palette = CourseColorTheme.forCourse(match.name, isDark)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .background(palette.container, RoundedCornerShape(6.dp))
+                                    .padding(2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = match.name,
+                                    fontSize = 8.sp,
+                                    lineHeight = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.onContainer,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                                        RoundedCornerShape(6.dp),
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

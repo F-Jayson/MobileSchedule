@@ -396,23 +396,77 @@ fun ScheduleManagementScreen(
                     if (state.semesters.isEmpty()) item { Text("请新建学期并配置第1周周一、总周数和节次。") }
                     items(state.semesters, key = { it.id }) { semester ->
                         val active = semester.id == state.activeId
-                        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(semester.displayName + if (active) " · 当前学期" else "",
-                                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                Text(semester.config?.let { "第1周 ${it.firstWeekMonday} · ${it.totalWeeks}周 · ${it.totalSections}节" }
-                                    ?: "尚未配置周次与节次", style = MaterialTheme.typography.bodySmall)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(onClick = { onEdit(semester.id) }, enabled = !busy,
-                                        modifier = Modifier.testTag("settings_edit_${semester.id}")) { Text("编辑配置") }
-                                    if (!active) TextButton(onClick = { onActivate(semester.id) }, enabled = !busy,
-                                        modifier = Modifier.testTag("settings_activate_${semester.id}")) { Text("设为当前") }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = if (active) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                            else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                semester.displayName,
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.titleMedium,
+                                            )
+                                            if (active) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                ) {
+                                                    Text(
+                                                        "当前学期",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            semester.config?.let { "第1周 ${it.firstWeekMonday} · ${it.totalWeeks}周 · ${it.totalSections}节" }
+                                                ?: "尚未配置周次与节次",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (!active) {
+                                            FilledTonalButton(
+                                                onClick = { onActivate(semester.id) },
+                                                enabled = !busy,
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.testTag("settings_activate_${semester.id}"),
+                                            ) {
+                                                Text("设为当前", style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { onEdit(semester.id) },
+                                            enabled = !busy,
+                                            modifier = Modifier.testTag("settings_edit_${semester.id}"),
+                                        ) {
+                                            Text("编辑配置")
+                                        }
+                                    }
                                 }
+
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = { onExport(semester.id) },
                                         enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_export_${semester.id}"),
                                     ) {
                                         Text("导出 JSON")
@@ -420,6 +474,7 @@ fun ScheduleManagementScreen(
                                     OutlinedButton(
                                         onClick = { onExportIcs(semester.id) },
                                         enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_export_ics_${semester.id}"),
                                     ) {
                                         Text("导出 .ics")
@@ -429,6 +484,7 @@ fun ScheduleManagementScreen(
                                     FilledTonalButton(
                                         onClick = { onSyncCalendar(semester.id) },
                                         enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_sync_calendar_${semester.id}"),
                                     ) {
                                         Text("同步系统日历")
@@ -436,14 +492,26 @@ fun ScheduleManagementScreen(
                                     OutlinedButton(
                                         onClick = { clearing = semester },
                                         enabled = !busy,
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_clear_${semester.id}"),
                                     ) {
                                         Text("清除课表")
                                     }
                                 }
-                                TextButton(onClick = { deleting = semester }, enabled = !busy,
-                                    modifier = Modifier.align(Alignment.End).testTag("management_delete_${semester.id}"),
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("删除学期") }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    TextButton(
+                                        onClick = { deleting = semester },
+                                        enabled = !busy,
+                                        modifier = Modifier.testTag("management_delete_${semester.id}"),
+                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    ) {
+                                        Text("删除学期")
+                                    }
+                                }
                             }
                         }
                     }

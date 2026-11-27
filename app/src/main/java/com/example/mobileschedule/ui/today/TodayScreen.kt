@@ -110,6 +110,8 @@ fun TodayRoute(
         },
         onToggleTaskCompletion = viewModel::toggleTaskCompletion,
         onDeleteTask = viewModel::deleteTask,
+        onChangeCourseColor = viewModel::updateCourseColor,
+        onSaveCourseNote = viewModel::saveCourseNote,
     )
 
     // Course Form Sheet for Editing or Copying

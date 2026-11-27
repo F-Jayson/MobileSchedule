@@ -21,11 +21,13 @@ import com.example.mobileschedule.data.preferences.WidgetClickAction
 import com.example.mobileschedule.data.preferences.WidgetCustomizationOptions
 import com.example.mobileschedule.data.preferences.WidgetSettingsStore
 import com.example.mobileschedule.data.rules.ScheduleRules
+import com.example.mobileschedule.ui.theme.CourseColorStore
 import com.example.mobileschedule.ui.today.LunarCalendarHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.abs
 
 object ScheduleWidgetUpdater {
 
@@ -748,9 +750,12 @@ object ScheduleWidgetUpdater {
                 val cellId = cellMap[day to slot] ?: continue
                 val course = data.grid[day to slot]
                 if (course != null) {
-                    views.setInt(cellId, "setBackgroundResource", R.drawable.bg_widget_mini_card)
+                    val paletteIndex = CourseColorStore.getColorIndex(course.name)
+                        ?: (abs(course.name.hashCode()) % widgetMiniCardDrawables.size)
+                    val safeIdx = paletteIndex.coerceIn(0, widgetMiniCardDrawables.lastIndex)
+                    views.setInt(cellId, "setBackgroundResource", widgetMiniCardDrawables[safeIdx])
                     views.setTextViewText(cellId, course.name)
-                    views.setTextColor(cellId, colors.textPrimary)
+                    views.setTextColor(cellId, widgetMiniCardTextColors[safeIdx])
                     views.setOnClickPendingIntent(cellId, createCourseDetailPendingIntent(context, course.id))
                 } else {
                     views.setInt(cellId, "setBackgroundResource", 0)
@@ -762,6 +767,28 @@ object ScheduleWidgetUpdater {
 
         return views
     }
+
+    private val widgetMiniCardDrawables = intArrayOf(
+        R.drawable.bg_widget_mini_card_0,
+        R.drawable.bg_widget_mini_card_1,
+        R.drawable.bg_widget_mini_card_2,
+        R.drawable.bg_widget_mini_card_3,
+        R.drawable.bg_widget_mini_card_4,
+        R.drawable.bg_widget_mini_card_5,
+        R.drawable.bg_widget_mini_card_6,
+        R.drawable.bg_widget_mini_card_7,
+    )
+
+    private val widgetMiniCardTextColors = intArrayOf(
+        0xFF1E3A8A.toInt(),
+        0xFF14532D.toInt(),
+        0xFF581C87.toInt(),
+        0xFF7C2D12.toInt(),
+        0xFF0C4A6E.toInt(),
+        0xFF831843.toInt(),
+        0xFF78350F.toInt(),
+        0xFF1E293B.toInt(),
+    )
 }
 
 data class WidgetWeeklyScheduleData(

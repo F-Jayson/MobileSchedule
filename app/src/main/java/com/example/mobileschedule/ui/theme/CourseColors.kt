@@ -1,6 +1,9 @@
 package com.example.mobileschedule.ui.theme
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
 
@@ -148,6 +151,9 @@ object CourseColorTheme {
     }
 
     fun forCourse(courseName: String, isDark: Boolean, colorIndex: Int? = null): CourseColorPalette {
+        // Observe reactive color revision so Compose recomposes immediately when user edits a course color
+        @Suppress("UNUSED_VARIABLE")
+        val rev = CourseColorStore.revision
         val palettes = if (isDark) DarkCoursePalettes else LightCoursePalettes
         val chosenIndex = colorIndex ?: CourseColorStore.getColorIndex(courseName) ?: (abs(courseName.hashCode()) % palettes.size)
         return palettes[chosenIndex % palettes.size]
@@ -157,6 +163,8 @@ object CourseColorTheme {
 object CourseColorStore {
     private var preferences: android.content.SharedPreferences? = null
     private val memory = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    var revision by mutableIntStateOf(0)
+        private set
 
     fun init(context: android.content.Context) {
         if (preferences == null) {
@@ -182,5 +190,6 @@ object CourseColorStore {
         val bounded = index.coerceIn(0, 7)
         memory[courseName] = bounded
         preferences?.edit()?.putInt("course_color_$courseName", bounded)?.apply()
+        revision++
     }
 }

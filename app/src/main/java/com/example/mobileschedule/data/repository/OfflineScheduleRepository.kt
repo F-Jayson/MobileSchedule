@@ -3,6 +3,7 @@ package com.example.mobileschedule.data.repository
 import androidx.room.withTransaction
 import com.example.mobileschedule.data.local.AppDatabase
 import com.example.mobileschedule.data.local.entity.CourseEntity
+import com.example.mobileschedule.data.local.entity.CourseNoteEntity
 import com.example.mobileschedule.data.local.entity.CourseOriginType
 import com.example.mobileschedule.data.local.entity.CourseWeekEntity
 import com.example.mobileschedule.data.local.entity.SectionTimeEntity
@@ -22,6 +23,7 @@ import com.example.mobileschedule.data.model.ImportConfirmation
 import com.example.mobileschedule.data.model.ImportReceipt
 import com.example.mobileschedule.data.model.ActiveWeek
 import com.example.mobileschedule.data.model.CourseDetail
+import com.example.mobileschedule.data.model.CourseNote
 import com.example.mobileschedule.data.model.ImportBatch
 import com.example.mobileschedule.data.model.ImportSourceStatus
 import com.example.mobileschedule.data.model.SemesterImportStatus
@@ -54,6 +56,7 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
     private val semesters = database.semesterDao()
     private val courses = database.courseDao()
     private val tasks = database.courseTaskDao()
+    private val notes = database.courseNoteDao()
     private val batches = database.importBatchDao()
     private val imports = ImportCoordinator(database)
 
@@ -456,6 +459,48 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         } else {
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
+    }
+
+    override fun observeCourseNote(semesterId: Long, courseName: String): Flow<RepoResult<CourseNote?>> =
+        notes.observeNote(semesterId, courseName.trim())
+            .map { it?.toModel() }
+            .asResult()
+
+    override fun observeCourseNotesForSemester(semesterId: Long): Flow<RepoResult<List<CourseNote>>> =
+        notes.observeNotesForSemester(semesterId)
+            .map { list -> list.map { it.toModel() } }
+            .asResult()
+
+    override suspend fun saveCourseNote(
+        semesterId: Long,
+        courseName: String,
+        noteText: String,
+        customColorIndex: Int?,
+    ): RepoResult<Unit> = try {
+        val normalizedName = courseName.trim()
+        val existing = notes.getNote(semesterId, normalizedName)
+        val effectiveColor = customColorIndex ?: existing?.customColorIndex
+        val trimmedNote = noteText.trim()
+        if (trimmedNote.isEmpty() && effectiveColor == null) {
+            notes.deleteNote(semesterId, normalizedName)
+        } else {
+            notes.upsertNote(
+                CourseNoteEntity(
+                    id = existing?.id ?: 0L,
+                    semesterId = semesterId,
+                    courseName = normalizedName,
+                    noteText = trimmedNote,
+                    customColorIndex = effectiveColor?.coerceIn(0, 7),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+        ScheduleWidgetNotifier.notifyDataChanged()
+        RepoResult.Ok(Unit)
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {

@@ -41,7 +41,7 @@ class DatabaseMigrationTest {
         val room = AppDatabase.open(context, name)
         try {
             val db = room.openHelper.writableDatabase
-            assertEquals(3, db.version)
+            assertEquals(4, db.version)
             db.query("SELECT id, name, teacher, location, semesterId, originType FROM courses ORDER BY id").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(8L, it.getLong(0))
@@ -59,7 +59,7 @@ class DatabaseMigrationTest {
                 val weeks = buildList { while (it.moveToNext()) add(it.getInt(0)) }
                 assertEquals(listOf(1, 3, 9), weeks)
             }
-            for (table in listOf("semester_configs", "section_times", "source_bindings", "import_batches", "course_tasks")) {
+            for (table in listOf("semester_configs", "section_times", "source_bindings", "import_batches", "course_tasks", "course_notes", "schedule_overrides", "campus_tasks")) {
                 db.query("SELECT COUNT(*) FROM $table").use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
             }
             db.query("SELECT activeSemesterId FROM app_settings WHERE id = 0").use {
@@ -105,8 +105,8 @@ class DatabaseMigrationTest {
         val room = AppDatabase.open(context, name)
         try {
             val db = room.openHelper.writableDatabase
-            assertEquals(3, db.version)
-            for (table in listOf("courses", "course_weeks", "semesters", "semester_configs", "section_times", "source_bindings", "import_batches", "app_settings", "course_tasks")) {
+            assertEquals(4, db.version)
+            for (table in listOf("courses", "course_weeks", "semesters", "semester_configs", "section_times", "source_bindings", "import_batches", "app_settings", "course_tasks", "course_notes", "schedule_overrides", "campus_tasks")) {
                 db.query("SELECT COUNT(*) FROM $table").use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
             }
         } finally {
@@ -190,6 +190,75 @@ class DatabaseMigrationTest {
             migratedDb.query("SELECT COUNT(*) FROM course_tasks").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(0, it.getInt(0))
+            }
+            migratedDb.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun migrationFrom3To4PreservesCourseTasksAndCreatesNotesOverridesAndCampusTasks() {
+        val name = "migration-v3-to-v4-test.db"
+        helper.createDatabase(name, 3).apply {
+            execSQL("INSERT INTO semesters (id, displayName) VALUES (1, '2026秋季学期')")
+            execSQL("INSERT INTO courses (id, name, teacher, location, dayOfWeek, startSection, endSection, semesterId, originType) VALUES (10, '高等数学', '李老师', '知明1-101', 1, 1, 2, 1, 'MANUAL')")
+            execSQL("INSERT INTO course_tasks (courseId, title, content, deadlineEpochMillis, type, isCompleted, createdAt) VALUES (10, '第一章作业', NULL, 1730000000000, 'HOMEWORK', 0, 1729900000000)")
+            close()
+        }
+
+        val migratedDb = helper.runMigrationsAndValidate(name, 4, true, DatabaseMigrations.MIGRATION_3_4)
+        try {
+            assertEquals(4, migratedDb.version)
+            migratedDb.query("SELECT title FROM course_tasks WHERE courseId = 10").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("第一章作业", it.getString(0))
+            }
+            migratedDb.execSQL("""
+                INSERT INTO course_notes (semesterId, courseName, noteText, customColorIndex, updatedAt)
+                VALUES (1, '高等数学', 'QQ群 123456', 3, 1730000000000)
+            """.trimIndent())
+            migratedDb.query("SELECT noteText, customColorIndex FROM course_notes WHERE semesterId = 1 AND courseName = '高等数学'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("QQ群 123456", it.getString(0))
+                assertEquals(3, it.getInt(1))
+            }
+            migratedDb.execSQL("""
+                INSERT INTO schedule_overrides (semesterId, overrideType, targetCourseId, targetWeek, reason, createdAt)
+                VALUES (1, 'CANCEL_COURSE', 10, 5, '国庆停课', 1730000000000)
+            """.trimIndent())
+            migratedDb.execSQL("""
+                INSERT INTO campus_tasks (semesterId, title, content, deadlineEpochMillis, type, isCompleted, createdAt)
+                VALUES (1, '四六级报名', '教务处网站', 1730100000000, 'EXAM', 0, 1730000000000)
+            """.trimIndent())
+            migratedDb.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun fullMigrationFrom1To4PreservesAllData() {
+        val name = "migration-v1-to-v4-full.db"
+        helper.createDatabase(name, 1).apply {
+            execSQL("INSERT INTO courses VALUES (8, '大学物理', '王老师', 'B202', 3, 1, 2)")
+            execSQL("INSERT INTO course_weeks VALUES (8, 1), (8, 2)")
+            close()
+        }
+
+        val migratedDb = helper.runMigrationsAndValidate(
+            name, 4, true,
+            DatabaseMigrations.MIGRATION_1_2,
+            DatabaseMigrations.MIGRATION_2_3,
+            DatabaseMigrations.MIGRATION_3_4,
+        )
+        try {
+            assertEquals(4, migratedDb.version)
+            migratedDb.query("SELECT name FROM courses WHERE id = 8").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("大学物理", it.getString(0))
             }
             migratedDb.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
         } finally {

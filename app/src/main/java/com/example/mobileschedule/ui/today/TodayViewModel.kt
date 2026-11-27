@@ -152,12 +152,21 @@ class TodayViewModel @Inject constructor(
                         if (detail == null) flowOf(CourseDetailUiState.Missing)
                         else {
                             val scope = (detail.arrangement.origin as? CourseOrigin.SchoolImport)?.scope
-                            if (scope == null) flowOf(CourseDetailUiState.Ready(detail, null, tasks))
-                            else repository.observeImportStatus(detail.arrangement.semesterId).map { status ->
-                                val label = (status as? RepoResult.Ok)?.value?.sources
-                                    ?.firstOrNull { it.scope == scope }?.sourceTermLabel
-                                    ?.takeIf(String::isNotBlank) ?: scope.sourceTermId
-                                CourseDetailUiState.Ready(detail, label, tasks)
+                            val noteFlow = repository.observeCourseNote(detail.arrangement.semesterId, detail.arrangement.name)
+                            if (scope == null) {
+                                noteFlow.map { noteResult ->
+                                    CourseDetailUiState.Ready(detail, null, tasks, (noteResult as? RepoResult.Ok)?.value)
+                                }
+                            } else {
+                                combine(
+                                    repository.observeImportStatus(detail.arrangement.semesterId),
+                                    noteFlow,
+                                ) { status, noteResult ->
+                                    val label = (status as? RepoResult.Ok)?.value?.sources
+                                        ?.firstOrNull { it.scope == scope }?.sourceTermLabel
+                                        ?.takeIf(String::isNotBlank) ?: scope.sourceTermId
+                                    CourseDetailUiState.Ready(detail, label, tasks, (noteResult as? RepoResult.Ok)?.value)
+                                }
                             }
                         }
                     }
@@ -198,6 +207,23 @@ class TodayViewModel @Inject constructor(
     fun deleteTask(taskId: Long) {
         viewModelScope.launch {
             repository.deleteTask(taskId)
+        }
+    }
+
+    fun updateCourseColor(semesterId: Long, courseName: String, colorIndex: Int) {
+        val bounded = colorIndex.coerceIn(0, 7)
+        CourseColorStore.setColorIndex(courseName.trim(), bounded)
+        viewModelScope.launch {
+            val currentNote = (detailState.value as? CourseDetailUiState.Ready)?.note?.noteText.orEmpty()
+            repository.saveCourseNote(semesterId, courseName, currentNote, bounded)
+        }
+    }
+
+    fun saveCourseNote(semesterId: Long, courseName: String, noteText: String) {
+        viewModelScope.launch {
+            val currentColor = (detailState.value as? CourseDetailUiState.Ready)?.note?.customColorIndex
+                ?: CourseColorStore.getColorIndex(courseName.trim())
+            repository.saveCourseNote(semesterId, courseName, noteText, currentColor)
         }
     }
 

@@ -130,10 +130,11 @@ class ManualCourseUiTest {
             compose.onNodeWithTag("course_form_sheet").captureToImage().asAndroidBitmap(),
         )
 
-        // Fill course name and choose color swatch 2 (浅雾暖紫)
-        compose.onNodeWithTag("course_form_name").performTextInput("软件体系架构")
-        compose.onNodeWithTag("course_form_color_2").performClick()
-        compose.onNodeWithTag("course_form_weeks_odd").performClick()
+        // Choose color swatch 2 (浅雾暖紫), select odd weeks, and fill course name
+        compose.onNodeWithTag("course_form_color_2").performScrollTo().performClick()
+        compose.onNodeWithTag("course_form_weeks_odd").performScrollTo().performClick()
+        compose.onNodeWithTag("course_form_name").performScrollTo().performTextInput("软件体系架构")
+        compose.waitForIdle()
 
         // Submit form
         compose.onNodeWithTag("course_form_save").performClick()

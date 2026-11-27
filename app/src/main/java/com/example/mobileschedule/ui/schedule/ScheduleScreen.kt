@@ -237,6 +237,8 @@ fun ScheduleRoute(
         },
         onToggleTaskCompletion = viewModel::toggleTaskCompletion,
         onDeleteTask = viewModel::deleteTask,
+        onChangeCourseColor = { semesterId, name, colorIdx -> viewModel.updateCourseColor(semesterId, name, colorIdx) },
+        onSaveCourseNote = { semesterId, name, text -> viewModel.saveCourseNote(semesterId, name, text) },
     )
 }
 
@@ -262,6 +264,8 @@ fun ScheduleScreen(
     onCreateTask: (title: String, content: String?, deadlineEpochMillis: Long, type: CourseTaskType) -> Unit = { _, _, _, _ -> },
     onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
     onDeleteTask: (taskId: Long) -> Unit = {},
+    onChangeCourseColor: (semesterId: Long, courseName: String, colorIndex: Int) -> Unit = { _, _, _ -> },
+    onSaveCourseNote: (semesterId: Long, courseName: String, noteText: String) -> Unit = { _, _, _ -> },
     onDismissForm: () -> Unit = {},
     onSaveCourse: (ArrangementDraft, Int?) -> Unit = { _, _ -> },
     onCheckConflict: suspend (ArrangementDraft, Long?) -> List<CourseArrangement> = { _, _ -> emptyList() },
@@ -385,6 +389,8 @@ fun ScheduleScreen(
         onCreateTask = onCreateTask,
         onToggleTaskCompletion = onToggleTaskCompletion,
         onDeleteTask = onDeleteTask,
+        onChangeCourseColor = onChangeCourseColor,
+        onSaveCourseNote = onSaveCourseNote,
     )
     CourseFormSheet(
         formState = formState,

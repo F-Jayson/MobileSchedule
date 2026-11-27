@@ -40,22 +40,24 @@
                 android:id="@+id/widget_4x4_week_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="5dp"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:text="第 7 周 (本周课表)"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
-
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/widget_4x4_active_semester"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:gravity="end"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:text="2025-2026学年"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
 
             <ImageView
                 android:id="@+id/widget_4x4_launch_icon"

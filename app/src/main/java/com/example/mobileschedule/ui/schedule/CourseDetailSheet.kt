@@ -1,7 +1,14 @@
 package com.example.mobileschedule.ui.schedule
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +35,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -52,8 +62,10 @@ import com.example.mobileschedule.data.model.CourseTaskType
 import com.example.mobileschedule.data.rules.CourseSlotState
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.schedule.task.CourseTaskDialog
+import com.example.mobileschedule.ui.theme.CourseColorStore
 import com.example.mobileschedule.ui.theme.CourseColorTheme
 import com.example.mobileschedule.ui.theme.LocalIsDarkTheme
+import kotlin.math.abs
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -75,10 +87,14 @@ internal fun CourseDetailSheet(
     onCreateTask: (title: String, content: String?, deadlineEpochMillis: Long, type: CourseTaskType) -> Unit = { _, _, _, _ -> },
     onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
     onDeleteTask: (taskId: Long) -> Unit = {},
+    onChangeCourseColor: (semesterId: Long, courseName: String, colorIndex: Int) -> Unit = { _, _, _ -> },
+    onSaveCourseNote: (semesterId: Long, courseName: String, noteText: String) -> Unit = { _, _, _ -> },
 ) {
     if (state == CourseDetailUiState.Closed) return
+    val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
+    var showEditNoteDialog by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -140,16 +156,19 @@ internal fun CourseDetailSheet(
                         val detail = state.detail
                         val course = detail.arrangement
                         val isDark = LocalIsDarkTheme.current
-                        val colorPalette = CourseColorTheme.forCourse(course.name, isDark)
+                        val activeColorIdx = state.note?.customColorIndex
+                            ?: CourseColorStore.getColorIndex(course.name)
+                            ?: (abs(course.name.hashCode()) % CourseColorTheme.PaletteNames.size)
+                        val colorPalette = CourseColorTheme.forCourse(course.name, isDark, activeColorIdx)
 
-                        // 头部：课程标题与颜色标识
+                        // 头部：课程标题与快捷8色调色条
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = colorPalette.container,
                             border = BorderStroke(1.dp, colorPalette.accent.copy(alpha = 0.3f)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(Modifier.padding(18.dp)) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Surface(
                                         shape = CircleShape,
@@ -164,7 +183,6 @@ internal fun CourseDetailSheet(
                                         style = MaterialTheme.typography.labelSmall,
                                     )
                                 }
-                                Spacer(Modifier.height(8.dp))
                                 Text(
                                     course.name,
                                     style = MaterialTheme.typography.headlineSmall,
@@ -172,6 +190,47 @@ internal fun CourseDetailSheet(
                                     color = colorPalette.onContainer,
                                     modifier = Modifier.testTag("detail_name"),
                                 )
+                                // Quick 8-swatch Morandi color picker (works for all courses including school-imported)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .testTag("detail_color_picker"),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CourseColorTheme.PaletteNames.indices.forEach { idx ->
+                                        val swatch = CourseColorTheme.palette(idx, isDark)
+                                        val selected = idx == activeColorIdx
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch.accent)
+                                                .border(
+                                                    width = if (selected) 2.5.dp else 1.dp,
+                                                    color = if (selected) MaterialTheme.colorScheme.onSurface
+                                                    else swatch.onContainer.copy(alpha = 0.25f),
+                                                    shape = CircleShape,
+                                                )
+                                                .clickable {
+                                                    CourseColorStore.setColorIndex(course.name.trim(), idx)
+                                                    onChangeCourseColor(course.semesterId, course.name, idx)
+                                                }
+                                                .testTag("detail_color_$idx"),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (selected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.surface),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -263,6 +322,62 @@ internal fun CourseDetailSheet(
                                     }
                                     CourseOrigin.Manual -> DetailLine("来源：手动课程", "detail_source")
                                     CourseOrigin.Legacy -> DetailLine("来源：历史课程", "detail_source")
+                                }
+                            }
+                        }
+
+                        // 课程备注卡片（跨重导入持久化，适合记录课程群号、考核占比、教材要点）
+                        val noteText = state.note?.noteText.orEmpty()
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth().testTag("detail_note_section"),
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "课程备注",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (noteText.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    clipboard?.setPrimaryClip(ClipData.newPlainText("课程备注", noteText))
+                                                    Toast.makeText(context, "备注已复制", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.testTag("detail_copy_note"),
+                                            ) {
+                                                Text("复制")
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { showEditNoteDialog = true },
+                                            modifier = Modifier.testTag("detail_edit_note"),
+                                        ) {
+                                            Text(if (noteText.isBlank()) "+ 添加备注" else "编辑", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                if (noteText.isBlank()) {
+                                    Text(
+                                        "可记录 QQ 群号、平时分占比、实验要求等（重导入课表后仍保留）",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Text(
+                                        text = noteText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.testTag("detail_note_content"),
+                                    )
                                 }
                             }
                         }
@@ -427,6 +542,44 @@ internal fun CourseDetailSheet(
                             onCreateTask(title, content, deadline, type)
                             showAddTaskDialog = false
                         },
+                    )
+                }
+                if (showEditNoteDialog) {
+                    var draftNote by remember(course.id, state.note?.noteText) {
+                        mutableStateOf(state.note?.noteText.orEmpty())
+                    }
+                    AlertDialog(
+                        onDismissRequest = { showEditNoteDialog = false },
+                        shape = RoundedCornerShape(24.dp),
+                        title = { Text("编辑课程备注", fontWeight = FontWeight.Bold) },
+                        text = {
+                            OutlinedTextField(
+                                value = draftNote,
+                                onValueChange = { draftNote = it.take(500) },
+                                label = { Text("${course.name} · 备注") },
+                                placeholder = { Text("例如：课程群 123456789 · 平时分 40% + 期末 60%") },
+                                minLines = 3,
+                                maxLines = 6,
+                                modifier = Modifier.fillMaxWidth().testTag("detail_note_input"),
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    onSaveCourseNote(course.semesterId, course.name, draftNote)
+                                    showEditNoteDialog = false
+                                },
+                                modifier = Modifier.testTag("detail_note_save"),
+                            ) {
+                                Text("保存")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showEditNoteDialog = false }) {
+                                Text("取消")
+                            }
+                        },
+                        modifier = Modifier.testTag("detail_note_dialog"),
                     )
                 }
             }

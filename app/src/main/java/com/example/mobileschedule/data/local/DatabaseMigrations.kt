@@ -104,4 +104,59 @@ object DatabaseMigrations {
             db.execSQL("CREATE INDEX IF NOT EXISTS index_course_tasks_deadlineEpochMillis ON course_tasks(deadlineEpochMillis)")
         }
     }
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS course_notes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    semesterId INTEGER NOT NULL,
+                    courseName TEXT NOT NULL,
+                    noteText TEXT NOT NULL,
+                    customColorIndex INTEGER,
+                    updatedAt INTEGER NOT NULL,
+                    FOREIGN KEY(semesterId) REFERENCES semesters(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_course_notes_semesterId ON course_notes(semesterId)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_course_notes_semesterId_courseName ON course_notes(semesterId, courseName)")
+
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS schedule_overrides (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    semesterId INTEGER NOT NULL,
+                    overrideType TEXT NOT NULL,
+                    targetCourseId INTEGER,
+                    targetWeek INTEGER,
+                    sourceDateEpochDay INTEGER,
+                    mappedDateEpochDay INTEGER,
+                    overrideLocation TEXT,
+                    overrideStartSection INTEGER,
+                    overrideEndSection INTEGER,
+                    reason TEXT,
+                    createdAt INTEGER NOT NULL,
+                    FOREIGN KEY(semesterId) REFERENCES semesters(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_schedule_overrides_semesterId ON schedule_overrides(semesterId)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_schedule_overrides_semesterId_targetWeek ON schedule_overrides(semesterId, targetWeek)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_schedule_overrides_semesterId_sourceDateEpochDay ON schedule_overrides(semesterId, sourceDateEpochDay)")
+
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS campus_tasks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    semesterId INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    content TEXT,
+                    deadlineEpochMillis INTEGER NOT NULL,
+                    type TEXT NOT NULL,
+                    isCompleted INTEGER NOT NULL,
+                    createdAt INTEGER NOT NULL,
+                    FOREIGN KEY(semesterId) REFERENCES semesters(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_campus_tasks_semesterId ON campus_tasks(semesterId)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_campus_tasks_deadlineEpochMillis ON campus_tasks(deadlineEpochMillis)")
+        }
+    }
 }

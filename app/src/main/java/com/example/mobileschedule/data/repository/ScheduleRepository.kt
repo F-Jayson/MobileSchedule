@@ -9,6 +9,7 @@ import com.example.mobileschedule.data.model.ImportConfirmation
 import com.example.mobileschedule.data.model.ImportReceipt
 import com.example.mobileschedule.data.model.ActiveWeek
 import com.example.mobileschedule.data.model.CourseDetail
+import com.example.mobileschedule.data.model.CourseNote
 import com.example.mobileschedule.data.model.SemesterImportStatus
 import com.example.mobileschedule.data.model.Semester
 import com.example.mobileschedule.data.model.SemesterConfig
@@ -21,6 +22,7 @@ import com.example.mobileschedule.data.model.WeekSchedule
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /** Contract v1.1 plus the active-week and import-status read models required by task 2.4. */
 interface ScheduleRepository {
@@ -64,4 +66,15 @@ interface ScheduleRepository {
     suspend fun prepareImport(request: ImportRequest): RepoResult<ImportPreview>
     suspend fun commitImport(previewId: String, confirmation: ImportConfirmation): RepoResult<ImportReceipt>
     suspend fun discardImport(previewId: String): RepoResult<Unit>
+
+    fun observeCourseNote(semesterId: Long, courseName: String): Flow<RepoResult<CourseNote?>> =
+        flowOf(RepoResult.Ok(null))
+    fun observeCourseNotesForSemester(semesterId: Long): Flow<RepoResult<List<CourseNote>>> =
+        flowOf(RepoResult.Ok(emptyList()))
+    suspend fun saveCourseNote(
+        semesterId: Long,
+        courseName: String,
+        noteText: String,
+        customColorIndex: Int? = null,
+    ): RepoResult<Unit> = RepoResult.Ok(Unit)
 }
