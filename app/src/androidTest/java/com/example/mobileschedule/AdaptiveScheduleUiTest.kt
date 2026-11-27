@@ -138,12 +138,12 @@ class AdaptiveScheduleUiTest {
         // Verify Today Course Cards & Task Badge
         compose.onNodeWithTag("adaptive_today_course_card_101").assertIsDisplayed()
         compose.onAllNodesWithText("高等数学").assertCountEquals(2)
-        compose.onNodeWithText("📍 知明1-101", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("知明1-101", substring = true).assertCountEquals(2)
         compose.onNodeWithText("待办 2").assertIsDisplayed()
 
         compose.onNodeWithTag("adaptive_today_course_card_102").assertIsDisplayed()
         compose.onAllNodesWithText("大学物理").assertCountEquals(2)
-        compose.onNodeWithText("📍 物光楼-203", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("物光楼-203", substring = true).assertCountEquals(2)
 
         // Verify Quick Buttons on Side Panel
         compose.onNodeWithTag("adaptive_add_course_button").assertIsDisplayed()

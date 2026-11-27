@@ -25,6 +25,7 @@ import com.example.mobileschedule.data.cloud.WebDavBackupItem
 import com.example.mobileschedule.data.cloud.WebDavConfig
 import com.example.mobileschedule.data.model.Semester
 import com.example.mobileschedule.data.model.SemesterImportPreview
+import com.example.mobileschedule.ui.common.AppBackIconButton
 
 @Composable
 fun ScheduleManagementRoute(
@@ -325,7 +326,7 @@ fun ScheduleManagementScreen(
                 containerColor = MaterialTheme.colorScheme.background,
                 scrolledContainerColor = MaterialTheme.colorScheme.background,
             ),
-            navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            navigationIcon = { AppBackIconButton(onClick = onBack) },
         )
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("schedule_management_page"),

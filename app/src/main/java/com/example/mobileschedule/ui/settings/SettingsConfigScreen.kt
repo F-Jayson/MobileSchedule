@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mobileschedule.ui.common.AppBackIconButton
 import java.time.LocalDate
 
 @Composable
@@ -88,11 +89,11 @@ fun SettingsConfigScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    TextButton(
+                    AppBackIconButton(
                         onClick = { requestBack() },
                         enabled = editing?.saving != true && state != ConfigEditorState.Saved,
-                        modifier = Modifier.testTag("config_back"),
-                    ) { Text("返回") }
+                        testTag = "config_back",
+                    )
                 },
             )
         },

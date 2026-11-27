@@ -1,12 +1,10 @@
 package com.example.mobileschedule.ui.about
 
 import android.os.Build
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -15,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.R
+import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppChevronIcon
+import com.example.mobileschedule.ui.common.SettingsIconContainer
 
 @Composable
 fun AboutRoute(
@@ -82,6 +84,7 @@ fun AboutScreen(
                 AboutActionEntry(
                     title = "更新日志（Changelog）",
                     description = "查看应用版本迭代历史与最新功能特性",
+                    iconRes = R.drawable.ic_history,
                     tag = "about_changelog_entry",
                     onClick = onOpenChangelog,
                 )
@@ -89,6 +92,7 @@ fun AboutScreen(
                 AboutActionEntry(
                     title = "开源许可证（Open Source Licenses）",
                     description = "查看本项目依赖的全部开源组件、版本与授权协议",
+                    iconRes = R.drawable.ic_task_homework,
                     tag = "about_licenses_entry",
                     onClick = onOpenLicenses,
                 )
@@ -96,6 +100,7 @@ fun AboutScreen(
                 AboutActionEntry(
                     title = "免责声明与隐私保护",
                     description = "课表纯本地离线存储，账号密码隔离不上传",
+                    iconRes = R.drawable.ic_info,
                     tag = "about_privacy_entry",
                     onClick = { showPrivacyDialog = true },
                 )
@@ -133,19 +138,14 @@ private fun AboutTopBar(onBack: () -> Unit) {
             scrolledContainerColor = MaterialTheme.colorScheme.background,
         ),
         navigationIcon = {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("about_back"),
-            ) {
-                Text("‹", fontSize = 28.sp, fontWeight = FontWeight.Light)
-            }
+            AppBackIconButton(onClick = onBack, testTag = "about_back")
         },
     )
 }
 
 @Composable
 private fun AppBrandHeader() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val appIcon = remember(context) {
         try {
             val drawable = context.packageManager.getApplicationIcon(context.packageName)
@@ -178,7 +178,7 @@ private fun AppBrandHeader() {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(80.dp),
+            modifier = Modifier.size(80.dp).testTag("about_brand_icon"),
             shadowElevation = 2.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -190,7 +190,7 @@ private fun AppBrandHeader() {
                     )
                 } else {
                     Icon(
-                        painter = painterResource(R.drawable.ic_schedule),
+                        painter = painterResource(R.drawable.ic_schedule_filled),
                         contentDescription = "应用图标",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(44.dp),
@@ -198,6 +198,8 @@ private fun AppBrandHeader() {
                 }
             }
         }
+
+        Spacer(Modifier.height(2.dp))
 
         Text(
             text = "福师大课程表",
@@ -302,6 +304,7 @@ private fun EnvironmentItemRow(label: String, value: String, tag: String) {
 private fun AboutActionEntry(
     title: String,
     description: String,
+    @DrawableRes iconRes: Int,
     tag: String,
     onClick: () -> Unit,
 ) {
@@ -312,12 +315,18 @@ private fun AboutActionEntry(
         modifier = Modifier.fillMaxWidth().testTag(tag),
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            SettingsIconContainer(
+                iconRes = iconRes,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                iconTint = MaterialTheme.colorScheme.primary,
+            )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = title,
@@ -330,12 +339,7 @@ private fun AboutActionEntry(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(
-                text = "›",
-                fontSize = 20.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            AppChevronIcon()
         }
     }
 }

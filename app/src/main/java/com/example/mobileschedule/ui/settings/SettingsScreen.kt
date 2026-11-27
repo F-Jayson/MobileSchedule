@@ -5,24 +5,36 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mobileschedule.BuildConfig
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.DownloadMirror
+import com.example.mobileschedule.data.preferences.AppThemeColor
 import com.example.mobileschedule.data.preferences.AppThemeMode
+import com.example.mobileschedule.ui.common.AppChevronIcon
+import com.example.mobileschedule.ui.common.SettingsIconContainer
 
 @Composable
 fun SettingsRoute(
@@ -40,6 +52,8 @@ fun SettingsRoute(
     val quickImport by viewModel.quickImport.collectAsStateWithLifecycle()
     val autoUpdate by viewModel.autoUpdate.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
+    val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
     val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
     val reminderAdvanceMinutes by viewModel.reminderAdvanceMinutes.collectAsStateWithLifecycle()
     val ongoingNotificationEnabled by viewModel.ongoingNotificationEnabled.collectAsStateWithLifecycle()
@@ -67,6 +81,10 @@ fun SettingsRoute(
         onAutoUpdateChange = viewModel::setAutoUpdate,
         themeMode = themeMode,
         onThemeModeChange = viewModel::setThemeMode,
+        themeColor = themeColor,
+        onThemeColorChange = viewModel::setThemeColor,
+        dynamicColor = dynamicColor,
+        onDynamicColorChange = viewModel::setDynamicColor,
         onAbout = onAbout,
         onChangelog = onChangelog,
         actionError = error,
@@ -96,22 +114,23 @@ fun SettingsHomeScreen(
     onAutoUpdateChange: (Boolean) -> Unit = {},
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: (AppThemeMode) -> Unit = {},
+    themeColor: AppThemeColor = AppThemeColor.SKY_BLUE,
+    onThemeColorChange: (AppThemeColor) -> Unit = {},
+    dynamicColor: Boolean = false,
+    onDynamicColorChange: (Boolean) -> Unit = {},
     onAbout: () -> Unit = {},
     onChangelog: () -> Unit = {},
     actionError: String? = null,
 ) {
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showThemeColorDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { isGranted ->
-        if (isGranted) {
-            onReminderEnabledChange(true)
-        } else {
-            onReminderEnabledChange(false)
-        }
+        onReminderEnabledChange(isGranted)
     }
 
     val onToggleReminder: (Boolean) -> Unit = { enabled ->
@@ -169,80 +188,216 @@ fun SettingsHomeScreen(
         ready.semesters.firstOrNull { it.id == ready.activeId }?.displayName
     }
 
+    val primaryIconBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    val primaryIconTint = MaterialTheme.colorScheme.primary
+    val tertiaryIconBg = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+    val tertiaryIconTint = MaterialTheme.colorScheme.tertiary
+    val secondaryIconBg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+    val secondaryIconTint = MaterialTheme.colorScheme.onSecondaryContainer
+
     LazyColumn(
         Modifier
             .fillMaxSize()
             .testTag("settings_page"),
-        contentPadding = PaddingValues(20.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item { Text("设置", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
+        item {
+            Text(
+                "设置",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         item {
             SettingsGroup("课表管理") {
-                SettingsEntry("管理课表", activeName ?: "导入、导出、清除与学期配置", "settings_manage_schedule", onManageSchedule)
+                SettingsEntry(
+                    title = "管理课表",
+                    description = activeName ?: "导入、导出、清除与学期配置",
+                    iconRes = R.drawable.ic_calendar_manage,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    tag = "settings_manage_schedule",
+                    onClick = onManageSchedule,
+                )
             }
         }
         item {
             SettingsGroup("外观与样式") {
-                SettingsEntry("应用主题", themeMode.title, "settings_theme_entry") {
-                    showThemeDialog = true
-                }
-                SettingsEntry("桌面小组件定制", "背景色、透明度、圆角及展示内容", "settings_widget_customization", onWidgetSettings)
+                SettingsEntry(
+                    title = "应用主题",
+                    description = themeMode.title,
+                    iconRes = R.drawable.ic_dark_mode,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    tag = "settings_theme_entry",
+                    onClick = { showThemeDialog = true },
+                )
+                SettingsDivider()
+                SettingsEntry(
+                    title = "主题配色",
+                    description = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        "系统壁纸动态取色（莫奈）"
+                    } else {
+                        "${themeColor.title} · ${themeColor.subtitle}"
+                    },
+                    iconRes = R.drawable.ic_palette,
+                    iconBg = tertiaryIconBg,
+                    iconTint = tertiaryIconTint,
+                    tag = "settings_theme_color_entry",
+                    trailingBadge = {
+                        Box(
+                            Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color(themeColor.previewColorHex)
+                                    },
+                                ),
+                        )
+                    },
+                    onClick = { showThemeColorDialog = true },
+                )
+                SettingsDivider()
+                SettingsEntry(
+                    title = "桌面小组件定制",
+                    description = "背景色、透明度、圆角及展示内容",
+                    iconRes = R.drawable.ic_widgets,
+                    iconBg = secondaryIconBg,
+                    iconTint = secondaryIconTint,
+                    tag = "settings_widget_customization",
+                    onClick = onWidgetSettings,
+                )
             }
         }
         item {
             SettingsGroup("偏好设置") {
-                SettingsEntry("课表显示", "课程地点、教师与显示时间", "settings_display_settings", onDisplaySettings)
-                SettingsToggle(
-                    "快速导入",
-                    "自动选择当前学年和学期，解析完成后导入并返回课表；同来源学期的课程将被替换。",
-                    quickImport,
-                    onQuickImportChange,
-                    "settings_quick_import",
+                SettingsEntry(
+                    title = "课表显示",
+                    description = "课程地点、教师、壁纸与网格排版",
+                    iconRes = R.drawable.ic_tune,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    tag = "settings_display_settings",
+                    onClick = onDisplaySettings,
                 )
+                SettingsDivider()
                 SettingsToggle(
-                    "课前提醒",
-                    "在课程开始前发送通知提醒，避免遗忘上课",
-                    reminderEnabled,
-                    onToggleReminder,
-                    "settings_reminder_enabled",
+                    title = "快速导入",
+                    description = "自动选择当前学年和学期，解析完成后导入并返回课表；同来源学期的课程将被替换。",
+                    iconRes = R.drawable.ic_bolt,
+                    iconBg = tertiaryIconBg,
+                    iconTint = tertiaryIconTint,
+                    value = quickImport,
+                    onChange = onQuickImportChange,
+                    tag = "settings_quick_import",
+                )
+                SettingsDivider()
+                SettingsToggle(
+                    title = "课前提醒",
+                    description = "在课程开始前发送通知提醒，避免遗忘上课",
+                    iconRes = R.drawable.ic_notifications,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    value = reminderEnabled,
+                    onChange = onToggleReminder,
+                    tag = "settings_reminder_enabled",
                 )
                 if (reminderEnabled) {
+                    SettingsDivider()
                     SettingsEntry(
-                        "提前提醒时间",
-                        "提前 ${reminderAdvanceMinutes} 分钟提醒",
-                        "settings_reminder_advance",
-                    ) {
-                        showReminderDialog = true
-                    }
+                        title = "提前提醒时间",
+                        description = "提前 ${reminderAdvanceMinutes} 分钟提醒",
+                        iconRes = R.drawable.ic_history,
+                        iconBg = secondaryIconBg,
+                        iconTint = secondaryIconTint,
+                        tag = "settings_reminder_advance",
+                        onClick = { showReminderDialog = true },
+                    )
                 }
+                SettingsDivider()
                 SettingsToggle(
-                    "通知栏常驻上课卡片",
-                    "当天有课时在通知栏常驻显示当前与下一节课程，下课或结课后自动撤销",
-                    ongoingNotificationEnabled,
-                    onToggleOngoingNotification,
-                    "settings_ongoing_notification_enabled",
+                    title = "通知栏常驻上课卡片",
+                    description = "当天有课时在通知栏常驻显示当前与下一节课程，下课或结课后自动撤销",
+                    iconRes = R.drawable.ic_live_card,
+                    iconBg = tertiaryIconBg,
+                    iconTint = tertiaryIconTint,
+                    value = ongoingNotificationEnabled,
+                    onChange = onToggleOngoingNotification,
+                    tag = "settings_ongoing_notification_enabled",
                 )
+                SettingsDivider()
                 SettingsToggle(
-                    "上课自动静音",
-                    "上课时自动开启免打扰/静音，下课后自动恢复原始情景模式",
-                    classDndEnabled,
-                    onToggleClassDnd,
-                    "settings_class_dnd_enabled",
+                    title = "上课自动静音",
+                    description = "上课时自动开启免打扰/静音，下课后自动恢复原始情景模式",
+                    iconRes = R.drawable.ic_dnd,
+                    iconBg = secondaryIconBg,
+                    iconTint = secondaryIconTint,
+                    value = classDndEnabled,
+                    onChange = onToggleClassDnd,
+                    tag = "settings_class_dnd_enabled",
                 )
             }
         }
         item {
             SettingsGroup("应用更新") {
-                SettingsEntry("检查新版本", "当前版本 v${BuildConfig.VERSION_NAME}", "settings_check_update", onCheckUpdate)
-                SettingsEntry("更新日志", "版本演进历史与新特性说明", "settings_changelog_entry", onChangelog)
-                SettingsEntry("更新源", selectedMirror.displayName.substringBefore(" ("), "settings_select_mirror", onSelectMirror)
-                SettingsToggle("自动检查更新", "启动时检查新版本，有更新时提醒", autoUpdate, onAutoUpdateChange, "settings_auto_update")
+                SettingsEntry(
+                    title = "检查新版本",
+                    description = "当前版本 v${BuildConfig.VERSION_NAME}",
+                    iconRes = R.drawable.ic_update,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    tag = "settings_check_update",
+                    onClick = onCheckUpdate,
+                )
+                SettingsDivider()
+                SettingsEntry(
+                    title = "更新日志",
+                    description = "版本演进历史与新特性说明",
+                    iconRes = R.drawable.ic_history,
+                    iconBg = secondaryIconBg,
+                    iconTint = secondaryIconTint,
+                    tag = "settings_changelog_entry",
+                    onClick = onChangelog,
+                )
+                SettingsDivider()
+                SettingsEntry(
+                    title = "更新源",
+                    description = selectedMirror.displayName.substringBefore(" ("),
+                    iconRes = R.drawable.ic_cloud,
+                    iconBg = tertiaryIconBg,
+                    iconTint = tertiaryIconTint,
+                    tag = "settings_select_mirror",
+                    onClick = onSelectMirror,
+                )
+                SettingsDivider()
+                SettingsToggle(
+                    title = "自动检查更新",
+                    description = "启动时检查新版本，有更新时提醒",
+                    iconRes = R.drawable.ic_refresh,
+                    iconBg = secondaryIconBg,
+                    iconTint = secondaryIconTint,
+                    value = autoUpdate,
+                    onChange = onAutoUpdateChange,
+                    tag = "settings_auto_update",
+                )
             }
         }
         item {
             SettingsGroup("关于与支持") {
-                SettingsEntry("关于与帮助", "版本、环境信息、开源许可与隐私说明", "settings_about_entry", onAbout)
+                SettingsEntry(
+                    title = "关于与帮助",
+                    description = "版本、环境信息、开源许可与隐私说明",
+                    iconRes = R.drawable.ic_info,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    tag = "settings_about_entry",
+                    onClick = onAbout,
+                )
             }
         }
         if (actionError != null) item { Text(actionError, color = MaterialTheme.colorScheme.error) }
@@ -256,6 +411,19 @@ fun SettingsHomeScreen(
                 showThemeDialog = false
             },
             onDismiss = { showThemeDialog = false },
+        )
+    }
+
+    if (showThemeColorDialog) {
+        ThemeColorSelectionDialog(
+            currentColor = themeColor,
+            dynamicColor = dynamicColor,
+            onSelectColor = {
+                onThemeColorChange(it)
+                if (dynamicColor) onDynamicColorChange(false)
+            },
+            onDynamicColorChange = onDynamicColorChange,
+            onDismiss = { showThemeColorDialog = false },
         )
     }
 
@@ -297,6 +465,128 @@ fun SettingsHomeScreen(
             modifier = Modifier.testTag("dnd_permission_dialog"),
         )
     }
+}
+
+@Composable
+private fun ThemeColorSelectionDialog(
+    currentColor: AppThemeColor,
+    dynamicColor: Boolean,
+    onSelectColor: (AppThemeColor) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.testTag("theme_color_dialog"),
+        title = { Text("主题配色", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (supportsDynamic) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            1.dp,
+                            if (dynamicColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onDynamicColorChange(!dynamicColor) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("跟随壁纸取色（莫奈）", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "自动提取 Android 12+ 系统壁纸色板",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = dynamicColor,
+                                onCheckedChange = onDynamicColorChange,
+                                modifier = Modifier.testTag("theme_dynamic_color_switch"),
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    "校园主题色板",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+
+                AppThemeColor.entries.forEach { color ->
+                    val isSelected = !dynamicColor && currentColor == color
+                    val swatchColor = Color(color.previewColorHex)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            if (isSelected) 1.5.dp else 1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectColor(color) }
+                            .testTag("theme_color_option_${color.name.lowercase()}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(
+                                        width = if (isSelected) 2.dp else 0.dp,
+                                        color = if (isSelected) Color.White else Color.Transparent,
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(color.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                Text(color.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("theme_color_done"),
+            ) {
+                Text("完成", fontWeight = FontWeight.SemiBold)
+            }
+        },
+    )
 }
 
 @Composable
@@ -420,6 +710,7 @@ private fun ThemeSelectionDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("选择应用主题", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth()) {
@@ -458,44 +749,106 @@ private fun ThemeSelectionDialog(
 @Composable
 internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 6.dp),
+        )
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(8.dp), content = content)
+            Column(Modifier.padding(vertical = 4.dp), content = content)
         }
     }
 }
 
 @Composable
-private fun SettingsEntry(title: String, description: String, tag: String, onClick: () -> Unit) {
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    )
+}
+
+@Composable
+private fun SettingsEntry(
+    title: String,
+    description: String,
+    @DrawableRes iconRes: Int,
+    iconBg: Color,
+    iconTint: Color,
+    tag: String,
+    trailingBadge: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(12.dp),
+        color = Color.Transparent,
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag),
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, fontWeight = FontWeight.Medium)
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsIconContainer(
+                iconRes = iconRes,
+                containerColor = iconBg,
+                iconTint = iconTint,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("›", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (trailingBadge != null) {
+                trailingBadge()
+            }
+            AppChevronIcon()
         }
     }
 }
 
 @Composable
-private fun SettingsToggle(title: String, description: String, value: Boolean, onChange: (Boolean) -> Unit, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontWeight = FontWeight.Medium)
+private fun SettingsToggle(
+    title: String,
+    description: String,
+    @DrawableRes iconRes: Int,
+    iconBg: Color,
+    iconTint: Color,
+    value: Boolean,
+    onChange: (Boolean) -> Unit,
+    tag: String,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!value) }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsIconContainer(
+            iconRes = iconRes,
+            containerColor = iconBg,
+            iconTint = iconTint,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = value, onCheckedChange = onChange, modifier = Modifier.padding(start = 12.dp).testTag(tag))
+        Switch(
+            checked = value,
+            onCheckedChange = onChange,
+            modifier = Modifier.testTag(tag),
+        )
     }
 }

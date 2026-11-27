@@ -11,6 +11,7 @@ import com.example.mobileschedule.data.model.SemesterImportPreview
 import com.example.mobileschedule.data.repository.ScheduleRepository
 import com.example.mobileschedule.data.repository.ScheduleManagementService
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
+import com.example.mobileschedule.data.preferences.AppThemeColor
 import com.example.mobileschedule.data.preferences.AppThemeMode
 import android.net.Uri
 import com.example.mobileschedule.data.reminder.CourseReminderNotifier
@@ -113,6 +114,8 @@ class SettingsHomeViewModel @Inject constructor(
     }
 
     val themeMode: StateFlow<AppThemeMode> = preferences.themeModeFlow
+    val themeColor: StateFlow<AppThemeColor> = preferences.themeColorFlow
+    val dynamicColor: StateFlow<Boolean> = preferences.dynamicColorFlow
 
     // WebDAV Cloud Sync
     val webDavConfig: StateFlow<WebDavConfig> = webDavConfigStore.configFlow
@@ -224,6 +227,26 @@ class SettingsHomeViewModel @Inject constructor(
             preferenceWrites.withLock {
                 if (!withContext(Dispatchers.IO) { preferences.saveThemeMode(mode) }) {
                     mutableActionError.value = "外观主题保存失败，请重试。"
+                }
+            }
+        }
+    }
+
+    fun setThemeColor(color: AppThemeColor) {
+        viewModelScope.launch {
+            preferenceWrites.withLock {
+                if (!withContext(Dispatchers.IO) { preferences.saveThemeColor(color) }) {
+                    mutableActionError.value = "主题配色保存失败，请重试。"
+                }
+            }
+        }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            preferenceWrites.withLock {
+                if (!withContext(Dispatchers.IO) { preferences.saveDynamicColorEnabled(enabled) }) {
+                    mutableActionError.value = "动态取色设置保存失败，请重试。"
                 }
             }
         }

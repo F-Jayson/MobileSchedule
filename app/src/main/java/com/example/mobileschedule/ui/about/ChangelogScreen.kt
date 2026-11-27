@@ -17,13 +17,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mobileschedule.BuildConfig
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.AppUpdateInfo
+import com.example.mobileschedule.ui.common.AppBackIconButton
 
 @Composable
 fun ChangelogRoute(
@@ -60,12 +63,7 @@ fun ChangelogScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("changelog_back"),
-                    ) {
-                        Text("‹", fontSize = 28.sp, fontWeight = FontWeight.Light)
-                    }
+                    AppBackIconButton(onClick = onBack, testTag = "changelog_back")
                 },
                 actions = {
                     if (uiState.isChecking) {
@@ -82,7 +80,11 @@ fun ChangelogScreen(
                             onClick = onRefresh,
                             modifier = Modifier.testTag("changelog_refresh"),
                         ) {
-                            Text("↻", fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                            Icon(
+                                painter = painterResource(R.drawable.ic_refresh),
+                                contentDescription = "刷新更新日志",
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
                 },

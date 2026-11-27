@@ -19,12 +19,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.*
 import com.example.mobileschedule.ui.schedule.CourseDetailSheet
 import com.example.mobileschedule.ui.schedule.CourseDetailUiState
@@ -712,24 +714,46 @@ private fun TodayCourseCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!arrangement.location.isNullOrBlank()) {
-                        Text(
-                            text = "📍 ${arrangement.location}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("today_course_location_${arrangement.id}"),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_location),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = arrangement.location,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("today_course_location_${arrangement.id}"),
+                            )
+                        }
                     }
                     if (!arrangement.teacher.isNullOrBlank()) {
-                        Text(
-                            text = "👤 ${arrangement.teacher}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("today_course_teacher_${arrangement.id}"),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_person),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = arrangement.teacher,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("today_course_teacher_${arrangement.id}"),
+                            )
+                        }
                     }
                 }
 
@@ -763,13 +787,19 @@ private fun TodayCourseCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        val iconText = when (urgentTask.type) {
-                            CourseTaskType.HOMEWORK -> "📝"
-                            CourseTaskType.EXAM -> "🚨"
-                            CourseTaskType.EXPERIMENT -> "🧪"
-                            CourseTaskType.CUSTOM -> "📌"
+                        val iconRes = when (urgentTask.type) {
+                            CourseTaskType.HOMEWORK -> R.drawable.ic_task_homework
+                            CourseTaskType.EXAM -> R.drawable.ic_task_exam
+                            CourseTaskType.EXPERIMENT -> R.drawable.ic_task_lab
+                            CourseTaskType.CUSTOM -> R.drawable.ic_task_custom
                         }
-                        Text(text = iconText, fontSize = 12.sp)
+                        Icon(
+                            painter = painterResource(iconRes),
+                            contentDescription = null,
+                            tint = if (isUrgent) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
                         Text(
                             text = taskNotice,
                             style = MaterialTheme.typography.labelSmall,

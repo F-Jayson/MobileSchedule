@@ -69,6 +69,7 @@ import com.example.mobileschedule.data.preferences.WidgetCornerRadius
 import com.example.mobileschedule.data.preferences.WidgetCustomizationOptions
 import com.example.mobileschedule.data.preferences.WidgetSettingsStore
 import com.example.mobileschedule.data.preferences.WidgetTextColorMode
+import com.example.mobileschedule.ui.common.AppBackIconButton
 import kotlinx.coroutines.launch
 
 @Composable
@@ -132,12 +133,7 @@ fun WidgetSettingsScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    TextButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("widget_settings_back"),
-                    ) {
-                        Text("返回", fontWeight = FontWeight.SemiBold)
-                    }
+                    AppBackIconButton(onClick = onBack, testTag = "widget_settings_back")
                 },
                 actions = {
                     TextButton(

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.settings.SettingsHomeUiState
 import com.example.mobileschedule.ui.settings.SettingsHomeViewModel
 
@@ -86,9 +87,7 @@ fun ImportIntroScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    TextButton(onClick = onBack, modifier = Modifier.testTag("import_back")) {
-                        Text("返回", fontWeight = FontWeight.SemiBold)
-                    }
+                    AppBackIconButton(onClick = onBack, testTag = "import_back")
                 },
             )
         },

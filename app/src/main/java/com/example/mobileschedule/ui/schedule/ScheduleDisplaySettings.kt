@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
+import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppChevronIcon
 import com.example.mobileschedule.ui.schedule.wallpaper.ScheduleWallpaperManager
 import java.time.DayOfWeek
 import kotlinx.coroutines.Dispatchers
@@ -238,12 +240,7 @@ fun ScheduleDisplaySettingsScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    TextButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("display_settings_back"),
-                    ) {
-                        Text("返回", fontWeight = FontWeight.SemiBold)
-                    }
+                    AppBackIconButton(onClick = onBack, testTag = "display_settings_back")
                 },
             )
         },
@@ -537,12 +534,15 @@ fun ScheduleDisplaySettingsScreen(
                             color = MaterialTheme.colorScheme.outline,
                         )
                     }
-                    Text(
-                        "导出 >",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "导出",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        AppChevronIcon(tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
 

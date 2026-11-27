@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -26,38 +27,39 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.navigation.NavHostController
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.mobileschedule.R
-import com.example.mobileschedule.ui.importentry.ImportIntroRoute
-import com.example.mobileschedule.ui.importentry.ZhengfangOnlineReadRoute
-import com.example.mobileschedule.ui.schedule.ScheduleRoute
-import com.example.mobileschedule.ui.schedule.ScheduleDisplaySettingsRoute
-import com.example.mobileschedule.ui.settings.SettingsConfigRoute
-import com.example.mobileschedule.ui.settings.SettingsRoute
-import com.example.mobileschedule.ui.settings.SettingsHomeViewModel
-import com.example.mobileschedule.ui.settings.SettingsUpdateHost
-import com.example.mobileschedule.ui.settings.ScheduleManagementRoute
 import com.example.mobileschedule.ui.about.AboutRoute
 import com.example.mobileschedule.ui.about.ChangelogRoute
 import com.example.mobileschedule.ui.about.LicensesRoute
+import com.example.mobileschedule.ui.importentry.ImportIntroRoute
+import com.example.mobileschedule.ui.importentry.ZhengfangOnlineReadRoute
+import com.example.mobileschedule.ui.schedule.ScheduleDisplaySettingsRoute
+import com.example.mobileschedule.ui.schedule.ScheduleRoute
+import com.example.mobileschedule.ui.settings.ScheduleManagementRoute
+import com.example.mobileschedule.ui.settings.SettingsConfigRoute
+import com.example.mobileschedule.ui.settings.SettingsHomeViewModel
+import com.example.mobileschedule.ui.settings.SettingsRoute
+import com.example.mobileschedule.ui.settings.SettingsUpdateHost
 import com.example.mobileschedule.ui.today.TodayRoute
 import com.example.mobileschedule.ui.widget.WidgetSettingsRoute
 
@@ -65,10 +67,11 @@ internal enum class Destination(
     val route: String,
     @param:StringRes val label: Int,
     @param:DrawableRes val icon: Int,
+    @param:DrawableRes val selectedIcon: Int,
 ) {
-    SCHEDULE("schedule", R.string.tab_schedule, R.drawable.ic_schedule),
-    TODAY("today", R.string.tab_today, R.drawable.ic_today),
-    SETTINGS("settings", R.string.tab_settings, R.drawable.ic_settings),
+    SCHEDULE("schedule", R.string.tab_schedule, R.drawable.ic_schedule, R.drawable.ic_schedule_filled),
+    TODAY("today", R.string.tab_today, R.drawable.ic_today, R.drawable.ic_today_filled),
+    SETTINGS("settings", R.string.tab_settings, R.drawable.ic_settings, R.drawable.ic_settings_filled),
 }
 
 @Composable
@@ -82,7 +85,6 @@ fun MobileScheduleApp(
     val entry by navController.currentBackStackEntryAsState()
     val settingsViewModel: SettingsHomeViewModel = hiltViewModel()
     var showMirror by remember { mutableStateOf(false) }
-    val navigationHeight = 48.dp + 16.dp * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)
     LaunchedEffect(settingsViewModel) { settingsViewModel.checkUpdateOnStartup() }
     LaunchedEffect(initialCourseId) {
         if (initialCourseId != null && initialCourseId > 0) {
@@ -158,7 +160,7 @@ internal fun AdaptiveNavigationScaffold(
                         header = {
                             Spacer(Modifier.height(20.dp))
                             Icon(
-                                painter = painterResource(R.drawable.ic_schedule),
+                                painter = painterResource(R.drawable.ic_schedule_filled),
                                 contentDescription = "App Logo",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp),
@@ -167,12 +169,13 @@ internal fun AdaptiveNavigationScaffold(
                         },
                     ) {
                         Destination.entries.forEach { destination ->
+                            val isSelected = currentRoute == destination.route
                             NavigationRailItem(
-                                selected = currentRoute == destination.route,
+                                selected = isSelected,
                                 onClick = { onNavigate(destination.route) },
                                 icon = {
                                     Icon(
-                                        painterResource(destination.icon),
+                                        painterResource(if (isSelected) destination.selectedIcon else destination.icon),
                                         contentDescription = null,
                                         modifier = Modifier.size(22.dp),
                                     )
@@ -181,6 +184,7 @@ internal fun AdaptiveNavigationScaffold(
                                     Text(
                                         stringResource(destination.label),
                                         maxLines = 1,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     )
                                 },
                                 modifier = Modifier.testTag("rail_${destination.route}"),
@@ -199,40 +203,48 @@ internal fun AdaptiveNavigationScaffold(
                 }
             }
         } else {
-            val navigationHeight = 48.dp + 16.dp * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)
+            val navigationHeight = 58.dp + 16.dp * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)
             Scaffold(
                 bottomBar = {
                     if (showNavigation) {
                         Column(
-                            Modifier.fillMaxWidth()
+                            Modifier
+                                .fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.surface)
                                 .navigationBarsPadding(),
                         ) {
-                            androidx.compose.material3.HorizontalDivider(
+                            HorizontalDivider(
                                 thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             )
                             NavigationBar(
-                                modifier = Modifier.height(navigationHeight).testTag("main_bottom_navigation"),
+                                modifier = Modifier
+                                    .height(navigationHeight)
+                                    .testTag("main_bottom_navigation"),
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 windowInsets = WindowInsets(0),
                             ) {
                                 Destination.entries.forEach { destination ->
+                                    val isSelected = currentRoute == destination.route
                                     NavigationBarItem(
-                                        selected = currentRoute == destination.route,
+                                        selected = isSelected,
                                         onClick = { onNavigate(destination.route) },
                                         icon = {
                                             Icon(
-                                                painterResource(destination.icon),
+                                                painterResource(if (isSelected) destination.selectedIcon else destination.icon),
                                                 contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
+                                                modifier = Modifier.size(22.dp),
                                             )
                                         },
                                         label = {
                                             Text(
                                                 stringResource(destination.label),
                                                 maxLines = 1,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 13.sp,
+                                                ),
                                             )
                                         },
                                         modifier = Modifier.testTag("tab_${destination.route}"),

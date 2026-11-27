@@ -20,11 +20,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.CourseArrangement
 import com.example.mobileschedule.data.model.WeekPosition
 import com.example.mobileschedule.ui.theme.CourseColorTheme
@@ -375,7 +377,13 @@ private fun AdaptiveSidePanel(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(10.dp),
             ) {
-                Text("＋ 新增课程", style = MaterialTheme.typography.labelMedium)
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("新增课程", style = MaterialTheme.typography.labelMedium)
             }
 
             FilledTonalButton(
@@ -386,7 +394,13 @@ private fun AdaptiveSidePanel(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(10.dp),
             ) {
-                Text("🖼️ 导出分享", style = MaterialTheme.typography.labelMedium)
+                Icon(
+                    painter = painterResource(R.drawable.ic_share),
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("导出分享", style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -460,24 +474,46 @@ private fun AdaptiveTimelineCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!course.location.isNullOrBlank()) {
-                    Text(
-                        text = "📍 ${course.location}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.secondaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         modifier = Modifier.weight(1f, fill = false),
-                    )
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_location),
+                            contentDescription = null,
+                            tint = palette.secondaryText,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = course.location,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 if (!course.teacher.isNullOrBlank()) {
-                    Text(
-                        text = "👤 ${course.teacher}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.secondaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_person),
+                            contentDescription = null,
+                            tint = palette.secondaryText,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = course.teacher,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

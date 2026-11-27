@@ -13,11 +13,24 @@ enum class AppThemeMode(val title: String) {
     DARK("深色模式"),
 }
 
+enum class AppThemeColor(
+    val title: String,
+    val subtitle: String,
+    val previewColorHex: Long,
+) {
+    SKY_BLUE("晴空蓝", "经典清爽校园蓝", 0xFF2563EB),
+    FJNU_CRIMSON("师大绛红", "福建师大校园典雅红", 0xFFBE123C),
+    STAR_TEAL("星雨青绿", "清新通透湖畔青", 0xFF0D9488),
+    DUSK_VIOLET("暮山紫", "沉静雅致书卷紫", 0xFF7C3AED),
+}
+
 class AppPreferencesStore(context: Context, preferencesName: String = "app_preferences") {
     private val preferences = context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
 
     companion object {
         private val _themeModeFlow = MutableStateFlow(AppThemeMode.SYSTEM)
+        private val _themeColorFlow = MutableStateFlow(AppThemeColor.SKY_BLUE)
+        private val _dynamicColorFlow = MutableStateFlow(false)
         private val _showWeekendFlow = MutableStateFlow(true)
         private val _firstDayOfWeekFlow = MutableStateFlow(DayOfWeek.MONDAY)
         private val _reminderEnabledFlow = MutableStateFlow(false)
@@ -31,6 +44,8 @@ class AppPreferencesStore(context: Context, preferencesName: String = "app_prefe
     init {
         if (!isInitialized) {
             _themeModeFlow.value = getThemeMode()
+            _themeColorFlow.value = getThemeColor()
+            _dynamicColorFlow.value = isDynamicColorEnabled()
             _showWeekendFlow.value = isShowWeekend()
             _firstDayOfWeekFlow.value = getFirstDayOfWeek()
             _reminderEnabledFlow.value = isReminderEnabled()
@@ -43,6 +58,8 @@ class AppPreferencesStore(context: Context, preferencesName: String = "app_prefe
     }
 
     val themeModeFlow: StateFlow<AppThemeMode> = _themeModeFlow.asStateFlow()
+    val themeColorFlow: StateFlow<AppThemeColor> = _themeColorFlow.asStateFlow()
+    val dynamicColorFlow: StateFlow<Boolean> = _dynamicColorFlow.asStateFlow()
     val showWeekendFlow: StateFlow<Boolean> = _showWeekendFlow.asStateFlow()
     val firstDayOfWeekFlow: StateFlow<DayOfWeek> = _firstDayOfWeekFlow.asStateFlow()
     val reminderEnabledFlow: StateFlow<Boolean> = _reminderEnabledFlow.asStateFlow()
@@ -79,7 +96,7 @@ class AppPreferencesStore(context: Context, preferencesName: String = "app_prefe
         return ok
     }
 
-    // 2. 独立外观主题选择
+    // 2. 独立外观主题、主题色板与莫奈动态取色
     fun getThemeMode(): AppThemeMode {
         val name = preferences.getString("app_theme_mode", AppThemeMode.SYSTEM.name) ?: AppThemeMode.SYSTEM.name
         return runCatching { AppThemeMode.valueOf(name) }.getOrDefault(AppThemeMode.SYSTEM)
@@ -88,6 +105,27 @@ class AppPreferencesStore(context: Context, preferencesName: String = "app_prefe
         val ok = preferences.edit().putString("app_theme_mode", mode.name).commit()
         if (ok) {
             _themeModeFlow.value = mode
+        }
+        return ok
+    }
+
+    fun getThemeColor(): AppThemeColor {
+        val name = preferences.getString("app_theme_color", AppThemeColor.SKY_BLUE.name) ?: AppThemeColor.SKY_BLUE.name
+        return runCatching { AppThemeColor.valueOf(name) }.getOrDefault(AppThemeColor.SKY_BLUE)
+    }
+    fun saveThemeColor(color: AppThemeColor): Boolean {
+        val ok = preferences.edit().putString("app_theme_color", color.name).commit()
+        if (ok) {
+            _themeColorFlow.value = color
+        }
+        return ok
+    }
+
+    fun isDynamicColorEnabled(): Boolean = preferences.getBoolean("app_dynamic_color", false)
+    fun saveDynamicColorEnabled(enabled: Boolean): Boolean {
+        val ok = preferences.edit().putBoolean("app_dynamic_color", enabled).commit()
+        if (ok) {
+            _dynamicColorFlow.value = enabled
         }
         return ok
     }

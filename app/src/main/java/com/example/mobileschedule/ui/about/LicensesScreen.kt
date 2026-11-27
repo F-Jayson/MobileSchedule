@@ -13,11 +13,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
+import com.example.mobileschedule.ui.common.AppBackIconButton
 
 @Composable
 fun LicensesRoute(onBack: () -> Unit) {
@@ -45,12 +48,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                     scrolledContainerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("licenses_back"),
-                    ) {
-                        Text("‹", fontSize = 28.sp, fontWeight = FontWeight.Light)
-                    }
+                    AppBackIconButton(onClick = onBack, testTag = "licenses_back")
                 },
             )
         },
@@ -84,7 +82,11 @@ fun LicensesScreen(onBack: () -> Unit) {
                             onClick = { searchQuery = "" },
                             modifier = Modifier.testTag("licenses_search_clear"),
                         ) {
-                            Text("✕", fontSize = 14.sp)
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "清除搜索",
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 },
