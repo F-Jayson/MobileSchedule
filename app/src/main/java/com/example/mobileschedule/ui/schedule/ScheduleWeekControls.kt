@@ -79,6 +79,7 @@ internal fun ScheduleSemesterHeader(
     onOpenOverrides: () -> Unit = {},
     onOpenTaskCenter: () -> Unit = {},
     onOpenCompare: () -> Unit = {},
+    onOpenRoomFinder: () -> Unit = {},
 ) {
     val schedule = state.week.schedule
     val config = requireNotNull(state.week.semester.config)
@@ -410,6 +411,21 @@ internal fun ScheduleSemesterHeader(
                                         onOpenCompare()
                                     },
                                     modifier = Modifier.testTag("schedule_menu_compare"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("找自习教室") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_location),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenRoomFinder()
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_room_finder"),
                                 )
                                 DropdownMenuItem(
                                     text = { Text("导入教务课表") },

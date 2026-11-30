@@ -72,6 +72,7 @@ fun AdaptiveScheduleScaffold(
     onImport: () -> Unit = {},
     onExportImage: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onOpenRoomFinder: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -98,6 +99,7 @@ fun AdaptiveScheduleScaffold(
                 onImport = onImport,
                 onExportImage = onExportImage,
                 onSettings = onSettings,
+                onOpenRoomFinder = onOpenRoomFinder,
             )
         }
 
@@ -152,6 +154,7 @@ private fun AdaptiveSidePanel(
     onImport: () -> Unit,
     onExportImage: () -> Unit,
     onSettings: () -> Unit,
+    onOpenRoomFinder: () -> Unit,
 ) {
     val today = state.today
     val todayDayOfWeek = today.dayOfWeek.value
@@ -397,11 +400,25 @@ private fun AdaptiveSidePanel(
                 Icon(
                     painter = painterResource(R.drawable.ic_share),
                     contentDescription = null,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
                 Text("导出分享", style = MaterialTheme.typography.labelMedium)
             }
+        }
+        TextButton(
+            onClick = onOpenRoomFinder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adaptive_find_room"),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_location),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("找自习教室")
         }
     }
 }

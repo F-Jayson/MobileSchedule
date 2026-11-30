@@ -43,14 +43,18 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.about.AboutRoute
 import com.example.mobileschedule.ui.about.ChangelogRoute
 import com.example.mobileschedule.ui.about.LicensesRoute
+import com.example.mobileschedule.ui.campus.RoomFinderRoute
+import com.example.mobileschedule.ui.campus.roomFinderRoute
 import com.example.mobileschedule.ui.compare.FreeTimeCompareRoute
 import com.example.mobileschedule.ui.importentry.ImportIntroRoute
 import com.example.mobileschedule.ui.importentry.ZhengfangOnlineReadRoute
@@ -286,6 +290,9 @@ private fun AppNavHost(
                 onDisplaySettings = { navController.navigate("schedule/display-settings") },
                 onOpenTaskCenter = { navController.navigate("tasks") },
                 onOpenCompare = { navController.navigate("schedule/compare") },
+                onOpenRoomFinder = { week ->
+                    navController.navigate(roomFinderRoute(week, null, emptyList(), false))
+                },
                 onImport = { navController.navigate("import") },
                 initialArrangementId = initialCourseId,
                 onClearInitialArrangementId = onClearInitialCourseId,
@@ -297,6 +304,9 @@ private fun AppNavHost(
                 onSettings = { navController.navigate(Destination.SETTINGS.route) },
                 onOpenTaskCenter = { navController.navigate("tasks") },
                 onImport = { navController.navigate("import") },
+                onFindStudyRoom = { week, day, sections, auto ->
+                    navController.navigate(roomFinderRoute(week, day, sections, auto))
+                },
             )
         }
         composable("tasks") {
@@ -304,6 +314,17 @@ private fun AppNavHost(
         }
         composable("schedule/compare") {
             FreeTimeCompareRoute(onBack = { navController.popBackStack() })
+        }
+        composable(
+            route = "campus/rooms?week={week}&day={day}&sections={sections}&auto={auto}",
+            arguments = listOf(
+                navArgument("week") { type = NavType.StringType; defaultValue = "" },
+                navArgument("day") { type = NavType.StringType; defaultValue = "" },
+                navArgument("sections") { type = NavType.StringType; defaultValue = "" },
+                navArgument("auto") { type = NavType.StringType; defaultValue = "0" },
+            ),
+        ) {
+            RoomFinderRoute(onBack = { navController.popBackStack() })
         }
         composable("schedule/display-settings") {
             ScheduleDisplaySettingsRoute(onBack = { navController.popBackStack() })

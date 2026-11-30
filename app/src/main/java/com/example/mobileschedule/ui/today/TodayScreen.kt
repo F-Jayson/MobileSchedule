@@ -54,6 +54,7 @@ fun TodayRoute(
     onSettings: () -> Unit,
     onOpenTaskCenter: () -> Unit = {},
     onImport: () -> Unit,
+    onFindStudyRoom: (week: Int?, dayOfWeek: Int?, sections: List<Int>, auto: Boolean) -> Unit = { _, _, _, _ -> },
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -71,6 +72,14 @@ fun TodayRoute(
         onConfigure = { onConfigure(null) },
         onSettings = onSettings,
         onImport = onImport,
+        onOpenRoomFinder = {
+            val ready = (uiState as? TodayUiState.Ready)?.schedule as? TodaySchedule.Ready
+            onFindStudyRoom(ready?.currentWeek, ready?.dayOfWeek, emptyList(), false)
+        },
+        onFindRoomForSections = { sections ->
+            val ready = (uiState as? TodayUiState.Ready)?.schedule as? TodaySchedule.Ready
+            onFindStudyRoom(ready?.currentWeek, ready?.dayOfWeek, sections, true)
+        },
     )
 
     // Countdown Bottom Sheet
@@ -143,6 +152,8 @@ fun TodayScreen(
     onConfigure: () -> Unit = {},
     onSettings: () -> Unit = {},
     onImport: () -> Unit = {},
+    onOpenRoomFinder: () -> Unit = {},
+    onFindRoomForSections: (List<Int>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -178,6 +189,8 @@ fun TodayScreen(
                     onConfigure = onConfigure,
                     onSettings = onSettings,
                     onImport = onImport,
+                    onOpenRoomFinder = onOpenRoomFinder,
+                    onFindRoomForSections = onFindRoomForSections,
                 )
             }
         }
@@ -200,13 +213,15 @@ private fun TodayContent(
     onConfigure: () -> Unit,
     onSettings: () -> Unit,
     onImport: () -> Unit,
+    onOpenRoomFinder: () -> Unit = {},
+    onFindRoomForSections: (List<Int>) -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize()
     ) {
         when (schedule) {
             is TodaySchedule.NoActiveSemester -> {
-                TodaySimpleHeader(LocalDate.now(), "未选择学期", primaryCountdown, onCountdownClick)
+                TodaySimpleHeader(LocalDate.now(), "未选择学期", primaryCountdown, onCountdownClick, onFindRoom = onOpenRoomFinder)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -234,7 +249,7 @@ private fun TodayContent(
                 }
             }
             is TodaySchedule.ConfigRequired -> {
-                TodaySimpleHeader(LocalDate.now(), schedule.semester.displayName, primaryCountdown, onCountdownClick)
+                TodaySimpleHeader(LocalDate.now(), schedule.semester.displayName, primaryCountdown, onCountdownClick, onFindRoom = onOpenRoomFinder)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -260,7 +275,7 @@ private fun TodayContent(
                 }
             }
             is TodaySchedule.BeforeSemester -> {
-                TodaySimpleHeader(schedule.today, schedule.semester.displayName, primaryCountdown, onCountdownClick)
+                TodaySimpleHeader(schedule.today, schedule.semester.displayName, primaryCountdown, onCountdownClick, onFindRoom = onOpenRoomFinder)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -285,7 +300,7 @@ private fun TodayContent(
                 }
             }
             is TodaySchedule.AfterSemester -> {
-                TodaySimpleHeader(schedule.today, schedule.semester.displayName, primaryCountdown, onCountdownClick)
+                TodaySimpleHeader(schedule.today, schedule.semester.displayName, primaryCountdown, onCountdownClick, onFindRoom = onOpenRoomFinder)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -322,6 +337,8 @@ private fun TodayContent(
                     onCountdownClick = onCountdownClick,
                     onToggleTaskCompletion = onToggleTaskCompletion,
                     onOpenTaskCenter = onOpenTaskCenter,
+                    onOpenRoomFinder = onOpenRoomFinder,
+                    onFindRoomForSections = onFindRoomForSections,
                 )
             }
         }
@@ -334,6 +351,7 @@ private fun TodaySimpleHeader(
     subtitle: String,
     countdown: CountdownTarget? = null,
     onCountdownClick: () -> Unit = {},
+    onFindRoom: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -387,6 +405,15 @@ private fun TodaySimpleHeader(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("today_week_badge"),
         )
+        if (onFindRoom != null) {
+            TextButton(
+                onClick = onFindRoom,
+                modifier = Modifier.testTag("today_find_room_manual"),
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+            ) {
+                Text("找自习教室")
+            }
+        }
     }
 }
 
@@ -403,6 +430,8 @@ private fun TodayReadyScheduleView(
     onCountdownClick: () -> Unit = {},
     onToggleTaskCompletion: (taskId: Long, isCompleted: Boolean) -> Unit = { _, _ -> },
     onOpenTaskCenter: () -> Unit = {},
+    onOpenRoomFinder: () -> Unit = {},
+    onFindRoomForSections: (List<Int>) -> Unit = {},
 ) {
     val dateText = schedule.date.format(DateTimeFormatter.ofPattern("M月d日"))
     val dayChinese = LunarCalendarHelper.dayOfWeekChinese(schedule.dayOfWeek)
@@ -453,6 +482,7 @@ private fun TodayReadyScheduleView(
 
         Spacer(Modifier.height(4.dp))
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -476,6 +506,14 @@ private fun TodayReadyScheduleView(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("today_week_badge"),
             )
+            Spacer(Modifier.weight(1f))
+            TextButton(
+                onClick = onOpenRoomFinder,
+                modifier = Modifier.testTag("today_find_room_manual"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("找自习教室")
+            }
         }
     }
 
@@ -501,6 +539,12 @@ private fun TodayReadyScheduleView(
                         "今天全天没有排课，给自己充充电，去图书馆看看书或者运动一下吧~"
                     },
                     badge = "轻松无课日",
+                    buttonLabel = "按全天节次找教室",
+                    buttonTag = "today_find_room_all_day",
+                    onButtonClick = {
+                        val total = schedule.semester.config?.totalSections ?: 12
+                        onFindRoomForSections((1..total).toList())
+                    },
                 )
             }
         } else {
@@ -508,9 +552,15 @@ private fun TodayReadyScheduleView(
                 if (index > 0) {
                     val prev = schedule.courses[index - 1]
                     val gap = TodayTimelineHelper.calculateBreakGap(prev.endTime, item.startTime)
-                    if (gap != null) {
+                    val gapSections = ((prev.arrangement.endSection + 1) until item.arrangement.startSection).toList()
+                    if (gap != null || gapSections.isNotEmpty()) {
                         item(key = "break_gap_${prev.arrangement.id}_${item.arrangement.id}") {
-                            TodayBreakGapRow(gap = gap, index = index)
+                            TodayBreakGapRow(
+                                gap = gap,
+                                index = index,
+                                sections = gapSections,
+                                onFindRoom = { onFindRoomForSections(gapSections) },
+                            )
                         }
                     }
                 }
@@ -624,7 +674,12 @@ private fun TodayTimelineCourseRow(
 }
 
 @Composable
-private fun TodayBreakGapRow(gap: TodayBreakGap, index: Int) {
+private fun TodayBreakGapRow(
+    gap: TodayBreakGap?,
+    index: Int,
+    sections: List<Int> = emptyList(),
+    onFindRoom: () -> Unit = {},
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -645,23 +700,32 @@ private fun TodayBreakGapRow(gap: TodayBreakGap, index: Int) {
         }
         Surface(
             shape = RoundedCornerShape(999.dp),
-            color = if (gap.isLunchOrLongBreak) {
+            color = if (gap?.isLunchOrLongBreak == true) {
                 MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
             },
         ) {
             Text(
-                text = gap.label,
+                text = gap?.label ?: "课间空档",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
-                color = if (gap.isLunchOrLongBreak) {
+                color = if (gap?.isLunchOrLongBreak == true) {
                     MaterialTheme.colorScheme.onTertiaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
+        }
+        if (sections.isNotEmpty()) {
+            TextButton(
+                onClick = onFindRoom,
+                modifier = Modifier.testTag("today_find_room_gap_$index"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("找自习教室")
+            }
         }
     }
 }
@@ -1321,6 +1385,7 @@ private fun TodayEmptyCard(
     message: String,
     badge: String? = null,
     buttonLabel: String? = null,
+    buttonTag: String? = null,
     onButtonClick: () -> Unit = {},
     secondaryButtonLabel: String? = null,
     onSecondaryButtonClick: () -> Unit = {},
@@ -1387,6 +1452,7 @@ private fun TodayEmptyCard(
                         Button(
                             onClick = onButtonClick,
                             shape = RoundedCornerShape(12.dp),
+                            modifier = if (buttonTag == null) Modifier else Modifier.testTag(buttonTag),
                         ) {
                             Text(buttonLabel)
                         }

@@ -1,12 +1,14 @@
 package com.example.mobileschedule.di
 
 import android.content.Context
+import com.example.mobileschedule.data.campus.CampusSnapshotStore
 import com.example.mobileschedule.data.local.AppDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 
 @Module
@@ -28,4 +30,9 @@ object DatabaseModule {
 
     @Provides
     fun provideCourseTaskDao(database: AppDatabase) = database.courseTaskDao()
+
+    @Provides
+    @Singleton
+    fun provideCampusSnapshotStore(@ApplicationContext context: Context): CampusSnapshotStore =
+        CampusSnapshotStore(File(context.filesDir, "campus-snapshots"))
 }
