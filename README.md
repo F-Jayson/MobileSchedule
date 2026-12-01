@@ -13,7 +13,7 @@
 
 <p align="center">
   <img alt="作者" src="https://img.shields.io/badge/author-F--Jayson-4C6EF5" />
-  <img alt="许可" src="https://img.shields.io/badge/license-MIT-22C55E" />
+  <img alt="许可" src="https://img.shields.io/badge/license-Apache--2.0-22C55E" />
   <img alt="版本" src="https://img.shields.io/badge/version-1.0.0-2F6FED" />
   <img alt="平台" src="https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white" />
   <img alt="语言" src="https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin&logoColor=white" />
@@ -168,6 +168,4 @@ MobileSchedule/
 
 ## 许可
 
-本项目以 MIT 协议授权。你可以自由使用、复制、修改、合并、发布、分发和再授权本软件，但须在副本中保留原版权声明与本许可文本。软件按「原样」提供，作者不承担任何明示或默示担保。
-
-完整文本见仓库根目录的 [LICENSE](LICENSE)。
+本项目以 Apache-2.0 协议开源授权。完整许可文本见仓库根目录的 [LICENSE](LICENSE)。

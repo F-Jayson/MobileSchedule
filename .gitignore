@@ -36,3 +36,6 @@ google-services.json
 
 *.md
 docs/
+
+# USB 便携运行环境（体积大，由脚本在目标目录组装）
+portable/
