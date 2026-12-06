@@ -4,9 +4,11 @@ import {
   FJNU_DEFAULT_TOTAL_SECTIONS,
   IsoDateSchema,
   TimeHmSchema,
+  generateSemesterIcs,
   parseZhengfangKbListResponse,
   type ActiveWeekBundle,
   type AppBootstrapInfo,
+  type CampusSnapshot,
   type CampusTask,
   type CourseArrangement,
   type CourseNote,
@@ -26,6 +28,7 @@ import type { ScheduleRepository } from '../repo/scheduleRepository.js'
 import type { EffectiveScheduleService } from '../services/effectiveScheduleService.js'
 import type { ImportCoordinator } from '../repo/importCoordinator.js'
 import type { ZhengfangImportWindowManager } from '../services/zhengfangImportWindow.js'
+import type { CampusSnapshotStore } from '../repo/campusSnapshotStore.js'
 
 const PositiveIdSchema = z.number().int().positive()
 
@@ -79,6 +82,7 @@ export interface RegisterIpcDeps {
   effectiveSchedule: EffectiveScheduleService
   importCoordinator: ImportCoordinator
   zhengfangWindow: ZhengfangImportWindowManager
+  campusSnapshotStore: CampusSnapshotStore
   getMainWindow: () => BrowserWindow | null
 }
 
@@ -89,6 +93,7 @@ export function registerIpcHandlers({
   effectiveSchedule,
   importCoordinator,
   zhengfangWindow,
+  campusSnapshotStore,
   getMainWindow,
 }: RegisterIpcDeps): void {
   // ---- 系统与健康度 ----
@@ -394,5 +399,31 @@ export function registerIpcHandlers({
   ipcMain.handle('import:discardPreview', (_event, rawInput: unknown): void => {
     const { previewId } = z.object({ previewId: z.string().min(1) }).parse(rawInput)
     importCoordinator.discardPreview(previewId)
+  })
+
+  // ---- 空教室快照与日历导出 ----
+  ipcMain.handle('campus:getSnapshot', (): CampusSnapshot | null => campusSnapshotStore.load())
+
+  ipcMain.handle('campus:importSnapshotJson', (_event, rawInput: unknown): CampusSnapshot => {
+    const { rawJson } = z.object({ rawJson: z.string().min(2) }).parse(rawInput)
+    return campusSnapshotStore.saveRawJson(rawJson)
+  })
+
+  ipcMain.handle('campus:clearSnapshot', (): void => {
+    campusSnapshotStore.clear()
+  })
+
+  ipcMain.handle('export:generateIcs', (_event, rawInput: unknown): string => {
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        reminderMinutes: z.number().int().min(0).max(120).optional(),
+      })
+      .parse(rawInput)
+    const semester = repository.getSemester(input.semesterId)
+    if (!semester) throw new Error(`学期不存在: ${input.semesterId}`)
+    const courses = repository.listSemesterCourses(input.semesterId)
+    const overrides = repository.listOverrides(input.semesterId)
+    return generateSemesterIcs(semester, courses, overrides, input.reminderMinutes ?? 15)
   })
 }

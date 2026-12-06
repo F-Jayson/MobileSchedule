@@ -10,8 +10,10 @@ import {
   CalendarSync,
   ChevronLeft,
   ChevronRight,
+  Download,
   Eye,
   EyeOff,
+  ImageDown,
   Plus,
   RotateCcw,
 } from 'lucide-react'
@@ -20,6 +22,7 @@ import { WeekGrid } from '../components/schedule/WeekGrid'
 import { CourseFormModal, type CourseFormMode } from '../components/schedule/CourseFormModal'
 import { CourseDetailModal } from '../components/schedule/CourseDetailModal'
 import { OverrideManagerModal } from '../components/schedule/OverrideManagerModal'
+import { exportWeekScheduleToPng } from '../utils/schedulePngExport'
 
 export function SchedulePage() {
   const {
@@ -176,6 +179,36 @@ export function SchedulePage() {
           >
             <CalendarSync className="h-3.5 w-3.5" />
             调休 ({activeWeek.overrides.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportWeekScheduleToPng(activeWeek, showWeekend)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            title="导出当前周课表高清图片"
+          >
+            <ImageDown className="h-3.5 w-3.5" />
+            PNG
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const ics = await window.scheduleApi?.generateSemesterIcs(activeWeek.semester.id, 15)
+              if (!ics) return
+              const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
+              const url = URL.createObjectURL(blob)
+              const link = document.createElement('a')
+              link.href = url
+              link.download = `fjnu-schedule-${activeWeek.semester.displayName.replace(/[\\/:*?"<>|\s]/g, '_')}.ics`
+              link.click()
+              URL.revokeObjectURL(url)
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            title="导出标准 .ics 日历（含调休规则与课前提醒）"
+          >
+            <Download className="h-3.5 w-3.5" />
+            ICS
           </button>
 
           <button

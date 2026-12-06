@@ -16,6 +16,9 @@ import { useScheduleStore } from './stores/scheduleStore'
 import { SchedulePage } from './pages/SchedulePage'
 import { TodayPage } from './pages/TodayPage'
 import { ImportPage } from './pages/ImportPage'
+import { TasksPage } from './pages/TasksPage'
+import { RoomFinderPage } from './pages/RoomFinderPage'
+import { ComparePage } from './pages/ComparePage'
 import { SettingsPage } from './pages/SettingsPage'
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof CalendarDays }> = [
@@ -101,6 +104,12 @@ export function App() {
         return <TodayPage />
       case 'import':
         return <ImportPage />
+      case 'tasks':
+        return <TasksPage />
+      case 'rooms':
+        return <RoomFinderPage />
+      case 'compare':
+        return <ComparePage />
       case 'settings':
         return <SettingsPage />
       default:

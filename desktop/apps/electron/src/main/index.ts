@@ -8,6 +8,7 @@ import { ScheduleRepository } from './repo/scheduleRepository.js'
 import { EffectiveScheduleService } from './services/effectiveScheduleService.js'
 import { ImportCoordinator } from './repo/importCoordinator.js'
 import { ZhengfangImportWindowManager } from './services/zhengfangImportWindow.js'
+import { CampusSnapshotStore } from './repo/campusSnapshotStore.js'
 
 let mainWindow: BrowserWindow | null = null
 let database: DesktopDatabase | null = null
@@ -72,6 +73,7 @@ async function bootstrap(): Promise<void> {
   const repository = new ScheduleRepository(database, scheduleChangeBus)
   const effectiveSchedule = new EffectiveScheduleService(repository)
   const importCoordinator = new ImportCoordinator(database, repository, scheduleChangeBus)
+  const campusSnapshotStore = new CampusSnapshotStore(join(app.getPath('userData'), 'campus-snapshots'))
   registerIpcHandlers({
     db: database,
     changeBus: scheduleChangeBus,
@@ -79,6 +81,7 @@ async function bootstrap(): Promise<void> {
     effectiveSchedule,
     importCoordinator,
     zhengfangWindow,
+    campusSnapshotStore,
     getMainWindow: () => mainWindow,
   })
 

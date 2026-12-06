@@ -3,6 +3,7 @@ import type {
   ActiveWeekBundle,
   AppBootstrapInfo,
   ArrangementDraft,
+  CampusSnapshot,
   CampusTask,
   CampusTaskDraft,
   CourseArrangement,
@@ -97,6 +98,11 @@ export interface ScheduleDesktopApi {
   ): Promise<ImportPreviewSummary>
   commitImportPreview(previewId: string): Promise<ImportCommitReceipt>
   discardImportPreview(previewId: string): Promise<void>
+
+  getCampusSnapshot(): Promise<CampusSnapshot | null>
+  importCampusSnapshotJson(rawJson: string): Promise<CampusSnapshot>
+  clearCampusSnapshot(): Promise<void>
+  generateSemesterIcs(semesterId: number, reminderMinutes?: number): Promise<string>
 }
 
 const scheduleApi: ScheduleDesktopApi = {
@@ -171,6 +177,12 @@ const scheduleApi: ScheduleDesktopApi = {
     ipcRenderer.invoke('import:prepareFromJson', { semesterId, rawJson, term }),
   commitImportPreview: (previewId) => ipcRenderer.invoke('import:commitPreview', { previewId }),
   discardImportPreview: (previewId) => ipcRenderer.invoke('import:discardPreview', { previewId }),
+
+  getCampusSnapshot: () => ipcRenderer.invoke('campus:getSnapshot'),
+  importCampusSnapshotJson: (rawJson) => ipcRenderer.invoke('campus:importSnapshotJson', { rawJson }),
+  clearCampusSnapshot: () => ipcRenderer.invoke('campus:clearSnapshot'),
+  generateSemesterIcs: (semesterId, reminderMinutes = 15) =>
+    ipcRenderer.invoke('export:generateIcs', { semesterId, reminderMinutes }),
 }
 
 contextBridge.exposeInMainWorld('scheduleApi', scheduleApi)
