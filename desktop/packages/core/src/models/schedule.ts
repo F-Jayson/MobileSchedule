@@ -320,3 +320,36 @@ export interface DatabaseHealthReport {
   checkedAt: number
   error?: string
 }
+
+export interface DesktopWidgetBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface DesktopPreferences {
+  reminderEnabled: boolean
+  reminderAdvanceMinutes: number
+  minimizeToTrayOnClose: boolean
+  autoLaunch: boolean
+  widgetEnabled: boolean
+  widgetAlwaysOnTop: boolean
+  widgetOpacity: number
+  widgetShowAllCourses: boolean
+  widgetBounds?: DesktopWidgetBounds
+}
+
+export interface WebDavConfig {
+  serverUrl: string
+  username: string
+  password: string
+  remoteDir: string
+}
+
+export interface WebDavBackupItem {
+  fileName: string
+  href: string
+  contentLength: number
+  lastModified: string | null
+}

@@ -9,11 +9,21 @@ import { EffectiveScheduleService } from './services/effectiveScheduleService.js
 import { ImportCoordinator } from './repo/importCoordinator.js'
 import { ZhengfangImportWindowManager } from './services/zhengfangImportWindow.js'
 import { CampusSnapshotStore } from './repo/campusSnapshotStore.js'
+import { DesktopSettingsStore } from './repo/desktopSettingsStore.js'
+import { WidgetWindowManager } from './services/widgetWindowManager.js'
+import { ReminderScheduler } from './services/reminderScheduler.js'
+import { WebDavService } from './services/webDavService.js'
+import { TrayManager } from './services/trayManager.js'
 
 let mainWindow: BrowserWindow | null = null
 let database: DesktopDatabase | null = null
 let unsubscribeBus: (() => void) | null = null
+let reminderScheduler: ReminderScheduler | null = null
+let widgetWindow: WidgetWindowManager | null = null
+let isQuitting = false
+
 const zhengfangWindow = new ZhengfangImportWindowManager()
+const trayManager = new TrayManager()
 
 const isSmokeTest = process.argv.includes('--smoke-test')
 const screenshotArgIndex = process.argv.indexOf('--screenshot')
@@ -22,7 +32,17 @@ const screenshotPath =
     ? process.argv[screenshotArgIndex + 1]
     : null
 
-function createMainWindow(): BrowserWindow {
+function focusOrCreateMainWindow(settingsStore: DesktopSettingsStore): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    return
+  }
+  mainWindow = createMainWindow(settingsStore)
+}
+
+function createMainWindow(settingsStore: DesktopSettingsStore): BrowserWindow {
   const win = new BrowserWindow({
     width: 1200,
     height: 780,
@@ -42,6 +62,13 @@ function createMainWindow(): BrowserWindow {
   win.on('ready-to-show', () => {
     if (!isSmokeTest) {
       win.show()
+    }
+  })
+
+  win.on('close', (event) => {
+    if (!isQuitting && !isSmokeTest && settingsStore.getPreferences().minimizeToTrayOnClose) {
+      event.preventDefault()
+      win.hide()
     }
   })
 
@@ -68,12 +95,22 @@ function createMainWindow(): BrowserWindow {
 }
 
 async function bootstrap(): Promise<void> {
-  const dbPath = join(app.getPath('userData'), 'fjnu-schedule.db')
+  const userDataDir = app.getPath('userData')
+  const dbPath = join(userDataDir, 'fjnu-schedule.db')
   database = await DesktopDatabase.open(dbPath)
+
   const repository = new ScheduleRepository(database, scheduleChangeBus)
   const effectiveSchedule = new EffectiveScheduleService(repository)
   const importCoordinator = new ImportCoordinator(database, repository, scheduleChangeBus)
-  const campusSnapshotStore = new CampusSnapshotStore(join(app.getPath('userData'), 'campus-snapshots'))
+  const campusSnapshotStore = new CampusSnapshotStore(join(userDataDir, 'campus-snapshots'))
+  const settingsStore = new DesktopSettingsStore(database, scheduleChangeBus)
+  const webDavService = new WebDavService(join(userDataDir, 'webdav-config.json'))
+
+  widgetWindow = new WidgetWindowManager(settingsStore)
+  reminderScheduler = new ReminderScheduler(effectiveSchedule, settingsStore, () =>
+    focusOrCreateMainWindow(settingsStore),
+  )
+
   registerIpcHandlers({
     db: database,
     changeBus: scheduleChangeBus,
@@ -82,6 +119,10 @@ async function bootstrap(): Promise<void> {
     importCoordinator,
     zhengfangWindow,
     campusSnapshotStore,
+    settingsStore,
+    widgetWindow,
+    reminderScheduler,
+    webDavService,
     getMainWindow: () => mainWindow,
   })
 
@@ -91,14 +132,30 @@ async function bootstrap(): Promise<void> {
         win.webContents.send('schedule:changed', event)
       }
     }
+    reminderScheduler?.tick()
   })
 
-  mainWindow = createMainWindow()
+  mainWindow = createMainWindow(settingsStore)
+
+  if (!isSmokeTest) {
+    trayManager.create({
+      onShowMain: () => focusOrCreateMainWindow(settingsStore),
+      onToggleWidget: () => {
+        widgetWindow?.toggle()
+      },
+      onTriggerReminderCheck: () => reminderScheduler?.tick(),
+      onQuit: () => {
+        isQuitting = true
+        app.quit()
+      },
+    })
+    widgetWindow.syncWithPreferences(settingsStore.getPreferences())
+    reminderScheduler.start()
+  }
 
   if (isSmokeTest) {
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
-        // 等待 React 完成首次 IPC 拉取与渲染
         await new Promise((resolve) => setTimeout(resolve, 600))
         const domSummary = await mainWindow?.webContents.executeJavaScript(`
           (async () => {
@@ -119,19 +176,21 @@ async function bootstrap(): Promise<void> {
           const image = await mainWindow.webContents.capturePage()
           writeFileSync(screenshotPath, image.toPNG())
         }
-        process.stdout.write(`${JSON.stringify({ smokeTest: 'PASS', fallbackReason: database?.fallbackReason, domSummary })}\n`)
+        process.stdout.write(
+          `${JSON.stringify({ smokeTest: 'PASS', fallbackReason: database?.fallbackReason, domSummary })}\n`,
+        )
         app.exit(0)
       } catch (error) {
-        process.stderr.write(`Smoke test failed: ${error instanceof Error ? error.stack : String(error)}\n`)
+        process.stderr.write(
+          `Smoke test failed: ${error instanceof Error ? error.stack : String(error)}\n`,
+        )
         app.exit(1)
       }
     })
   }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow()
-    }
+    focusOrCreateMainWindow(settingsStore)
   })
 }
 
@@ -144,6 +203,7 @@ if (!hasSingleInstanceLock) {
       if (mainWindow.isMinimized()) {
         mainWindow.restore()
       }
+      mainWindow.show()
       mainWindow.focus()
     }
   })
@@ -154,12 +214,18 @@ if (!hasSingleInstanceLock) {
 }
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && isQuitting) {
     app.quit()
   }
 })
 
 app.on('before-quit', () => {
+  isQuitting = true
+  reminderScheduler?.stop()
+  reminderScheduler = null
+  widgetWindow?.hide()
+  widgetWindow = null
+  trayManager.destroy()
   void zhengfangWindow.closeAndClear()
   unsubscribeBus?.()
   unsubscribeBus = null

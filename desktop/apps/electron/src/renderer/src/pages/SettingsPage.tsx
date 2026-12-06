@@ -18,6 +18,8 @@ import {
 } from 'lucide-react'
 import { useAppStore } from '../stores/appStore'
 import { useScheduleStore } from '../stores/scheduleStore'
+import { DesktopFeaturesCard } from '../components/settings/DesktopFeaturesCard'
+import { WebDavSyncCard } from '../components/settings/WebDavSyncCard'
 
 export function SettingsPage() {
   const { bootstrap, dbHealth, setDbHealth } = useAppStore()
@@ -355,6 +357,12 @@ export function SettingsPage() {
           </form>
         )}
       </section>
+
+      {/* 桌面挂件、托盘与课前提醒 */}
+      <DesktopFeaturesCard />
+
+      {/* WebDAV 云备份同步 */}
+      <WebDavSyncCard />
 
       {/* 运行环境与本地 SQLite 引擎诊断 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">

@@ -29,6 +29,17 @@ import type { EffectiveScheduleService } from '../services/effectiveScheduleServ
 import type { ImportCoordinator } from '../repo/importCoordinator.js'
 import type { ZhengfangImportWindowManager } from '../services/zhengfangImportWindow.js'
 import type { CampusSnapshotStore } from '../repo/campusSnapshotStore.js'
+import type {
+  DesktopPreferences,
+  DesktopSettingsStore,
+} from '../repo/desktopSettingsStore.js'
+import type { WidgetWindowManager } from '../services/widgetWindowManager.js'
+import type { ReminderScheduler } from '../services/reminderScheduler.js'
+import type {
+  WebDavBackupItem,
+  WebDavConfig,
+  WebDavService,
+} from '../services/webDavService.js'
 
 const PositiveIdSchema = z.number().int().positive()
 
@@ -83,6 +94,10 @@ export interface RegisterIpcDeps {
   importCoordinator: ImportCoordinator
   zhengfangWindow: ZhengfangImportWindowManager
   campusSnapshotStore: CampusSnapshotStore
+  settingsStore: DesktopSettingsStore
+  widgetWindow: WidgetWindowManager
+  reminderScheduler: ReminderScheduler
+  webDavService: WebDavService
   getMainWindow: () => BrowserWindow | null
 }
 
@@ -94,6 +109,10 @@ export function registerIpcHandlers({
   importCoordinator,
   zhengfangWindow,
   campusSnapshotStore,
+  settingsStore,
+  widgetWindow,
+  reminderScheduler,
+  webDavService,
   getMainWindow,
 }: RegisterIpcDeps): void {
   // ---- 系统与健康度 ----
@@ -425,5 +444,85 @@ export function registerIpcHandlers({
     const courses = repository.listSemesterCourses(input.semesterId)
     const overrides = repository.listOverrides(input.semesterId)
     return generateSemesterIcs(semester, courses, overrides, input.reminderMinutes ?? 15)
+  })
+
+  // ---- 桌面偏好、托盘、挂件与提醒 ----
+  ipcMain.handle('prefs:get', (): DesktopPreferences => settingsStore.getPreferences())
+
+  ipcMain.handle('prefs:update', (_event, rawPatch: unknown): DesktopPreferences => {
+    const patch = z
+      .object({
+        reminderEnabled: z.boolean().optional(),
+        reminderAdvanceMinutes: z.number().int().min(5).max(60).optional(),
+        minimizeToTrayOnClose: z.boolean().optional(),
+        autoLaunch: z.boolean().optional(),
+        widgetEnabled: z.boolean().optional(),
+        widgetAlwaysOnTop: z.boolean().optional(),
+        widgetOpacity: z.number().min(0.4).max(1).optional(),
+        widgetShowAllCourses: z.boolean().optional(),
+      })
+      .parse(rawPatch)
+    const updated = settingsStore.updatePreferences(patch)
+    if (patch.autoLaunch !== undefined) {
+      try {
+        app.setLoginItemSettings({ openAtLogin: updated.autoLaunch })
+      } catch {
+        // 某些受限系统或开发模式不支持登录项写入，忽略即可
+      }
+    }
+    widgetWindow.syncWithPreferences(updated)
+    reminderScheduler.tick()
+    return updated
+  })
+
+  ipcMain.handle('widget:toggle', (): boolean => widgetWindow.toggle())
+
+  // ---- WebDAV 云备份同步 ----
+  const WebDavConfigInputSchema = z.object({
+    serverUrl: z.string(),
+    username: z.string(),
+    password: z.string(),
+    remoteDir: z.string(),
+  })
+
+  ipcMain.handle('webdav:getConfig', (): WebDavConfig => webDavService.getConfig())
+
+  ipcMain.handle('webdav:saveConfig', (_event, rawConfig: unknown) => {
+    const cfg = WebDavConfigInputSchema.parse(rawConfig)
+    return webDavService.saveConfig(cfg)
+  })
+
+  ipcMain.handle('webdav:testConnection', async (_event, rawConfig: unknown): Promise<void> => {
+    const cfg = WebDavConfigInputSchema.parse(rawConfig)
+    await webDavService.testConnection(cfg)
+  })
+
+  ipcMain.handle('webdav:listBackups', async (): Promise<WebDavBackupItem[]> => {
+    return webDavService.listBackups()
+  })
+
+  ipcMain.handle(
+    'webdav:backupSemester',
+    async (_event, rawInput: unknown): Promise<WebDavBackupItem> => {
+      const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+      const semester = repository.getSemester(semesterId)
+      if (!semester) throw new Error(`学期不存在: ${semesterId}`)
+      const json = repository.exportSemesterBackupJson(semesterId)
+      return webDavService.uploadBackup(semester.displayName, json)
+    },
+  )
+
+  ipcMain.handle(
+    'webdav:restoreBackup',
+    async (_event, rawInput: unknown): Promise<{ semester: Semester; importedCount: number }> => {
+      const { fileName } = z.object({ fileName: z.string().min(1) }).parse(rawInput)
+      const json = await webDavService.downloadBackup(fileName)
+      return repository.importSemesterBackupJson(json, true)
+    },
+  )
+
+  ipcMain.handle('webdav:deleteBackup', async (_event, rawInput: unknown): Promise<void> => {
+    const { fileName } = z.object({ fileName: z.string().min(1) }).parse(rawInput)
+    await webDavService.deleteBackup(fileName)
   })
 }

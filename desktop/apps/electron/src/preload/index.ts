@@ -11,6 +11,7 @@ import type {
   CourseTask,
   CourseTaskDraft,
   DatabaseHealthReport,
+  DesktopPreferences,
   ImportCommitReceipt,
   ImportPreviewSummary,
   ScheduleChangeEvent,
@@ -20,6 +21,8 @@ import type {
   Semester,
   SemesterConfigDraft,
   TodaySchedule,
+  WebDavBackupItem,
+  WebDavConfig,
   WidgetScheduleData,
   ZhengfangTerm,
 } from '@fjnu-schedule/core'
@@ -103,6 +106,18 @@ export interface ScheduleDesktopApi {
   importCampusSnapshotJson(rawJson: string): Promise<CampusSnapshot>
   clearCampusSnapshot(): Promise<void>
   generateSemesterIcs(semesterId: number, reminderMinutes?: number): Promise<string>
+
+  getDesktopPreferences(): Promise<DesktopPreferences>
+  updateDesktopPreferences(patch: Partial<DesktopPreferences>): Promise<DesktopPreferences>
+  toggleDesktopWidget(): Promise<boolean>
+
+  getWebDavConfig(): Promise<WebDavConfig>
+  saveWebDavConfig(config: WebDavConfig): Promise<{ persistedPasswordSecurely: boolean }>
+  testWebDavConnection(config: WebDavConfig): Promise<void>
+  listWebDavBackups(): Promise<WebDavBackupItem[]>
+  backupSemesterToWebDav(semesterId: number): Promise<WebDavBackupItem>
+  restoreWebDavBackup(fileName: string): Promise<{ semester: Semester; importedCount: number }>
+  deleteWebDavBackup(fileName: string): Promise<void>
 }
 
 const scheduleApi: ScheduleDesktopApi = {
@@ -183,6 +198,18 @@ const scheduleApi: ScheduleDesktopApi = {
   clearCampusSnapshot: () => ipcRenderer.invoke('campus:clearSnapshot'),
   generateSemesterIcs: (semesterId, reminderMinutes = 15) =>
     ipcRenderer.invoke('export:generateIcs', { semesterId, reminderMinutes }),
+
+  getDesktopPreferences: () => ipcRenderer.invoke('prefs:get'),
+  updateDesktopPreferences: (patch) => ipcRenderer.invoke('prefs:update', patch),
+  toggleDesktopWidget: () => ipcRenderer.invoke('widget:toggle'),
+
+  getWebDavConfig: () => ipcRenderer.invoke('webdav:getConfig'),
+  saveWebDavConfig: (config) => ipcRenderer.invoke('webdav:saveConfig', config),
+  testWebDavConnection: (config) => ipcRenderer.invoke('webdav:testConnection', config),
+  listWebDavBackups: () => ipcRenderer.invoke('webdav:listBackups'),
+  backupSemesterToWebDav: (semesterId) => ipcRenderer.invoke('webdav:backupSemester', { semesterId }),
+  restoreWebDavBackup: (fileName) => ipcRenderer.invoke('webdav:restoreBackup', { fileName }),
+  deleteWebDavBackup: (fileName) => ipcRenderer.invoke('webdav:deleteBackup', { fileName }),
 }
 
 contextBridge.exposeInMainWorld('scheduleApi', scheduleApi)
