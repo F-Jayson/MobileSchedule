@@ -23,7 +23,9 @@ import { TasksPage } from './pages/TasksPage'
 import { RoomFinderPage } from './pages/RoomFinderPage'
 import { ComparePage } from './pages/ComparePage'
 import { SettingsPage } from './pages/SettingsPage'
-import { FeatureEntryPage } from './pages/FeatureEntryPage'
+import { SchoolSchedulePage } from './pages/SchoolSchedulePage'
+import { RoomSchedulePage } from './pages/RoomSchedulePage'
+import { ForecastSchedulePage } from './pages/ForecastSchedulePage'
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof CalendarDays }> = [
   { id: 'schedule', label: '周课表', icon: CalendarDays },
@@ -116,11 +118,11 @@ export function App() {
       case 'rooms':
         return <RoomFinderPage />
       case 'school-schedule':
-        return <FeatureEntryPage featureId="school-schedule" />
+        return <SchoolSchedulePage />
       case 'room-schedule':
-        return <FeatureEntryPage featureId="room-schedule" />
+        return <RoomSchedulePage />
       case 'forecast-schedule':
-        return <FeatureEntryPage featureId="forecast-schedule" />
+        return <ForecastSchedulePage />
       case 'compare':
         return <ComparePage />
       case 'settings':

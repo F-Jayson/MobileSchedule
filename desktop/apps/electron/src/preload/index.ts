@@ -14,12 +14,19 @@ import type {
   CourseTaskDraft,
   DatabaseHealthReport,
   DesktopPreferences,
+  ForecastScheduleResult,
+  ForecastSourceInfo,
+  ForecastTargetOption,
   ImportCommitReceipt,
   ImportPreviewSummary,
+  IndexedRoomDetail,
+  IndexedRoomSummary,
+  RoomIndexOverview,
   ScheduleChangeEvent,
   ScheduleChangeTopic,
   ScheduleOverride,
   ScheduleOverrideDraft,
+  SchoolClassScheduleDetail,
   Semester,
   SemesterConfigDraft,
   TodaySchedule,
@@ -115,10 +122,33 @@ export interface ScheduleDesktopApi {
   searchClassJsonl(options?: {
     keyword?: string
     college?: string
+    grade?: string
     onlyWithCourses?: boolean
     limit?: number
   }): Promise<ClassTimetableSummary[]>
   prepareClassJsonlPreview(semesterId: number, classKey: string): Promise<ImportPreviewSummary>
+  getSchoolClassSchedule(classKey: string): Promise<SchoolClassScheduleDetail | null>
+
+  getRoomIndexOverview(): Promise<RoomIndexOverview>
+  listIndexedRooms(options?: {
+    campus?: string
+    building?: string
+    keyword?: string
+    limit?: number
+  }): Promise<IndexedRoomSummary[]>
+  getRoomScheduleDetail(roomName: string): Promise<IndexedRoomDetail | null>
+
+  getForecastSourceInfo(): Promise<ForecastSourceInfo>
+  pickForecastReferenceJsonlFile(): Promise<ForecastSourceInfo | null>
+  clearForecastReferenceArchive(): Promise<ForecastSourceInfo>
+  getForecastOptions(): Promise<ForecastTargetOption[]>
+  computeForecastSchedule(params: {
+    collegeName?: string
+    majorName: string
+    targetGrade: number
+    gradeDelta?: number
+    selectedReferenceClassKey?: string | null
+  }): Promise<ForecastScheduleResult>
 
   getDesktopPreferences(): Promise<DesktopPreferences>
   updateDesktopPreferences(patch: Partial<DesktopPreferences>): Promise<DesktopPreferences>
@@ -218,6 +248,19 @@ const scheduleApi: ScheduleDesktopApi = {
   searchClassJsonl: (options) => ipcRenderer.invoke('import:searchClassJsonl', options),
   prepareClassJsonlPreview: (semesterId, classKey) =>
     ipcRenderer.invoke('import:prepareFromClassJsonl', { semesterId, classKey }),
+  getSchoolClassSchedule: (classKey) =>
+    ipcRenderer.invoke('school:getClassSchedule', { classKey }),
+
+  getRoomIndexOverview: () => ipcRenderer.invoke('roomSchedule:getOverview'),
+  listIndexedRooms: (options) => ipcRenderer.invoke('roomSchedule:listRooms', options),
+  getRoomScheduleDetail: (roomName) =>
+    ipcRenderer.invoke('roomSchedule:getRoomDetail', { roomName }),
+
+  getForecastSourceInfo: () => ipcRenderer.invoke('forecast:getSourceInfo'),
+  pickForecastReferenceJsonlFile: () => ipcRenderer.invoke('forecast:pickReferenceJsonlFile'),
+  clearForecastReferenceArchive: () => ipcRenderer.invoke('forecast:clearReferenceArchive'),
+  getForecastOptions: () => ipcRenderer.invoke('forecast:getOptions'),
+  computeForecastSchedule: (params) => ipcRenderer.invoke('forecast:compute', params),
 
   getDesktopPreferences: () => ipcRenderer.invoke('prefs:get'),
   updateDesktopPreferences: (patch) => ipcRenderer.invoke('prefs:update', patch),

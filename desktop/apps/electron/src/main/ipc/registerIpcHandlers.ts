@@ -17,10 +17,17 @@ import {
   type CourseNote,
   type CourseTask,
   type DatabaseHealthReport,
+  type ForecastScheduleResult,
+  type ForecastSourceInfo,
+  type ForecastTargetOption,
   type ImportCommitReceipt,
   type ImportPreviewSummary,
+  type IndexedRoomDetail,
+  type IndexedRoomSummary,
+  type RoomIndexOverview,
   type ScheduleChangeEvent,
   type ScheduleOverride,
+  type SchoolClassScheduleDetail,
   type Semester,
   type TodaySchedule,
   type WidgetScheduleData,
@@ -476,12 +483,90 @@ export function registerIpcHandlers({
       .object({
         keyword: z.string().optional(),
         college: z.string().optional(),
+        grade: z.string().optional(),
         onlyWithCourses: z.boolean().optional(),
-        limit: z.number().int().min(1).max(200).optional(),
+        limit: z.number().int().min(1).max(300).optional(),
       })
       .optional()
       .parse(rawInput)
     return classArchiveService.search(input ?? {})
+  })
+
+  ipcMain.handle(
+    'school:getClassSchedule',
+    (_event, rawInput: unknown): SchoolClassScheduleDetail | null => {
+      const { classKey } = z.object({ classKey: z.string().min(1) }).parse(rawInput)
+      return classArchiveService.getClassSchedule(classKey)
+    },
+  )
+
+  // ---- 教室课表（基于全校档案倒排索引） ----
+  ipcMain.handle('roomSchedule:getOverview', (): RoomIndexOverview => {
+    return classArchiveService.getRoomIndexOverview()
+  })
+
+  ipcMain.handle(
+    'roomSchedule:listRooms',
+    (_event, rawInput: unknown): IndexedRoomSummary[] => {
+      const input = z
+        .object({
+          campus: z.string().optional(),
+          building: z.string().optional(),
+          keyword: z.string().optional(),
+          limit: z.number().int().min(1).max(300).optional(),
+        })
+        .optional()
+        .parse(rawInput)
+      return classArchiveService.listIndexedRooms(input ?? {})
+    },
+  )
+
+  ipcMain.handle(
+    'roomSchedule:getRoomDetail',
+    (_event, rawInput: unknown): IndexedRoomDetail | null => {
+      const { roomName } = z.object({ roomName: z.string().min(1) }).parse(rawInput)
+      return classArchiveService.getRoomScheduleDetail(roomName)
+    },
+  )
+
+  // ---- 前瞻课表（参考一年前同专业历史课表） ----
+  ipcMain.handle('forecast:getSourceInfo', (): ForecastSourceInfo => {
+    return classArchiveService.getForecastSourceInfo()
+  })
+
+  ipcMain.handle('forecast:pickReferenceJsonlFile', async (): Promise<ForecastSourceInfo | null> => {
+    const parent = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择用于前瞻推算的历史学期全校课表 JSONL（如去年对应学期 timetables-*.jsonl）',
+      properties: ['openFile'],
+      filters: [{ name: 'JSONL 课表档案', extensions: ['jsonl', 'json'] }],
+    }
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    return classArchiveService.loadForecastArchiveFromFile(picked.filePaths[0])
+  })
+
+  ipcMain.handle('forecast:clearReferenceArchive', (): ForecastSourceInfo => {
+    return classArchiveService.clearForecastArchive()
+  })
+
+  ipcMain.handle('forecast:getOptions', (): ForecastTargetOption[] => {
+    return classArchiveService.getForecastOptions()
+  })
+
+  ipcMain.handle('forecast:compute', (_event, rawInput: unknown): ForecastScheduleResult => {
+    const input = z
+      .object({
+        collegeName: z.string().optional(),
+        majorName: z.string().trim().min(1),
+        targetGrade: z.number().int().min(2000).max(2099),
+        gradeDelta: z.number().int().min(-4).max(4).optional(),
+        selectedReferenceClassKey: z.string().nullable().optional(),
+      })
+      .parse(rawInput)
+    return classArchiveService.computeForecast(input)
   })
 
   ipcMain.handle(

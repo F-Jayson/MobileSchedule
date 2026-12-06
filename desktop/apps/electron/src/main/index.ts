@@ -32,6 +32,11 @@ const screenshotPath =
   screenshotArgIndex >= 0 && process.argv[screenshotArgIndex + 1]
     ? process.argv[screenshotArgIndex + 1]
     : null
+const screenshotDirArgIndex = process.argv.indexOf('--screenshot-dir')
+const screenshotDir =
+  screenshotDirArgIndex >= 0 && process.argv[screenshotDirArgIndex + 1]
+    ? process.argv[screenshotDirArgIndex + 1]
+    : null
 
 function focusOrCreateMainWindow(settingsStore: DesktopSettingsStore): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -107,7 +112,9 @@ async function bootstrap(): Promise<void> {
   const campusSnapshotStore = new CampusSnapshotStore(join(userDataDir, 'campus-snapshots'))
   const settingsStore = new DesktopSettingsStore(database, scheduleChangeBus)
   const webDavService = new WebDavService(join(userDataDir, 'webdav-config.json'))
-  const classArchiveService = new ClassTimetableArchiveService()
+  const classArchiveService = new ClassTimetableArchiveService(
+    join(userDataDir, 'campus-snapshots'),
+  )
 
   widgetWindow = new WidgetWindowManager(settingsStore)
   reminderScheduler = new ReminderScheduler(effectiveSchedule, settingsStore, () =>
@@ -167,7 +174,7 @@ async function bootstrap(): Promise<void> {
 
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
-        if (screenshotPath && mainWindow) {
+        if ((screenshotPath || screenshotDir) && mainWindow) {
           mainWindow.showInactive()
         }
         await new Promise((resolve) => setTimeout(resolve, 900))
@@ -230,8 +237,20 @@ async function bootstrap(): Promise<void> {
               await wait(500);
             }
 
-            // 3. 逐个点击侧边栏全部 7 个页面确认渲染正常无崩溃
-            const navLabels = ['周课表', '今日课程', '教务导入', '待办中心', '空教室', '空闲对比', '设置中心', '周课表'];
+            // 3. 逐个点击侧边栏全部 10 个页面确认渲染正常无崩溃
+            const navLabels = [
+              '周课表',
+              '今日课程',
+              '教务导入',
+              '待办中心',
+              '空教室',
+              '全校课表',
+              '教室课表',
+              '前瞻课表',
+              '空闲对比',
+              '设置中心',
+              '周课表',
+            ];
             const visitedPages = [];
             for (const label of navLabels) {
               const btn = Array.from(document.querySelectorAll('aside nav button')).find(
@@ -256,6 +275,27 @@ async function bootstrap(): Promise<void> {
             };
           })()
         `)
+        if (screenshotDir && mainWindow) {
+          mkdirSync(screenshotDir, { recursive: true })
+          const captureTargets: Array<{ label: string; file: string }> = [
+            { label: '全校课表', file: 'e2e-school-schedule.png' },
+            { label: '教室课表', file: 'e2e-room-schedule.png' },
+            { label: '前瞻课表', file: 'e2e-forecast-schedule.png' },
+          ]
+          for (const target of captureTargets) {
+            await mainWindow.webContents.executeJavaScript(`
+              (async () => {
+                const btn = Array.from(document.querySelectorAll('aside nav button')).find(
+                  (b) => b.textContent?.trim() === ${JSON.stringify(target.label)}
+                );
+                if (btn) btn.click();
+                await new Promise((r) => setTimeout(r, 700));
+              })()
+            `)
+            const img = await mainWindow.webContents.capturePage()
+            writeFileSync(join(screenshotDir, target.file), img.toPNG())
+          }
+        }
         if (screenshotPath && mainWindow) {
           mkdirSync(dirname(screenshotPath), { recursive: true })
           const image = await mainWindow.webContents.capturePage()

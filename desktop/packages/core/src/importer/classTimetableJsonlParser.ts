@@ -1,3 +1,4 @@
+import type { CourseArrangement } from '../models/schedule.js'
 import {
   FJNU_SCHOOL_ID,
   parseZhengfangSectionRange,
@@ -44,6 +45,13 @@ export interface ParsedClassTimetableArchive {
   entries: ClassTimetableEntry[]
 }
 
+export interface SchoolClassScheduleDetail {
+  summary: ClassTimetableSummary
+  courses: CourseArrangement[]
+  diagnosticsCount: number
+  maxWeek: number
+}
+
 function asCleanText(value: unknown): string {
   if (typeof value === 'string') return value.trim()
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
@@ -52,7 +60,7 @@ function asCleanText(value: unknown): string {
 
 /** 解析 zfn_api 生成的全校班级课表 JSONL（每行一个班级对象） */
 export function parseClassTimetablesJsonl(rawText: string): ParsedClassTimetableArchive {
-  const lines = rawText.split(/\r?\n/)
+  const lines = rawText.replace(/^\uFEFF/, '').split(/\r?\n/)
   const entries: ClassTimetableEntry[] = []
   const collegeSet = new Set<string>()
   let totalClasses = 0
@@ -212,5 +220,56 @@ export function convertClassEntryToParsedSchedule(
     reportedRowCount: entry.courses.length,
     candidates,
     diagnostics,
+  }
+}
+
+/** 将全校课表中的单个班级转换为只读周课表预览结构 */
+export function buildSchoolClassScheduleDetail(
+  entry: ClassTimetableEntry,
+): SchoolClassScheduleDetail {
+  const summary: ClassTimetableSummary = {
+    key: entry.key,
+    classId: entry.classId,
+    className: entry.className,
+    gradeId: entry.gradeId,
+    collegeName: entry.collegeName,
+    majorName: entry.majorName,
+    campus: entry.campus,
+    courseCount: entry.courseCount,
+  }
+  if (entry.courses.length === 0) {
+    return {
+      summary,
+      courses: [],
+      diagnosticsCount: 0,
+      maxWeek: 20,
+    }
+  }
+  const parsed = convertClassEntryToParsedSchedule(entry)
+  let maxWeek = 20
+  const courses: CourseArrangement[] = parsed.candidates.map((candidate, index) => {
+    for (const w of candidate.draft.weeks) {
+      if (w > maxWeek) maxWeek = w
+    }
+    return {
+      id: index + 1,
+      semesterId: 0,
+      name: candidate.draft.name,
+      teacher: candidate.draft.teacher ?? null,
+      location: candidate.draft.location ?? null,
+      dayOfWeek: candidate.draft.dayOfWeek,
+      startSection: candidate.draft.startSection,
+      endSection: candidate.draft.endSection,
+      weeks: [...candidate.draft.weeks],
+      originType: 'SCHOOL_IMPORT',
+      sourceEntryId: candidate.sourceEntryId ?? null,
+    }
+  })
+
+  return {
+    summary,
+    courses,
+    diagnosticsCount: parsed.diagnostics.length,
+    maxWeek,
   }
 }

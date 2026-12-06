@@ -359,4 +359,7 @@ export interface ClassArchiveLoadInfo {
   totalClasses: number
   classesWithCourses: number
   colleges: string[]
+  grades?: string[]
+  sourceName?: string
+  persisted?: boolean
 }
