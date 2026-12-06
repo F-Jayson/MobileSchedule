@@ -156,7 +156,10 @@ async function bootstrap(): Promise<void> {
   if (isSmokeTest) {
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
-        await new Promise((resolve) => setTimeout(resolve, 600))
+        if (screenshotPath && mainWindow) {
+          mainWindow.showInactive()
+        }
+        await new Promise((resolve) => setTimeout(resolve, 900))
         const domSummary = await mainWindow?.webContents.executeJavaScript(`
           (async () => {
             const health = await window.scheduleApi?.checkDatabaseHealth();
