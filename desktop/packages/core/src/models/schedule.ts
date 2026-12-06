@@ -353,3 +353,10 @@ export interface WebDavBackupItem {
   contentLength: number
   lastModified: string | null
 }
+
+export interface ClassArchiveLoadInfo {
+  filePath: string
+  totalClasses: number
+  classesWithCourses: number
+  colleges: string[]
+}

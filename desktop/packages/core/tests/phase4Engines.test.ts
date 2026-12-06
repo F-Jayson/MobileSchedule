@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   FJNU_DEFAULT_SECTION_TIMES,
   computeCommonFreeSlots,
+  convertClassEntryToParsedSchedule,
   findFreeRooms,
   generateSemesterIcs,
   parseCampusSnapshot,
+  parseClassTimetablesJsonl,
   type CourseArrangement,
   type ScheduleOverride,
   type Semester,
@@ -132,5 +134,78 @@ describe('Phase 4 core engines: roomFinder, freeTimeCompare, and icsGenerator', 
     expect(ics).toContain('20260914T082000')
     expect(ics).toContain('TRIGGER:-PT15M')
     expect(ics).toContain('SUMMARY:操作系统')
+  })
+
+  it('supports compact string occupancy in campus-snapshot and parses zfn_api class JSONL', () => {
+    const compactSnap = parseCampusSnapshot(
+      JSON.stringify({
+        formatVersion: 1,
+        academicYear: '2026-2027',
+        term: 1,
+        verifiedWeeks: [1, 2],
+        verifiedSections: [1, 2, 3, 4],
+        rooms: [
+          { id: '101', name: '致广1-104', campus: '旗山校区', building: '致广楼', category: '多媒体', coverage: 'VERIFIED' },
+          { id: '102', name: '校外场地', campus: '', building: '无楼号', category: '户外', coverage: 'NO_SCHEDULE_COVERAGE' },
+        ],
+        occupancy: {
+          '101': '1:3:3,1:3:4,2:1:1',
+        },
+      }),
+    )
+
+    const busyCheck = findFreeRooms(compactSnap, {
+      week: 1,
+      dayOfWeek: 3,
+      sections: [3, 4],
+      onlyCoveredRooms: true,
+    })
+    expect(busyCheck.matchedRooms).toEqual([])
+
+    const freeCheck = findFreeRooms(compactSnap, {
+      week: 1,
+      dayOfWeek: 3,
+      sections: [1, 2],
+      onlyCoveredRooms: true,
+    })
+    expect(freeCheck.matchedRooms.map((r) => r.id)).toEqual(['101'])
+
+    const jsonl = [
+      JSON.stringify({
+        key: 'CLS-1',
+        class_id: 'C1',
+        class_name: '2023级软件工程1班',
+        grade_id: '2023',
+        college_name: '计算机与网络空间安全学院',
+        major_name: '软件工程',
+        campus: '旗山校区',
+        count: 1,
+        courses: [
+          {
+            title: '软件测试',
+            teacher: '林老师',
+            place: '笃行1-201',
+            weekday: 2,
+            list_sessions: [3, 4],
+            list_weeks: [1, 2, 3, 4],
+          },
+        ],
+      }),
+    ].join('\n')
+
+    const archive = parseClassTimetablesJsonl(jsonl)
+    expect(archive.totalClasses).toBe(1)
+    expect(archive.classesWithCourses).toBe(1)
+    const parsed = convertClassEntryToParsedSchedule(archive.entries[0])
+    expect(parsed.candidates).toHaveLength(1)
+    expect(parsed.candidates[0].draft).toEqual({
+      name: '软件测试',
+      teacher: '林老师',
+      location: '笃行1-201',
+      dayOfWeek: 2,
+      startSection: 3,
+      endSection: 4,
+      weeks: [1, 2, 3, 4],
+    })
   })
 })

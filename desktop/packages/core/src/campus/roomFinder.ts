@@ -3,9 +3,18 @@ import { z } from 'zod'
 const CampusRoomSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  campus: z.string().default('未知校区'),
-  building: z.string().default('未知楼栋'),
-  category: z.string().default('普通教室'),
+  campus: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : '未分类校区')),
+  building: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : '未分类楼栋')),
+  category: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim().length > 0 ? v.trim() : '普通教室')),
   capacity: z.number().int().nullable().optional(),
   coverage: z.string().optional().default('VERIFIED'),
 })
@@ -16,6 +25,11 @@ const OccupancyCellSchema = z.object({
   section: z.number().int().min(1).max(99),
 })
 
+export type OccupancyCell = z.infer<typeof OccupancyCellSchema>
+
+/** 兼容紧凑字符串（"1:3:3,1:3:4,..."）与对象数组两种 occupancy 表达 */
+const OccupancyEntrySchema = z.union([z.string(), z.array(OccupancyCellSchema)])
+
 export const CampusSnapshotSchema = z.object({
   formatVersion: z.number().int().default(1),
   academicYear: z.string().optional().default(''),
@@ -23,7 +37,7 @@ export const CampusSnapshotSchema = z.object({
   verifiedWeeks: z.array(z.number().int()).optional().default([]),
   verifiedSections: z.array(z.number().int()).optional().default([]),
   rooms: z.array(CampusRoomSchema),
-  occupancy: z.record(z.string(), z.array(OccupancyCellSchema)).default({}),
+  occupancy: z.record(z.string(), OccupancyEntrySchema).default({}),
 })
 
 export type CampusRoom = z.infer<typeof CampusRoomSchema>
@@ -36,6 +50,7 @@ export interface RoomFinderQuery {
   campus?: string
   building?: string
   keyword?: string
+  onlyCoveredRooms?: boolean
 }
 
 export interface RoomFinderResult {
@@ -43,6 +58,37 @@ export interface RoomFinderResult {
   totalRooms: number
   weekVerified: boolean
   sectionsVerified: boolean
+}
+
+/** 将紧凑字符串 "1:3:3,1:3:4" 或 OccupancyCell[] 统一提取为目标 (week, dayOfWeek) 的已占用节次集合 */
+export function extractOccupiedSections(
+  entry: string | readonly OccupancyCell[] | undefined,
+  targetWeek: number,
+  targetDayOfWeek: number,
+): Set<number> {
+  const occupied = new Set<number>()
+  if (!entry) return occupied
+
+  if (typeof entry === 'string') {
+    const prefix = `${targetWeek}:${targetDayOfWeek}:`
+    const tokens = entry.split(',')
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i].trim()
+      if (!token.startsWith(prefix)) continue
+      const sec = Number(token.slice(prefix.length))
+      if (Number.isInteger(sec) && sec >= 1) {
+        occupied.add(sec)
+      }
+    }
+    return occupied
+  }
+
+  for (const cell of entry) {
+    if (cell.week === targetWeek && cell.dayOfWeek === targetDayOfWeek) {
+      occupied.add(cell.section)
+    }
+  }
+  return occupied
 }
 
 export function parseCampusSnapshot(rawJson: string): CampusSnapshot {
@@ -68,6 +114,9 @@ export function findFreeRooms(
   const keyword = query.keyword?.trim().toLowerCase() ?? ''
 
   const matchedRooms = snapshot.rooms.filter((room) => {
+    if (query.onlyCoveredRooms && room.coverage === 'NO_SCHEDULE_COVERAGE') {
+      return false
+    }
     if (query.campus && query.campus !== 'ALL' && room.campus !== query.campus) {
       return false
     }
@@ -80,16 +129,20 @@ export function findFreeRooms(
     }
     if (uniqueSections.length === 0) return true
 
-    const roomCells = snapshot.occupancy[room.id] ?? []
-    const occupiedSections = new Set(
-      roomCells
-        .filter((c) => c.week === query.week && c.dayOfWeek === query.dayOfWeek)
-        .map((c) => c.section),
+    const occupiedSections = extractOccupiedSections(
+      snapshot.occupancy[room.id],
+      query.week,
+      query.dayOfWeek,
     )
     return uniqueSections.every((sec) => !occupiedSections.has(sec))
   })
 
-  matchedRooms.sort((a, b) => a.campus.localeCompare(b.campus) || a.building.localeCompare(b.building) || a.name.localeCompare(b.name))
+  matchedRooms.sort(
+    (a, b) =>
+      a.campus.localeCompare(b.campus) ||
+      a.building.localeCompare(b.building) ||
+      a.name.localeCompare(b.name),
+  )
 
   return {
     matchedRooms,

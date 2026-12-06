@@ -6,6 +6,8 @@ import type {
   CampusSnapshot,
   CampusTask,
   CampusTaskDraft,
+  ClassArchiveLoadInfo,
+  ClassTimetableSummary,
   CourseArrangement,
   CourseNote,
   CourseTask,
@@ -104,8 +106,19 @@ export interface ScheduleDesktopApi {
 
   getCampusSnapshot(): Promise<CampusSnapshot | null>
   importCampusSnapshotJson(rawJson: string): Promise<CampusSnapshot>
+  pickAndImportCampusSnapshot(): Promise<CampusSnapshot | null>
   clearCampusSnapshot(): Promise<void>
   generateSemesterIcs(semesterId: number, reminderMinutes?: number): Promise<string>
+
+  pickClassJsonlFile(): Promise<ClassArchiveLoadInfo | null>
+  getClassJsonlInfo(): Promise<ClassArchiveLoadInfo | null>
+  searchClassJsonl(options?: {
+    keyword?: string
+    college?: string
+    onlyWithCourses?: boolean
+    limit?: number
+  }): Promise<ClassTimetableSummary[]>
+  prepareClassJsonlPreview(semesterId: number, classKey: string): Promise<ImportPreviewSummary>
 
   getDesktopPreferences(): Promise<DesktopPreferences>
   updateDesktopPreferences(patch: Partial<DesktopPreferences>): Promise<DesktopPreferences>
@@ -195,9 +208,16 @@ const scheduleApi: ScheduleDesktopApi = {
 
   getCampusSnapshot: () => ipcRenderer.invoke('campus:getSnapshot'),
   importCampusSnapshotJson: (rawJson) => ipcRenderer.invoke('campus:importSnapshotJson', { rawJson }),
+  pickAndImportCampusSnapshot: () => ipcRenderer.invoke('campus:pickAndImportSnapshot'),
   clearCampusSnapshot: () => ipcRenderer.invoke('campus:clearSnapshot'),
   generateSemesterIcs: (semesterId, reminderMinutes = 15) =>
     ipcRenderer.invoke('export:generateIcs', { semesterId, reminderMinutes }),
+
+  pickClassJsonlFile: () => ipcRenderer.invoke('import:pickClassJsonlFile'),
+  getClassJsonlInfo: () => ipcRenderer.invoke('import:getClassJsonlInfo'),
+  searchClassJsonl: (options) => ipcRenderer.invoke('import:searchClassJsonl', options),
+  prepareClassJsonlPreview: (semesterId, classKey) =>
+    ipcRenderer.invoke('import:prepareFromClassJsonl', { semesterId, classKey }),
 
   getDesktopPreferences: () => ipcRenderer.invoke('prefs:get'),
   updateDesktopPreferences: (patch) => ipcRenderer.invoke('prefs:update', patch),

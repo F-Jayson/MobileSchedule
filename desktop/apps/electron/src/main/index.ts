@@ -14,6 +14,7 @@ import { WidgetWindowManager } from './services/widgetWindowManager.js'
 import { ReminderScheduler } from './services/reminderScheduler.js'
 import { WebDavService } from './services/webDavService.js'
 import { TrayManager, createAppNativeIcon } from './services/trayManager.js'
+import { ClassTimetableArchiveService } from './services/classTimetableArchiveService.js'
 
 let mainWindow: BrowserWindow | null = null
 let database: DesktopDatabase | null = null
@@ -106,6 +107,7 @@ async function bootstrap(): Promise<void> {
   const campusSnapshotStore = new CampusSnapshotStore(join(userDataDir, 'campus-snapshots'))
   const settingsStore = new DesktopSettingsStore(database, scheduleChangeBus)
   const webDavService = new WebDavService(join(userDataDir, 'webdav-config.json'))
+  const classArchiveService = new ClassTimetableArchiveService()
 
   widgetWindow = new WidgetWindowManager(settingsStore)
   reminderScheduler = new ReminderScheduler(effectiveSchedule, settingsStore, () =>
@@ -124,6 +126,7 @@ async function bootstrap(): Promise<void> {
     widgetWindow,
     reminderScheduler,
     webDavService,
+    classArchiveService,
     getMainWindow: () => mainWindow,
   })
 

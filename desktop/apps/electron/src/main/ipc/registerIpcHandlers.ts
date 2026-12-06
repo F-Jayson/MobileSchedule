@@ -1,15 +1,18 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { readFileSync } from 'node:fs'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { z } from 'zod'
 import {
   FJNU_DEFAULT_TOTAL_SECTIONS,
   IsoDateSchema,
   TimeHmSchema,
+  convertClassEntryToParsedSchedule,
   generateSemesterIcs,
   parseZhengfangKbListResponse,
   type ActiveWeekBundle,
   type AppBootstrapInfo,
   type CampusSnapshot,
   type CampusTask,
+  type ClassTimetableSummary,
   type CourseArrangement,
   type CourseNote,
   type CourseTask,
@@ -40,6 +43,10 @@ import type {
   WebDavConfig,
   WebDavService,
 } from '../services/webDavService.js'
+import type {
+  ClassArchiveLoadInfo,
+  ClassTimetableArchiveService,
+} from '../services/classTimetableArchiveService.js'
 
 const PositiveIdSchema = z.number().int().positive()
 
@@ -98,6 +105,7 @@ export interface RegisterIpcDeps {
   widgetWindow: WidgetWindowManager
   reminderScheduler: ReminderScheduler
   webDavService: WebDavService
+  classArchiveService: ClassTimetableArchiveService
   getMainWindow: () => BrowserWindow | null
 }
 
@@ -113,6 +121,7 @@ export function registerIpcHandlers({
   widgetWindow,
   reminderScheduler,
   webDavService,
+  classArchiveService,
   getMainWindow,
 }: RegisterIpcDeps): void {
   // ---- 系统与健康度 ----
@@ -427,6 +436,71 @@ export function registerIpcHandlers({
     const { rawJson } = z.object({ rawJson: z.string().min(2) }).parse(rawInput)
     return campusSnapshotStore.saveRawJson(rawJson)
   })
+
+  ipcMain.handle('campus:pickAndImportSnapshot', async (): Promise<CampusSnapshot | null> => {
+    const parent = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择空教室快照 JSON 文件（如 campus-snapshot-2026-1.json）',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON 快照', extensions: ['json'] }],
+    }
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    const raw = readFileSync(picked.filePaths[0], 'utf8')
+    return campusSnapshotStore.saveRawJson(raw)
+  })
+
+  // ---- 全校班级课表 JSONL 导入 ----
+  ipcMain.handle('import:pickClassJsonlFile', async (): Promise<ClassArchiveLoadInfo | null> => {
+    const parent = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择全校班级课表 JSONL 文件（如 timetables-2026-1.jsonl）',
+      properties: ['openFile'],
+      filters: [{ name: 'JSONL 课表档案', extensions: ['jsonl', 'json'] }],
+    }
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    return classArchiveService.loadFromFile(picked.filePaths[0])
+  })
+
+  ipcMain.handle('import:getClassJsonlInfo', (): ClassArchiveLoadInfo | null => {
+    return classArchiveService.getInfo()
+  })
+
+  ipcMain.handle('import:searchClassJsonl', (_event, rawInput: unknown): ClassTimetableSummary[] => {
+    const input = z
+      .object({
+        keyword: z.string().optional(),
+        college: z.string().optional(),
+        onlyWithCourses: z.boolean().optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+      })
+      .optional()
+      .parse(rawInput)
+    return classArchiveService.search(input ?? {})
+  })
+
+  ipcMain.handle(
+    'import:prepareFromClassJsonl',
+    (_event, rawInput: unknown): ImportPreviewSummary => {
+      const input = z
+        .object({
+          semesterId: PositiveIdSchema,
+          classKey: z.string().min(1),
+        })
+        .parse(rawInput)
+      const entry = classArchiveService.getEntry(input.classKey)
+      if (!entry) {
+        throw new Error('未找到对应班级，请重新加载 JSONL 文件后选择')
+      }
+      const parsed = convertClassEntryToParsedSchedule(entry)
+      return importCoordinator.preparePreview(input.semesterId, parsed)
+    },
+  )
 
   ipcMain.handle('campus:clearSnapshot', (): void => {
     campusSnapshotStore.clear()

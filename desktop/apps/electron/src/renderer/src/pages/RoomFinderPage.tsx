@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { findFreeRooms, type CampusSnapshot } from '@fjnu-schedule/core'
-import { Building2, Search, Trash2, Upload } from 'lucide-react'
+import { Building2, FolderOpen, Search, Trash2 } from 'lucide-react'
 import { useScheduleStore } from '../stores/scheduleStore'
 
 const WEEKDAYS = [
@@ -22,8 +22,10 @@ export function RoomFinderPage() {
   const [campus, setCampus] = useState('ALL')
   const [building, setBuilding] = useState('ALL')
   const [keyword, setKeyword] = useState('')
+  const [onlyCoveredRooms, setOnlyCoveredRooms] = useState(true)
+  const [displayLimit, setDisplayLimit] = useState(120)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     window.scheduleApi
@@ -50,24 +52,34 @@ export function RoomFinderPage() {
 
   const queryResult = useMemo(() => {
     if (!snapshot) return null
-    return findFreeRooms(snapshot, { week, dayOfWeek, sections, campus, building, keyword })
-  }, [building, campus, dayOfWeek, keyword, sections, snapshot, week])
+    return findFreeRooms(snapshot, {
+      week,
+      dayOfWeek,
+      sections,
+      campus,
+      building,
+      keyword,
+      onlyCoveredRooms,
+    })
+  }, [building, campus, dayOfWeek, keyword, onlyCoveredRooms, sections, snapshot, week])
 
-  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+  const handlePickSnapshot = async () => {
     const api = window.scheduleApi
-    if (!file || !api) return
+    if (!api) return
+    setBusy(true)
     setError(null)
     try {
-      const text = await file.text()
-      const saved = await api.importCampusSnapshotJson(text)
-      setSnapshot(saved)
-      setCampus('ALL')
-      setBuilding('ALL')
+      const saved = await api.pickAndImportCampusSnapshot()
+      if (saved) {
+        setSnapshot(saved)
+        setCampus('ALL')
+        setBuilding('ALL')
+        setDisplayLimit(120)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
-      event.target.value = ''
+      setBusy(false)
     }
   }
 
@@ -86,27 +98,21 @@ export function RoomFinderPage() {
             <div className="text-sm font-semibold">空教室离线快照查询</div>
             <div className="text-xs text-slate-500">
               {snapshot
-                ? `已载入快照：${snapshot.academicYear || '当前学年'} · 共索引 ${snapshot.rooms.length} 间教室`
-                : '尚未导入校园空教室快照 JSON'}
+                ? `已载入快照：${snapshot.academicYear || '当前学年'} 第 ${snapshot.term} 学期 · 共索引 ${snapshot.rooms.length} 间教室`
+                : '支持直接导入 zfn_api 生成的 campus-snapshot-*.json 文件'}
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => void handleImportFile(e)}
-            className="hidden"
-          />
           <button
             type="button"
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white"
+            disabled={busy}
+            onClick={() => void handlePickSnapshot()}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
             style={{ backgroundColor: 'var(--brand-primary)' }}
           >
-            <Upload className="h-3.5 w-3.5" />
-            导入快照 JSON
+            <FolderOpen className="h-3.5 w-3.5" />
+            {busy ? '导入中...' : '选择快照 JSON'}
           </button>
           {snapshot && (
             <button
@@ -166,6 +172,7 @@ export function RoomFinderPage() {
                   onChange={(e) => {
                     setCampus(e.target.value)
                     setBuilding('ALL')
+                    setDisplayLimit(120)
                   }}
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
                 >
@@ -181,7 +188,10 @@ export function RoomFinderPage() {
                 <label className="mb-1 block text-xs text-slate-500">教学楼</label>
                 <select
                   value={building}
-                  onChange={(e) => setBuilding(e.target.value)}
+                  onChange={(e) => {
+                    setBuilding(e.target.value)
+                    setDisplayLimit(120)
+                  }}
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
                 >
                   <option value="ALL">全部楼栋</option>
@@ -199,7 +209,10 @@ export function RoomFinderPage() {
                   <input
                     type="text"
                     value={keyword}
-                    onChange={(e) => setKeyword(e.target.value)}
+                    onChange={(e) => {
+                      setKeyword(e.target.value)
+                      setDisplayLimit(120)
+                    }}
                     placeholder="教室号/楼名"
                     className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-2.5 pl-8 text-xs dark:border-slate-700 dark:bg-slate-800"
                   />
@@ -207,8 +220,7 @@ export function RoomFinderPage() {
               </div>
             </div>
 
-            <div>
-              <div className="mb-1.5 text-xs text-slate-500">选择连续或目标空闲节次（多选）</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {Array.from({ length: 12 }, (_, i) => i + 1).map((sec) => {
                   const active = sections.includes(sec)
@@ -228,6 +240,16 @@ export function RoomFinderPage() {
                   )
                 })}
               </div>
+
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={onlyCoveredRooms}
+                  onChange={(e) => setOnlyCoveredRooms(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-blue-600"
+                />
+                仅显示有排课覆盖的教室
+              </label>
             </div>
           </div>
 
@@ -242,12 +264,19 @@ export function RoomFinderPage() {
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {queryResult.matchedRooms.map((room) => (
+            {queryResult.matchedRooms.slice(0, displayLimit).map((room) => (
               <div
                 key={room.id}
                 className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900"
               >
-                <div className="text-sm font-semibold">{room.name}</div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-sm font-semibold">{room.name}</span>
+                  {room.coverage === 'NO_SCHEDULE_COVERAGE' && (
+                    <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800">
+                      无排课覆盖
+                    </span>
+                  )}
+                </div>
                 <div className="mt-1 text-slate-500">
                   {room.campus} · {room.building}
                 </div>
@@ -258,6 +287,18 @@ export function RoomFinderPage() {
               </div>
             ))}
           </div>
+
+          {queryResult.matchedRooms.length > displayLimit && (
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setDisplayLimit((prev) => prev + 180)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              >
+                加载更多（当前已展示 {displayLimit} / {queryResult.matchedRooms.length}）
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>
