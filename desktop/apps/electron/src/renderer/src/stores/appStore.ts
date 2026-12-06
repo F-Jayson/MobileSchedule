@@ -5,7 +5,17 @@ import type {
   ScheduleChangeEvent,
 } from '@fjnu-schedule/core'
 
-export type NavTab = 'schedule' | 'today' | 'import' | 'tasks' | 'rooms' | 'compare' | 'settings'
+export type NavTab =
+  | 'schedule'
+  | 'today'
+  | 'import'
+  | 'tasks'
+  | 'rooms'
+  | 'school-schedule'
+  | 'room-schedule'
+  | 'forecast-schedule'
+  | 'compare'
+  | 'settings'
 export type ThemeMode = 'light' | 'dark'
 export type ThemeColor = 'sky-blue' | 'fjnu-crimson' | 'star-teal' | 'dusk-violet'
 

@@ -1,9 +1,12 @@
 import { useEffect } from 'react'
 import {
+  BookOpen,
   Building2,
   CalendarDays,
+  CalendarRange,
   CheckSquare,
   Clock3,
+  Compass,
   DownloadCloud,
   Moon,
   Settings,
@@ -20,6 +23,7 @@ import { TasksPage } from './pages/TasksPage'
 import { RoomFinderPage } from './pages/RoomFinderPage'
 import { ComparePage } from './pages/ComparePage'
 import { SettingsPage } from './pages/SettingsPage'
+import { FeatureEntryPage } from './pages/FeatureEntryPage'
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof CalendarDays }> = [
   { id: 'schedule', label: '周课表', icon: CalendarDays },
@@ -27,6 +31,9 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof CalendarDays }>
   { id: 'import', label: '教务导入', icon: DownloadCloud },
   { id: 'tasks', label: '待办中心', icon: CheckSquare },
   { id: 'rooms', label: '空教室', icon: Building2 },
+  { id: 'school-schedule', label: '全校课表', icon: BookOpen },
+  { id: 'room-schedule', label: '教室课表', icon: CalendarRange },
+  { id: 'forecast-schedule', label: '前瞻课表', icon: Compass },
   { id: 'compare', label: '空闲对比', icon: Users },
   { id: 'settings', label: '设置中心', icon: Settings },
 ]
@@ -108,6 +115,12 @@ export function App() {
         return <TasksPage />
       case 'rooms':
         return <RoomFinderPage />
+      case 'school-schedule':
+        return <FeatureEntryPage featureId="school-schedule" />
+      case 'room-schedule':
+        return <FeatureEntryPage featureId="room-schedule" />
+      case 'forecast-schedule':
+        return <FeatureEntryPage featureId="forecast-schedule" />
       case 'compare':
         return <ComparePage />
       case 'settings':
@@ -115,7 +128,7 @@ export function App() {
       default:
         return (
           <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">
-            「{currentNav.label}」模块将在后续阶段接入。
+            「{currentNav.label}」模块暂不可用。
           </div>
         )
     }
@@ -139,7 +152,7 @@ export function App() {
           </div>
         </div>
 
-        <nav className="flex flex-1 flex-col gap-1">
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon
             const selected = activeTab === item.id
@@ -148,7 +161,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
                   selected
                     ? 'text-white shadow-xs'
                     : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
