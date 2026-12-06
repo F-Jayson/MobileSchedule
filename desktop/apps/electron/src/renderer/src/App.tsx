@@ -1,23 +1,26 @@
 import { useEffect } from 'react'
 import {
-  Activity,
   Building2,
   CalendarDays,
   CheckSquare,
   Clock3,
-  Database,
+  DownloadCloud,
   Moon,
-  Radio,
   Settings,
   Sun,
   Users,
 } from 'lucide-react'
-import { FJNU_DEFAULT_SECTION_TIMES, formatLocalIsoDate } from '@fjnu-schedule/core'
+import { formatLocalIsoDate } from '@fjnu-schedule/core'
 import { type NavTab, type ThemeColor, useAppStore } from './stores/appStore'
+import { useScheduleStore } from './stores/scheduleStore'
+import { SchedulePage } from './pages/SchedulePage'
+import { TodayPage } from './pages/TodayPage'
+import { SettingsPage } from './pages/SettingsPage'
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof CalendarDays }> = [
   { id: 'schedule', label: '周课表', icon: CalendarDays },
   { id: 'today', label: '今日课程', icon: Clock3 },
+  { id: 'import', label: '教务导入', icon: DownloadCloud },
   { id: 'tasks', label: '待办中心', icon: CheckSquare },
   { id: 'rooms', label: '空教室', icon: Building2 },
   { id: 'compare', label: '空闲对比', icon: Users },
@@ -36,9 +39,6 @@ export function App() {
     activeTab,
     themeMode,
     themeColor,
-    bootstrap,
-    dbHealth,
-    lastBusEvent,
     errorMessage,
     setActiveTab,
     toggleThemeMode,
@@ -48,6 +48,7 @@ export function App() {
     setLastBusEvent,
     setErrorMessage,
   } = useAppStore()
+  const { refreshAll } = useScheduleStore()
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', themeMode === 'dark')
@@ -65,10 +66,11 @@ export function App() {
     const unsubscribe = api.onScheduleChanged((event) => {
       if (!cancelled) {
         setLastBusEvent(event)
+        void refreshAll()
       }
     })
 
-    Promise.all([api.getBootstrap(), api.checkDatabaseHealth()])
+    Promise.all([api.getBootstrap(), api.checkDatabaseHealth(), refreshAll(null)])
       .then(([info, health]) => {
         if (!cancelled) {
           setBootstrap(info)
@@ -86,27 +88,31 @@ export function App() {
       cancelled = true
       unsubscribe()
     }
-  }, [setBootstrap, setDbHealth, setErrorMessage, setLastBusEvent])
-
-  const handleHealthCheck = async () => {
-    const api = window.scheduleApi
-    if (!api) return
-    const report = await api.checkDatabaseHealth()
-    setDbHealth(report)
-  }
-
-  const handlePingBus = async () => {
-    const api = window.scheduleApi
-    if (!api) return
-    await api.pingChangeBus('settings')
-  }
+  }, [refreshAll, setBootstrap, setDbHealth, setErrorMessage, setLastBusEvent])
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0]
 
+  const renderContent = () => {
+    switch (activeTab) {
+      case 'schedule':
+        return <SchedulePage />
+      case 'today':
+        return <TodayPage />
+      case 'settings':
+        return <SettingsPage />
+      default:
+        return (
+          <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">
+            「{currentNav.label}」模块将在后续阶段接入。
+          </div>
+        )
+    }
+  }
+
   return (
     <div className="flex h-full w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-4 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-6 flex items-center gap-2.5 px-2">
+      <aside className="flex w-52 shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-5 flex items-center gap-2.5 px-2">
           <div
             className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-sm"
             style={{ backgroundColor: 'var(--brand-primary)' }}
@@ -115,7 +121,9 @@ export function App() {
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">师大课程表</div>
-            <div className="truncate text-xs text-slate-500 dark:text-slate-400">FJNU Desktop</div>
+            <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+              FJNU Desktop
+            </div>
           </div>
         </div>
 
@@ -166,112 +174,24 @@ export function App() {
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {themeMode === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-            <span>{themeMode === 'light' ? '切换深色模式' : '切换浅色模式'}</span>
+            <span>{themeMode === 'light' ? '深色模式' : '浅色模式'}</span>
           </button>
         </div>
       </aside>
 
       <main className="flex flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white/80 px-6 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
-          <div>
-            <h1 className="text-base font-semibold">{currentNav.label}</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              今天 {formatLocalIsoDate()} · 桌面端工作台
-            </p>
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 bg-white/85 px-5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85">
+          <div className="flex items-center gap-3">
+            <h1 className="text-sm font-semibold">{currentNav.label}</h1>
+            <span className="text-xs text-slate-400">{formatLocalIsoDate()}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleHealthCheck()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <Activity className="h-3.5 w-3.5" />
-              检测数据库
-            </button>
-            <button
-              type="button"
-              onClick={() => void handlePingBus()}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white shadow-xs"
-              style={{ backgroundColor: 'var(--brand-primary)' }}
-            >
-              <Radio className="h-3.5 w-3.5" />
-              测试事件总线
-            </button>
-          </div>
-        </header>
-
-        <section className="flex-1 overflow-y-auto p-6">
           {errorMessage && (
-            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+            <span className="max-w-md truncate text-xs text-rose-600 dark:text-rose-400">
               {errorMessage}
-            </div>
+            </span>
           )}
-
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <Database className="h-4 w-4" />
-                SQLite 持久化引擎
-              </div>
-              <div className="text-lg font-semibold">
-                {dbHealth ? `${dbHealth.engine} (${dbHealth.ok ? '正常' : '异常'})` : '加载中...'}
-              </div>
-              <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
-                Schema v{dbHealth?.schemaVersion ?? '-'} · 探活延迟 {dbHealth?.latencyMs ?? '-'} ms
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <Activity className="h-4 w-4" />
-                Electron 运行环境
-              </div>
-              <div className="text-lg font-semibold">
-                {bootstrap ? `Electron ${bootstrap.electronVersion}` : '加载中...'}
-              </div>
-              <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Node {bootstrap?.nodeVersion ?? '-'} · Chromium {bootstrap?.chromeVersion ?? '-'}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <Radio className="h-4 w-4" />
-                ScheduleChangeBus 事件广播
-              </div>
-              <div className="text-lg font-semibold">
-                {lastBusEvent ? `已收到：${lastBusEvent.topic}` : '等待事件触发'}
-              </div>
-              <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {lastBusEvent
-                  ? new Date(lastBusEvent.timestamp).toLocaleTimeString()
-                  : '点击右上角“测试事件总线”验证主渲染闭环'}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">福建师范大学默认作息时间预设（@fjnu-schedule/core）</h2>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                共 {FJNU_DEFAULT_SECTION_TIMES.length} 节
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {FJNU_DEFAULT_SECTION_TIMES.map((slot) => (
-                <div
-                  key={slot.section}
-                  className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/60"
-                >
-                  <span className="font-medium">第 {slot.section} 节</span>
-                  <span className="font-mono text-slate-500 dark:text-slate-400">
-                    {slot.start} - {slot.end}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
+        </header>
+        <section className="min-h-0 flex-1 overflow-hidden">{renderContent()}</section>
       </main>
     </div>
   )
