@@ -13,7 +13,7 @@ import { DesktopSettingsStore } from './repo/desktopSettingsStore.js'
 import { WidgetWindowManager } from './services/widgetWindowManager.js'
 import { ReminderScheduler } from './services/reminderScheduler.js'
 import { WebDavService } from './services/webDavService.js'
-import { TrayManager } from './services/trayManager.js'
+import { TrayManager, createAppNativeIcon } from './services/trayManager.js'
 
 let mainWindow: BrowserWindow | null = null
 let database: DesktopDatabase | null = null
@@ -50,6 +50,7 @@ function createMainWindow(settingsStore: DesktopSettingsStore): BrowserWindow {
     minHeight: 640,
     show: false,
     title: '福建师范大学课程表',
+    icon: createAppNativeIcon(32),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -154,6 +155,13 @@ async function bootstrap(): Promise<void> {
   }
 
   if (isSmokeTest) {
+    const consoleErrors: string[] = []
+    mainWindow.webContents.on('console-message', (event) => {
+      if (event.level === 'error') {
+        consoleErrors.push(event.message)
+      }
+    })
+
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
         if (screenshotPath && mainWindow) {
@@ -162,15 +170,86 @@ async function bootstrap(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 900))
         const domSummary = await mainWindow?.webContents.executeJavaScript(`
           (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             const health = await window.scheduleApi?.checkDatabaseHealth();
             const bootstrap = await window.scheduleApi?.getBootstrap();
             const busEvent = await window.scheduleApi?.pingChangeBus('settings');
+
+            // 1. 点击一键创建福建师大默认学期（若当前为空）
+            const quickCreateBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+              b.textContent?.includes('一键创建福建师大默认学期')
+            );
+            if (quickCreateBtn) {
+              quickCreateBtn.click();
+              await wait(600);
+            }
+
+            // 2. 通过真实 IPC 添加两门课程并验证冲突检测
+            const activeSem = await window.scheduleApi?.getActiveSemester();
+            let conflictCount = 0;
+            if (activeSem) {
+              const existing = await window.scheduleApi?.listSemesterCourses(activeSem.id);
+              if (!existing || existing.length === 0) {
+                await window.scheduleApi?.createCourse(activeSem.id, {
+                  name: '软件工程导论',
+                  teacher: '张教授',
+                  location: '旗山笃行1-201',
+                  dayOfWeek: 1,
+                  startSection: 1,
+                  endSection: 2,
+                  weeks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+                });
+                await window.scheduleApi?.createCourse(activeSem.id, {
+                  name: '操作系统原理',
+                  teacher: '林老师',
+                  location: '理工3-305',
+                  dayOfWeek: 3,
+                  startSection: 3,
+                  endSection: 4,
+                  weeks: [1, 2, 3, 4, 5, 6, 7, 8],
+                });
+                await window.scheduleApi?.saveCourseNote(activeSem.id, '软件工程导论', '实验课在机房', 1);
+                await window.scheduleApi?.createCampusTask({
+                  semesterId: activeSem.id,
+                  title: '期中课程设计答辩',
+                  deadlineEpochMillis: Date.now() + 3 * 86400000,
+                  type: 'EXAM',
+                });
+              }
+              const conflicts = await window.scheduleApi?.checkCourseConflicts(activeSem.id, {
+                name: '冲突测试课',
+                dayOfWeek: 1,
+                startSection: 2,
+                endSection: 3,
+                weeks: [1],
+              });
+              conflictCount = conflicts?.length ?? 0;
+              await wait(500);
+            }
+
+            // 3. 逐个点击侧边栏全部 7 个页面确认渲染正常无崩溃
+            const navLabels = ['周课表', '今日课程', '教务导入', '待办中心', '空教室', '空闲对比', '设置中心', '周课表'];
+            const visitedPages = [];
+            for (const label of navLabels) {
+              const btn = Array.from(document.querySelectorAll('aside nav button')).find(
+                (b) => b.textContent?.trim() === label
+              );
+              if (btn) {
+                btn.click();
+                await wait(220);
+                const mainTextLen = document.querySelector('main')?.innerText?.trim().length ?? 0;
+                visitedPages.push({ label, mainTextLen });
+              }
+            }
+
             return {
               title: document.title,
               hasRootContent: (document.getElementById('root')?.innerText?.length ?? 0) > 20,
               health,
               bootstrap,
               busEvent,
+              conflictCount,
+              visitedPages,
             };
           })()
         `)
@@ -179,8 +258,13 @@ async function bootstrap(): Promise<void> {
           const image = await mainWindow.webContents.capturePage()
           writeFileSync(screenshotPath, image.toPNG())
         }
+        if (consoleErrors.length > 0) {
+          process.stderr.write(`Console errors detected: ${JSON.stringify(consoleErrors)}\n`)
+          app.exit(1)
+          return
+        }
         process.stdout.write(
-          `${JSON.stringify({ smokeTest: 'PASS', fallbackReason: database?.fallbackReason, domSummary })}\n`,
+          `${JSON.stringify({ smokeTest: 'PASS', consoleErrorCount: consoleErrors.length, fallbackReason: database?.fallbackReason, domSummary })}\n`,
         )
         app.exit(0)
       } catch (error) {
