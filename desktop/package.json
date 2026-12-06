@@ -1,0 +1,12 @@
+{
+  "name": "fjnu-schedule-desktop-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "dev": "pnpm --filter @fjnu-schedule/desktop dev",
+    "build": "pnpm --filter @fjnu-schedule/core build && pnpm --filter @fjnu-schedule/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

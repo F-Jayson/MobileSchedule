@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+out/
+release/
+build/
+*.tsbuildinfo
+
+# Local SQLite database & runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Test & coverage
+coverage/
+playwright-report/
+test-results/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
