@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
+import com.example.mobileschedule.ui.common.AppIcon
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -29,7 +31,7 @@ fun TodayCountdownPill(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)),
         modifier = modifier
             .testTag("today_countdown_pill")
@@ -40,10 +42,7 @@ fun TodayCountdownPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = countdown.category.icon,
-                fontSize = 12.sp,
-            )
+            AppIcon(countdown.category.iconRes, size = 14.dp, tint = MaterialTheme.colorScheme.onTertiaryContainer)
             Text(
                 text = "${countdown.shortTitle} · ${countdown.displayDaysText}",
                 style = MaterialTheme.typography.labelMedium,
@@ -52,12 +51,7 @@ fun TodayCountdownPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = "▾",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f),
-            )
+            AppIcon(R.drawable.ic_expand_more, size = 14.dp, tint = MaterialTheme.colorScheme.onTertiaryContainer)
         }
     }
 }
@@ -76,9 +70,9 @@ fun TodayCountdownEncouragementCard(
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
             .testTag("today_countdown_card"),
@@ -98,7 +92,7 @@ fun TodayCountdownEncouragementCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(current.category.icon, fontSize = 16.sp)
+                    AppIcon(current.category.iconRes, tint = MaterialTheme.colorScheme.primary)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,

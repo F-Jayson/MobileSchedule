@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.WeekPosition
+import com.example.mobileschedule.ui.common.pageHeaderBackground
 
 /**
  * Single immersive top header for the week schedule:
@@ -109,7 +110,7 @@ internal fun ScheduleSemesterHeader(
                 .testTag("schedule_semester_header"),
             color = containerColor,
         ) {
-            Column(Modifier.fillMaxWidth()) {
+            Column(if (hasWallpaper) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().pageHeaderBackground()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -176,7 +177,7 @@ internal fun ScheduleSemesterHeader(
                                             modifier = Modifier.testTag("return_to_current"),
                                         ) {
                                             Text(
-                                                text = "↩ 回本周",
+                                                text = "回本周",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -194,7 +195,7 @@ internal fun ScheduleSemesterHeader(
                                             modifier = Modifier.testTag("return_to_boundary"),
                                         ) {
                                             Text(
-                                                text = "↩ 到第1周",
+                                                text = "到第1周",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -227,7 +228,7 @@ internal fun ScheduleSemesterHeader(
                                             modifier = Modifier.testTag("return_to_boundary"),
                                         ) {
                                             Text(
-                                                text = "↩ 到末周",
+                                                text = "到末周",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,

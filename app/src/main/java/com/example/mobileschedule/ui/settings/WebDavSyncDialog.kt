@@ -19,11 +19,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.cloud.WebDavBackupItem
 import com.example.mobileschedule.data.cloud.WebDavConfig
+import com.example.mobileschedule.ui.common.AppIcon
 
 @Composable
 fun WebDavSyncCard(
@@ -51,7 +52,7 @@ fun WebDavSyncCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("☁️", fontSize = 16.sp)
+                    AppIcon(R.drawable.ic_cloud, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Text(
                         "WebDAV 私有云同步",
                         fontWeight = FontWeight.SemiBold,
@@ -144,7 +145,7 @@ fun WebDavSyncDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("☁️", fontSize = 20.sp)
+                            AppIcon(R.drawable.ic_cloud, tint = MaterialTheme.colorScheme.primary)
                             Text(
                                 "WebDAV 课表云同步",
                                 style = MaterialTheme.typography.titleLarge,
@@ -227,7 +228,7 @@ fun WebDavSyncDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text("⚙️", fontSize = 16.sp)
+                                        AppIcon(R.drawable.ic_settings, size = 18.dp)
                                         Text(
                                             "服务器连接配置",
                                             style = MaterialTheme.typography.titleSmall,
@@ -235,7 +236,7 @@ fun WebDavSyncDialog(
                                         )
                                     }
                                     Text(
-                                        text = if (isConfigExpanded) "收起 ▲" else "展开修改 ▼",
+                                        text = if (isConfigExpanded) "收起" else "展开修改",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -271,7 +272,10 @@ fun WebDavSyncDialog(
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                         trailingIcon = {
                                             IconButton(onClick = { showPassword = !showPassword }) {
-                                                Text(if (showPassword) "🙈" else "👁️")
+                                                AppIcon(
+                                                    if (showPassword) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                                                    description = if (showPassword) "隐藏密码" else "显示密码",
+                                                )
                                             }
                                         },
                                         singleLine = true,
@@ -410,7 +414,7 @@ fun WebDavSyncDialog(
                                 enabled = !isTesting && !isSyncing && config.isConfigured,
                                 modifier = Modifier.testTag("webdav_refresh_button"),
                             ) {
-                                Text("🔄")
+                                AppIcon(R.drawable.ic_refresh, description = "刷新备份列表")
                             }
                         }
                     }
@@ -536,9 +540,9 @@ private fun CloudBackupRow(
                 IconButton(
                     onClick = onDelete,
                     enabled = enabled,
-                    modifier = Modifier.size(32.dp).testTag("webdav_delete_button_${item.fileName}"),
+                    modifier = Modifier.size(48.dp).testTag("webdav_delete_button_${item.fileName}"),
                 ) {
-                    Text("🗑️", fontSize = 14.sp)
+                    AppIcon(R.drawable.ic_delete, description = "删除备份")
                 }
             }
         }

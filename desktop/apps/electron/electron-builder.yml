@@ -1,24 +1,35 @@
 appId: com.fjnu.mobileschedule.desktop
 productName: 福建师范大学课程表
+npmRebuild: false
+nodeGypRebuild: false
 directories:
-  buildResources: build
+  buildResources: resources
   output: release
 files:
   - out/**/*
   - package.json
-asarUnpack:
-  - "**/better-sqlite3/**"
-  - "**/sql.js/dist/**"
+  - '!node_modules/**/*'
+extraResources:
+  - from: node_modules/sql.js/dist/sql-wasm.js
+    to: sql.js/sql-wasm.js
+  - from: node_modules/sql.js/dist/sql-wasm.wasm
+    to: sql.js/sql-wasm.wasm
 win:
+  icon: resources/icon.ico
+  artifactName: FJNU-Schedule-${version}-${arch}.${ext}
   target:
-    - target: nsis
+    - target: portable
       arch:
         - x64
-    - target: portable
+    - target: zip
       arch:
         - x64
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
+  createStartMenuShortcut: true
   shortcutName: 福建师范大学课程表
+  artifactName: FJNU-Schedule-Setup-${version}-${arch}.${ext}
+portable:
+  artifactName: FJNU-Schedule-Portable-${version}-${arch}.${ext}

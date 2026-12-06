@@ -25,8 +25,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -46,9 +43,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.RepoResult
 import com.example.mobileschedule.data.repository.ScheduleRepository
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppIcon
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -162,13 +162,8 @@ fun FreeTimeCompareScreen(
         modifier = Modifier.fillMaxSize().testTag("compare_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("共同空闲时段对比", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = { AppBackIconButton(onClick = onBack, testTag = "compare_back") },
             )
         },
@@ -219,14 +214,15 @@ fun FreeTimeCompareScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).testTag("compare_import_peer"),
                             ) {
-                                Text("+ 导入同学课表 JSON")
+                                Text("导入同学课表 JSON")
                             }
                             FilledTonalButton(
                                 onClick = { selectedWeek = (selectedWeek % selfState.totalWeeks) + 1 },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.testTag("compare_next_week"),
                             ) {
-                                Text("第 $selectedWeek 周 ▸")
+                                Text("第 $selectedWeek 周")
+                                AppIcon(R.drawable.ic_chevron_right, description = "下一周", size = 16.dp)
                             }
                         }
                     }
@@ -288,9 +284,9 @@ fun FreeTimeCompareScreen(
                                 for (day in 1..5) {
                                     val cell = matrix.firstOrNull { it.dayOfWeek == day && it.section == section }
                                     val (bg, fg, label) = when (cell?.status) {
-                                        SlotOccupancyStatus.ALL_FREE -> Triple(Color(0xFFD1FAE5), Color(0xFF065F46), "共空")
-                                        SlotOccupancyStatus.ALL_BUSY -> Triple(Color(0xFFFEE2E2), Color(0xFF991B1B), "全忙")
-                                        else -> Triple(Color(0xFFFEF3C7), Color(0xFF92400E), "${cell?.busyOwners?.size ?: 0}人忙")
+                                        SlotOccupancyStatus.ALL_FREE -> Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, "共空")
+                                        SlotOccupancyStatus.ALL_BUSY -> Triple(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface, "全忙")
+                                        else -> Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, "${cell?.busyOwners?.size ?: 0}人忙")
                                     }
                                     Box(
                                         modifier = Modifier

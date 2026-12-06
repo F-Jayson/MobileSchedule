@@ -131,7 +131,7 @@ class ScheduleImportUiTest {
         }
 
         compose.onNodeWithTag("backup_import_dialog").assertIsDisplayed()
-        compose.onNodeWithText("⚠️ 检测到已存在同名学期", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("检测到已存在同名学期", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("backup_import_overwrite_option").assertIsDisplayed()
         compose.onNodeWithTag("backup_import_new_option").assertIsDisplayed()
 

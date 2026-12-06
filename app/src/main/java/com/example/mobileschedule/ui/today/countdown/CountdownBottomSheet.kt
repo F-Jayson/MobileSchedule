@@ -14,7 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
+import com.example.mobileschedule.ui.common.AppIcon
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -67,7 +68,7 @@ fun CountdownBottomSheet(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.testTag("countdown_add_button"),
                 ) {
-                    Text("＋", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    AppIcon(R.drawable.ic_add, size = 16.dp)
                     Spacer(Modifier.width(4.dp))
                     Text("新增", style = MaterialTheme.typography.labelMedium)
                 }
@@ -136,7 +137,7 @@ private fun CountdownItemRow(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(item.category.icon, fontSize = 20.sp)
+            AppIcon(item.category.iconRes, description = item.category.label, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,22 +203,20 @@ private fun CountdownItemRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onPin,
-                        modifier = Modifier.size(28.dp).testTag("pin_${item.id}"),
+                        modifier = Modifier.size(48.dp).testTag("pin_${item.id}"),
                     ) {
-                        Text(
-                            text = if (item.isPinned) "📌" else "📍",
-                            fontSize = 15.sp,
+                        AppIcon(
+                            R.drawable.ic_pin,
+                            description = if (item.isPinned) "取消置顶" else "置顶",
+                            tint = if (item.isPinned) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                         )
                     }
                     if (item.isCustom) {
                         IconButton(
                             onClick = onDelete,
-                            modifier = Modifier.size(28.dp).testTag("delete_${item.id}"),
+                            modifier = Modifier.size(48.dp).testTag("delete_${item.id}"),
                         ) {
-                            Text(
-                                text = "🗑️",
-                                fontSize = 14.sp,
-                            )
+                            AppIcon(R.drawable.ic_delete, description = "删除目标")
                         }
                     }
                 }

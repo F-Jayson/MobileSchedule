@@ -25,8 +25,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +51,7 @@ import com.example.mobileschedule.data.model.ImportIssueCode
 import com.example.mobileschedule.data.model.ImportIssueStage
 import com.example.mobileschedule.data.model.PreviewArrangement
 import com.example.mobileschedule.data.model.RuleIssueCode
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import com.example.mobileschedule.ui.theme.CourseColorTheme
 import com.example.mobileschedule.ui.theme.LocalIsDarkTheme
 
@@ -138,13 +137,8 @@ fun OnlineImportPreviewScreen(
     Scaffold(modifier = Modifier.fillMaxSize().testTag("online_import_preview"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("导入预览") },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     TextButton(
                         onClick = if (state is OnlineImportPreviewState.Saved) onOpenSchedule else onBack,

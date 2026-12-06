@@ -79,7 +79,7 @@ class ScheduleRemoteViewsFactory(
         views.setTextViewText(R.id.widget_course_item_info, info)
 
         val badgeText = when {
-            item.isOngoing -> "● 正在上课"
+            item.isOngoing -> "正在上课"
             item.isTomorrow -> "明日 ${item.sectionText}"
             item.isFinished -> "已下课"
             else -> item.sectionText

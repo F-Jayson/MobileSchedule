@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -15,7 +16,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.mobileschedule.data.preferences.AppThemeColor
 import com.example.mobileschedule.data.preferences.AppThemeMode
 
@@ -28,7 +31,7 @@ private val SkyBlueLightColors = lightColorScheme(
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFF1F5F9),
     onSecondaryContainer = Color(0xFF0F172A),
-    tertiary = Color(0xFF0D9488),
+    tertiary = Color(0xFF08796F),
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFCCFBF1),
     onTertiaryContainer = Color(0xFF115E59),
@@ -84,7 +87,7 @@ private val FjnuCrimsonLightColors = lightColorScheme(
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFF5F5F4),
     onSecondaryContainer = Color(0xFF1C1917),
-    tertiary = Color(0xFFD97706),
+    tertiary = Color(0xFF995609),
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFEF3C7),
     onTertiaryContainer = Color(0xFF78350F),
@@ -132,7 +135,7 @@ private val FjnuCrimsonDarkColors = darkColorScheme(
 )
 
 private val StarTealLightColors = lightColorScheme(
-    primary = Color(0xFF0D9488),
+    primary = Color(0xFF08796F),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFCCFBF1),
     onPrimaryContainer = Color(0xFF115E59),
@@ -140,7 +143,7 @@ private val StarTealLightColors = lightColorScheme(
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFF0FDFA),
     onSecondaryContainer = Color(0xFF0F172A),
-    tertiary = Color(0xFF0284C7),
+    tertiary = Color(0xFF036DA7),
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFE0F2FE),
     onTertiaryContainer = Color(0xFF075985),
@@ -243,6 +246,15 @@ private val DuskVioletDarkColors = darkColorScheme(
     outlineVariant = Color(0xFF342D4E),
 )
 
+private val AppTypography = Typography().run {
+    copy(
+        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 28.sp),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold),
+    )
+}
+
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(8.dp),
@@ -293,6 +305,7 @@ fun MobileScheduleTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             shapes = AppShapes,
+            typography = AppTypography,
             content = content,
         )
     }

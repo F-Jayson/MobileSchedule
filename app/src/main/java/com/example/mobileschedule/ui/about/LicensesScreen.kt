@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppPageTopBar
 
 @Composable
 fun LicensesRoute(onBack: () -> Unit) {
@@ -40,13 +41,8 @@ fun LicensesScreen(onBack: () -> Unit) {
         modifier = Modifier.fillMaxSize().testTag("licenses_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("开源许可证", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "licenses_back")
                 },

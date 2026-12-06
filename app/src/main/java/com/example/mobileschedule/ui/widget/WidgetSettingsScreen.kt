@@ -42,8 +42,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +68,7 @@ import com.example.mobileschedule.data.preferences.WidgetCustomizationOptions
 import com.example.mobileschedule.data.preferences.WidgetSettingsStore
 import com.example.mobileschedule.data.preferences.WidgetTextColorMode
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import kotlinx.coroutines.launch
 
 @Composable
@@ -125,13 +124,8 @@ fun WidgetSettingsScreen(
         modifier = Modifier.fillMaxSize().testTag("widget_settings_screen"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("桌面小组件定制", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "widget_settings_back")
                 },
@@ -516,9 +510,9 @@ private fun WidgetLivePreviewCard(
             .background(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF1E3A8A),
-                        Color(0xFF3B82F6),
-                        Color(0xFF93C5FD),
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.tertiaryContainer,
                     ),
                 ),
             )
@@ -612,7 +606,7 @@ private fun WidgetLivePreviewCard(
                         time = "10:00 - 11:35",
                         location = if (options.showLocation) "旗山2号楼204" else "",
                         teacher = if (options.showTeacher) "王老师" else "",
-                        badgeText = "● 正在上课",
+                        badgeText = "正在上课",
                         isOngoing = true,
                         isFinished = false,
                         resolved = resolved,
@@ -644,7 +638,7 @@ private fun WidgetLivePreviewCard(
                         time = "10:00 - 11:35",
                         location = if (options.showLocation) "旗山2号楼204" else "",
                         teacher = if (options.showTeacher) "王老师" else "",
-                        badgeText = "● 正在上课",
+                        badgeText = "正在上课",
                         isOngoing = true,
                         isFinished = false,
                         resolved = resolved,
@@ -681,7 +675,7 @@ private fun WidgetLivePreviewCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     val hint = if (options.showAllCourses) {
-                        "↕ 当日共 4 节课 · 支持小组件内上下滑动浏览"
+                        "当日共 4 节课 · 支持小组件内上下滑动浏览"
                     } else {
                         val remainingCount = 4 - options.maxCourseRows
                         "+ 还有 $remainingCount 节课程，点击查看完整课表"

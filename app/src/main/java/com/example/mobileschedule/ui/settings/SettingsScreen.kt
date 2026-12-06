@@ -35,6 +35,7 @@ import com.example.mobileschedule.data.preferences.AppThemeColor
 import com.example.mobileschedule.data.preferences.AppThemeMode
 import com.example.mobileschedule.ui.common.AppChevronIcon
 import com.example.mobileschedule.ui.common.SettingsIconContainer
+import com.example.mobileschedule.ui.common.pageHeaderBackground
 
 @Composable
 fun SettingsRoute(
@@ -198,6 +199,7 @@ fun SettingsHomeScreen(
     LazyColumn(
         Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .testTag("settings_page"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -207,7 +209,11 @@ fun SettingsHomeScreen(
                 "设置",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .pageHeaderBackground()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
         item {
@@ -757,9 +763,9 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
             modifier = Modifier.padding(start = 6.dp),
         )
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(vertical = 4.dp), content = content)

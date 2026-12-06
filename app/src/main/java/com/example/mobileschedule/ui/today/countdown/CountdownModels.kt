@@ -1,11 +1,13 @@
 package com.example.mobileschedule.ui.today.countdown
 
+import androidx.annotation.DrawableRes
+import com.example.mobileschedule.R
 import java.time.LocalDate
 
-enum class CountdownCategory(val label: String, val icon: String) {
-    EXAM("考试", "🎯"),
-    HOLIDAY("假期", "🏖️"),
-    CUSTOM("目标", "⭐"),
+enum class CountdownCategory(val label: String, @param:DrawableRes val iconRes: Int) {
+    EXAM("考试", R.drawable.ic_task_homework),
+    HOLIDAY("假期", R.drawable.ic_today),
+    CUSTOM("目标", R.drawable.ic_task_custom),
 }
 
 data class CountdownTarget(

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { DatabaseHealthReport } from '@fjnu-schedule/core'
 import { LATEST_SCHEMA_VERSION, SCHEMA_V2_DDL } from './schema.js'
 
@@ -53,12 +53,40 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
   }
 }
 
+function resolveSqlJsAssets(localRequire: NodeRequire): { jsPath: string; wasmPath: string } {
+  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+  if (resourcesPath) {
+    const packagedDir = join(resourcesPath, 'sql.js')
+    const packagedJs = join(packagedDir, 'sql-wasm.js')
+    const packagedWasm = join(packagedDir, 'sql-wasm.wasm')
+    if (existsSync(packagedJs) && existsSync(packagedWasm)) {
+      return { jsPath: packagedJs, wasmPath: packagedWasm }
+    }
+  }
+  const wasmPath = localRequire.resolve('sql.js/dist/sql-wasm.wasm')
+  const jsPath = localRequire.resolve('sql.js')
+  return {
+    jsPath: jsPath.includes('app.asar') ? jsPath.replace('app.asar', 'app.asar.unpacked') : jsPath,
+    wasmPath: wasmPath.includes('app.asar')
+      ? wasmPath.replace('app.asar', 'app.asar.unpacked')
+      : wasmPath,
+  }
+}
+
 async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
   const localRequire = createRequire(import.meta.url)
-  const initSqlJs = (await import('sql.js')).default
-  const wasmPath = localRequire.resolve('sql.js/dist/sql-wasm.wasm')
+  const { jsPath, wasmPath } = resolveSqlJsAssets(localRequire)
+  const loaded = localRequire(jsPath) as
+    | typeof import('sql.js').default
+    | { default: typeof import('sql.js').default }
+  const initSqlJs = typeof loaded === 'function' ? loaded : loaded.default
+  const wasmBuf = readFileSync(wasmPath)
+  const wasmBinary = wasmBuf.buffer.slice(
+    wasmBuf.byteOffset,
+    wasmBuf.byteOffset + wasmBuf.byteLength,
+  ) as ArrayBuffer
   const SQL = await initSqlJs({
-    locateFile: () => wasmPath,
+    wasmBinary,
   })
 
   const initialBuffer = existsSync(dbPath) ? readFileSync(dbPath) : undefined

@@ -24,6 +24,7 @@ import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.common.AppChevronIcon
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import com.example.mobileschedule.ui.common.SettingsIconContainer
 
 @Composable
@@ -128,15 +129,10 @@ fun AboutScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AboutTopBar(onBack: () -> Unit) {
-    TopAppBar(
+    AppPageTopBar(
         title = {
             Text("关于与帮助", fontWeight = FontWeight.Bold)
         },
-        windowInsets = WindowInsets(0),
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.background,
-        ),
         navigationIcon = {
             AppBackIconButton(onClick = onBack, testTag = "about_back")
         },

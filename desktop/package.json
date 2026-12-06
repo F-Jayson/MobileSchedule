@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "pnpm --filter @fjnu-schedule/desktop dev",
     "build": "pnpm --filter @fjnu-schedule/core build && pnpm --filter @fjnu-schedule/desktop build",
+    "package:win": "pnpm build && pnpm --filter @fjnu-schedule/desktop package:win",
+    "package:win:nsis": "pnpm build && pnpm --filter @fjnu-schedule/desktop package:win:nsis",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test"
   }
