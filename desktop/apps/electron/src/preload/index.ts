@@ -10,6 +10,8 @@ import type {
   CourseTask,
   CourseTaskDraft,
   DatabaseHealthReport,
+  ImportCommitReceipt,
+  ImportPreviewSummary,
   ScheduleChangeEvent,
   ScheduleChangeTopic,
   ScheduleOverride,
@@ -18,6 +20,7 @@ import type {
   SemesterConfigDraft,
   TodaySchedule,
   WidgetScheduleData,
+  ZhengfangTerm,
 } from '@fjnu-schedule/core'
 
 export interface ScheduleDesktopApi {
@@ -83,6 +86,17 @@ export interface ScheduleDesktopApi {
     rawJson: string,
     activate?: boolean,
   ): Promise<{ semester: Semester; importedCount: number }>
+
+  openZhengfangLoginWindow(): Promise<{ opened: boolean; url: string }>
+  closeZhengfangLoginWindow(): Promise<void>
+  readZhengfangFromWindow(semesterId: number, term: ZhengfangTerm): Promise<ImportPreviewSummary>
+  prepareZhengfangFromJson(
+    semesterId: number,
+    rawJson: string,
+    term?: ZhengfangTerm,
+  ): Promise<ImportPreviewSummary>
+  commitImportPreview(previewId: string): Promise<ImportCommitReceipt>
+  discardImportPreview(previewId: string): Promise<void>
 }
 
 const scheduleApi: ScheduleDesktopApi = {
@@ -148,6 +162,15 @@ const scheduleApi: ScheduleDesktopApi = {
   exportSemesterBackupJson: (semesterId) => ipcRenderer.invoke('backup:exportJson', { semesterId }),
   importSemesterBackupJson: (rawJson, activate = true) =>
     ipcRenderer.invoke('backup:importJson', { rawJson, activate }),
+
+  openZhengfangLoginWindow: () => ipcRenderer.invoke('import:openZhengfangWindow'),
+  closeZhengfangLoginWindow: () => ipcRenderer.invoke('import:closeZhengfangWindow'),
+  readZhengfangFromWindow: (semesterId, term) =>
+    ipcRenderer.invoke('import:readFromWindow', { semesterId, term }),
+  prepareZhengfangFromJson: (semesterId, rawJson, term) =>
+    ipcRenderer.invoke('import:prepareFromJson', { semesterId, rawJson, term }),
+  commitImportPreview: (previewId) => ipcRenderer.invoke('import:commitPreview', { previewId }),
+  discardImportPreview: (previewId) => ipcRenderer.invoke('import:discardPreview', { previewId }),
 }
 
 contextBridge.exposeInMainWorld('scheduleApi', scheduleApi)

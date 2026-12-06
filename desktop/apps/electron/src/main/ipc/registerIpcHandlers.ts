@@ -1,9 +1,10 @@
-import { app, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { z } from 'zod'
 import {
   FJNU_DEFAULT_TOTAL_SECTIONS,
   IsoDateSchema,
   TimeHmSchema,
+  parseZhengfangKbListResponse,
   type ActiveWeekBundle,
   type AppBootstrapInfo,
   type CampusTask,
@@ -11,6 +12,8 @@ import {
   type CourseNote,
   type CourseTask,
   type DatabaseHealthReport,
+  type ImportCommitReceipt,
+  type ImportPreviewSummary,
   type ScheduleChangeEvent,
   type ScheduleOverride,
   type Semester,
@@ -21,6 +24,8 @@ import type { DesktopDatabase } from '../db/database.js'
 import type { ScheduleChangeBus } from '../bus/scheduleChangeBus.js'
 import type { ScheduleRepository } from '../repo/scheduleRepository.js'
 import type { EffectiveScheduleService } from '../services/effectiveScheduleService.js'
+import type { ImportCoordinator } from '../repo/importCoordinator.js'
+import type { ZhengfangImportWindowManager } from '../services/zhengfangImportWindow.js'
 
 const PositiveIdSchema = z.number().int().positive()
 
@@ -72,6 +77,9 @@ export interface RegisterIpcDeps {
   changeBus: ScheduleChangeBus
   repository: ScheduleRepository
   effectiveSchedule: EffectiveScheduleService
+  importCoordinator: ImportCoordinator
+  zhengfangWindow: ZhengfangImportWindowManager
+  getMainWindow: () => BrowserWindow | null
 }
 
 export function registerIpcHandlers({
@@ -79,6 +87,9 @@ export function registerIpcHandlers({
   changeBus,
   repository,
   effectiveSchedule,
+  importCoordinator,
+  zhengfangWindow,
+  getMainWindow,
 }: RegisterIpcDeps): void {
   // ---- 系统与健康度 ----
   ipcMain.handle('app:getBootstrap', (): AppBootstrapInfo => ({
@@ -331,4 +342,57 @@ export function registerIpcHandlers({
       return repository.importSemesterBackupJson(input.rawJson, input.activate ?? true)
     },
   )
+
+  // ---- 正方教务在线导入与离线解析预览 ----
+  const ZhengfangTermSchema = z.object({
+    yearStart: z.number().int().min(1900).max(2098),
+    term: z.union([z.literal(1), z.literal(2)]),
+  })
+
+  ipcMain.handle('import:openZhengfangWindow', () => {
+    return zhengfangWindow.openLoginWindow(getMainWindow())
+  })
+
+  ipcMain.handle('import:closeZhengfangWindow', async () => {
+    await zhengfangWindow.closeAndClear()
+  })
+
+  ipcMain.handle(
+    'import:readFromWindow',
+    async (_event, rawInput: unknown): Promise<ImportPreviewSummary> => {
+      const input = z
+        .object({
+          semesterId: PositiveIdSchema,
+          term: ZhengfangTermSchema,
+        })
+        .parse(rawInput)
+      const parsed = await zhengfangWindow.readScheduleFromOpenWindow(input.term)
+      return importCoordinator.preparePreview(input.semesterId, parsed)
+    },
+  )
+
+  ipcMain.handle(
+    'import:prepareFromJson',
+    (_event, rawInput: unknown): ImportPreviewSummary => {
+      const input = z
+        .object({
+          semesterId: PositiveIdSchema,
+          rawJson: z.string().min(2),
+          term: ZhengfangTermSchema.optional(),
+        })
+        .parse(rawInput)
+      const parsed = parseZhengfangKbListResponse(input.rawJson, input.term)
+      return importCoordinator.preparePreview(input.semesterId, parsed)
+    },
+  )
+
+  ipcMain.handle('import:commitPreview', (_event, rawInput: unknown): ImportCommitReceipt => {
+    const { previewId } = z.object({ previewId: z.string().min(1) }).parse(rawInput)
+    return importCoordinator.commitPreview(previewId)
+  })
+
+  ipcMain.handle('import:discardPreview', (_event, rawInput: unknown): void => {
+    const { previewId } = z.object({ previewId: z.string().min(1) }).parse(rawInput)
+    importCoordinator.discardPreview(previewId)
+  })
 }

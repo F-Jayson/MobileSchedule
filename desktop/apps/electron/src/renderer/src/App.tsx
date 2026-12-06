@@ -15,6 +15,7 @@ import { type NavTab, type ThemeColor, useAppStore } from './stores/appStore'
 import { useScheduleStore } from './stores/scheduleStore'
 import { SchedulePage } from './pages/SchedulePage'
 import { TodayPage } from './pages/TodayPage'
+import { ImportPage } from './pages/ImportPage'
 import { SettingsPage } from './pages/SettingsPage'
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof CalendarDays }> = [
@@ -98,6 +99,8 @@ export function App() {
         return <SchedulePage />
       case 'today':
         return <TodayPage />
+      case 'import':
+        return <ImportPage />
       case 'settings':
         return <SettingsPage />
       default:

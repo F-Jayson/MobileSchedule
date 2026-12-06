@@ -6,10 +6,13 @@ import { scheduleChangeBus } from './bus/scheduleChangeBus.js'
 import { registerIpcHandlers } from './ipc/registerIpcHandlers.js'
 import { ScheduleRepository } from './repo/scheduleRepository.js'
 import { EffectiveScheduleService } from './services/effectiveScheduleService.js'
+import { ImportCoordinator } from './repo/importCoordinator.js'
+import { ZhengfangImportWindowManager } from './services/zhengfangImportWindow.js'
 
 let mainWindow: BrowserWindow | null = null
 let database: DesktopDatabase | null = null
 let unsubscribeBus: (() => void) | null = null
+const zhengfangWindow = new ZhengfangImportWindowManager()
 
 const isSmokeTest = process.argv.includes('--smoke-test')
 const screenshotArgIndex = process.argv.indexOf('--screenshot')
@@ -68,7 +71,16 @@ async function bootstrap(): Promise<void> {
   database = await DesktopDatabase.open(dbPath)
   const repository = new ScheduleRepository(database, scheduleChangeBus)
   const effectiveSchedule = new EffectiveScheduleService(repository)
-  registerIpcHandlers({ db: database, changeBus: scheduleChangeBus, repository, effectiveSchedule })
+  const importCoordinator = new ImportCoordinator(database, repository, scheduleChangeBus)
+  registerIpcHandlers({
+    db: database,
+    changeBus: scheduleChangeBus,
+    repository,
+    effectiveSchedule,
+    importCoordinator,
+    zhengfangWindow,
+    getMainWindow: () => mainWindow,
+  })
 
   unsubscribeBus = scheduleChangeBus.subscribe((event) => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -145,6 +157,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  void zhengfangWindow.closeAndClear()
   unsubscribeBus?.()
   unsubscribeBus = null
   database?.close()

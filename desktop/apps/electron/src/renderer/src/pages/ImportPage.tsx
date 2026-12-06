@@ -1,0 +1,342 @@
+import { useState } from 'react'
+import {
+  currentZhengfangTerm,
+  formatWeekInterval,
+  type ImportCommitReceipt,
+  type ImportPreviewSummary,
+} from '@fjnu-schedule/core'
+import {
+  AlertCircle,
+  CheckCircle2,
+  DownloadCloud,
+  ExternalLink,
+  FileJson,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react'
+import { useScheduleStore } from '../stores/scheduleStore'
+import { useAppStore } from '../stores/appStore'
+
+const WEEKDAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
+
+export function ImportPage() {
+  const { semesters, activeWeek, refreshAll } = useScheduleStore()
+  const { setActiveTab } = useAppStore()
+  const defaultTerm = currentZhengfangTerm()
+
+  const [targetSemesterId, setTargetSemesterId] = useState<number>(
+    activeWeek?.semester.id ?? semesters[0]?.id ?? 0,
+  )
+  const [yearStart, setYearStart] = useState(defaultTerm.yearStart)
+  const [term, setTerm] = useState<1 | 2>(defaultTerm.term)
+  const [windowOpened, setWindowOpened] = useState(false)
+  const [rawJsonInput, setRawJsonInput] = useState('')
+  const [showOfflinePaste, setShowOfflinePaste] = useState(false)
+
+  const [preview, setPreview] = useState<ImportPreviewSummary | null>(null)
+  const [receipt, setReceipt] = useState<ImportCommitReceipt | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const effectiveSemesterId =
+    targetSemesterId || activeWeek?.semester.id || semesters[0]?.id || 0
+
+  const handleOpenWindow = async () => {
+    const api = window.scheduleApi
+    if (!api) return
+    setError(null)
+    setReceipt(null)
+    await api.openZhengfangLoginWindow()
+    setWindowOpened(true)
+  }
+
+  const handleReadFromWindow = async () => {
+    const api = window.scheduleApi
+    if (!api || !effectiveSemesterId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const summary = await api.readZhengfangFromWindow(effectiveSemesterId, { yearStart, term })
+      setPreview(summary)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleParseOfflineJson = async () => {
+    const api = window.scheduleApi
+    if (!api || !effectiveSemesterId || !rawJsonInput.trim()) return
+    setBusy(true)
+    setError(null)
+    try {
+      const summary = await api.prepareZhengfangFromJson(effectiveSemesterId, rawJsonInput, {
+        yearStart,
+        term,
+      })
+      setPreview(summary)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCommit = async () => {
+    const api = window.scheduleApi
+    if (!api || !preview) return
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await api.commitImportPreview(preview.previewId)
+      setReceipt(result)
+      setPreview(null)
+      await api.closeZhengfangLoginWindow()
+      setWindowOpened(false)
+      await refreshAll(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDiscard = async () => {
+    const api = window.scheduleApi
+    if (api && preview) {
+      await api.discardImportPreview(preview.previewId)
+    }
+    setPreview(null)
+  }
+
+  if (semesters.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">
+        请先在「周课表」或「设置中心」创建一个目标学期，再进行教务课表导入。
+      </div>
+    )
+  }
+
+  return (
+    <div className="mx-auto flex h-full max-w-5xl flex-col gap-5 overflow-y-auto p-6">
+      {/* 安全原则提示条 */}
+      <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
+        <div>
+          <div className="font-semibold">安全隔离会话 · 绝不接触或保存学号密码</div>
+          <p className="mt-0.5 leading-relaxed opacity-90">
+            登录窗口使用独立内存分区并强制 HTTPS 校验证书，仅在你本人完成正方教务登录后读取选定学期的课表 JSON；导入完成或关闭窗口即刻销毁全部 Cookie 与会话缓存。
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {receipt && (
+        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>
+              导入成功！已写入 {receipt.savedCount} 条课程（替换同源旧课 {receipt.removedCount} 条，手动课程完整保留）。
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('schedule')}
+            className="rounded-lg bg-emerald-600 px-3 py-1 font-medium text-white"
+          >
+            前往查看课表
+          </button>
+        </div>
+      )}
+
+      {/* 目标学期与学年学期配置 */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="mb-3 text-sm font-semibold">1. 选择导入目标与福建师大学年学期</h2>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs text-slate-500">写入目标学期</label>
+            <select
+              value={effectiveSemesterId}
+              onChange={(e) => setTargetSemesterId(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+            >
+              {semesters.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.displayName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-500">学年起始年份（如 2026 表示 2026-2027）</label>
+            <input
+              type="number"
+              min={2015}
+              max={2040}
+              value={yearStart}
+              onChange={(e) => setYearStart(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-500">学期</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTerm(1)}
+                className={`rounded-lg py-2 text-xs font-medium ${
+                  term === 1
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                }`}
+              >
+                第 1 学期
+              </button>
+              <button
+                type="button"
+                onClick={() => setTerm(2)}
+                className={`rounded-lg py-2 text-xs font-medium ${
+                  term === 2
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                }`}
+              >
+                第 2 学期
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void handleOpenWindow()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            {windowOpened ? '聚焦正方登录窗口' : '打开正方教务登录窗口'}
+          </button>
+
+          <button
+            type="button"
+            disabled={busy || !windowOpened}
+            onClick={() => void handleReadFromWindow()}
+            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-white shadow-xs disabled:opacity-45"
+            style={{ backgroundColor: 'var(--brand-primary)' }}
+          >
+            <DownloadCloud className="h-3.5 w-3.5" />
+            {busy ? '正在读取课表...' : '已完成登录，读取该学期课表'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowOfflinePaste((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <FileJson className="h-3.5 w-3.5" />
+            离线粘贴正方 kbList JSON
+          </button>
+        </div>
+
+        {showOfflinePaste && (
+          <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+            <textarea
+              rows={5}
+              value={rawJsonInput}
+              onChange={(e) => setRawJsonInput(e.target.value)}
+              placeholder='粘贴正方接口 xskbcx_cxXsKb.html 返回的 JSON（含 "kbList": [...]）'
+              className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
+            />
+            <button
+              type="button"
+              disabled={busy || !rawJsonInput.trim()}
+              onClick={() => void handleParseOfflineJson()}
+              className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-45 dark:bg-slate-100 dark:text-slate-900"
+            >
+              解析并生成差异预览
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* 导入差异预览 */}
+      {preview && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">2. 课表解析预览与差异确认</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                来源学期：{preview.sourceTermLabel} · 识别 {preview.candidateCount}/{preview.reportedRowCount} 门课 ·
+                将替换同源旧课 {preview.previousImportedCount} 门 · 保留手动课程 {preview.preservedManualCount} 门
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void handleDiscard()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleCommit()}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {busy ? '写入中...' : '确认导入到课表'}
+              </button>
+            </div>
+          </div>
+
+          {preview.diagnostics.length > 0 && (
+            <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <div className="font-semibold">解析提示（{preview.diagnostics.length} 条已跳过）：</div>
+              <ul className="mt-1 list-disc pl-4">
+                {preview.diagnostics.map((d, idx) => (
+                  <li key={idx}>{d.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-slate-50 text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                <tr>
+                  <th className="px-3 py-2">课程名称</th>
+                  <th className="px-3 py-2">时间</th>
+                  <th className="px-3 py-2">周次</th>
+                  <th className="px-3 py-2">地点</th>
+                  <th className="px-3 py-2">教师</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {preview.candidates.map((item) => (
+                  <tr key={`${item.rowIndex}-${item.draft.name}`}>
+                    <td className="px-3 py-2 font-medium">{item.draft.name}</td>
+                    <td className="px-3 py-2">
+                      {WEEKDAYS[item.draft.dayOfWeek]} 第{item.draft.startSection}-{item.draft.endSection}节
+                    </td>
+                    <td className="px-3 py-2">{formatWeekInterval(item.draft.weeks)}</td>
+                    <td className="px-3 py-2">{item.draft.location || '-'}</td>
+                    <td className="px-3 py-2">{item.draft.teacher || '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
