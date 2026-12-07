@@ -1,0 +1,609 @@
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  formatMinutesToTimeHm,
+  parseTimeHmToMinutes,
+  type CloudSyncMeta,
+  type CourseArrangement,
+} from '@fjnu-schedule/core'
+import { z } from 'zod'
+import type { UserWorkspace } from './userWorkspaceManager.js'
+
+const SyncSectionTimeSchema = z.object({
+  section: z.number().int().min(1).max(20),
+  start: z.string().regex(/^\d{2}:\d{2}$/),
+  end: z.string().regex(/^\d{2}:\d{2}$/),
+})
+
+const SyncOriginSchema = z.object({
+  type: z.enum(['MANUAL', 'LEGACY', 'SCHOOL_IMPORT']).default('MANUAL'),
+  schoolId: z.string().nullable().optional(),
+  sourceId: z.string().nullable().optional(),
+  sourceTermId: z.string().nullable().optional(),
+  sourceEntryId: z.string().nullable().optional(),
+})
+
+const SyncArrangementSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  teacher: z.string().max(120).nullable().optional(),
+  location: z.string().max(160).nullable().optional(),
+  dayOfWeek: z.number().int().min(1).max(7),
+  startSection: z.number().int().min(1).max(20),
+  endSection: z.number().int().min(1).max(20),
+  weeks: z.array(z.number().int().min(1).max(60)).min(1),
+  origin: SyncOriginSchema.optional(),
+})
+
+const SyncNoteSchema = z.object({
+  courseName: z.string().trim().min(1).max(160),
+  noteText: z.string().max(4000).default(''),
+  customColorIndex: z.number().int().min(0).max(7).nullable().optional(),
+  updatedAt: z.number().int().optional(),
+})
+
+const SyncOverrideSchema = z.object({
+  type: z.enum(['HOLIDAY_OFF', 'MAKEUP_DAY', 'CANCEL_COURSE', 'RESCHEDULE_COURSE']),
+  targetCourseKey: z.string().nullable().optional(),
+  targetWeek: z.number().int().min(1).max(60).nullable().optional(),
+  sourceDate: z.string().nullable().optional(),
+  mappedDate: z.string().nullable().optional(),
+  overrideLocation: z.string().max(160).nullable().optional(),
+  overrideStartSection: z.number().int().min(1).max(20).nullable().optional(),
+  overrideEndSection: z.number().int().min(1).max(20).nullable().optional(),
+  reason: z.string().max(300).nullable().optional(),
+  createdAt: z.number().int().optional(),
+})
+
+const SyncCourseTaskSchema = z.object({
+  courseKey: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  content: z.string().max(4000).nullable().optional(),
+  deadlineEpochMillis: z.number().int().positive(),
+  type: z.enum(['HOMEWORK', 'EXAM', 'EXPERIMENT', 'CUSTOM']).default('HOMEWORK'),
+  isCompleted: z.boolean().default(false),
+  createdAt: z.number().int().optional(),
+})
+
+const SyncCampusTaskSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  content: z.string().max(4000).nullable().optional(),
+  deadlineEpochMillis: z.number().int().positive(),
+  type: z.enum(['HOMEWORK', 'EXAM', 'EXPERIMENT', 'CUSTOM']).default('CUSTOM'),
+  isCompleted: z.boolean().default(false),
+  createdAt: z.number().int().optional(),
+})
+
+const SyncSemesterSchema = z.object({
+  displayName: z.string().trim().min(1).max(120),
+  isActive: z.boolean().default(false),
+  firstWeekMonday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  totalWeeks: z.number().int().min(1).max(60).nullable().optional(),
+  totalSections: z.number().int().min(1).max(20).nullable().optional(),
+  sectionTimes: z.array(SyncSectionTimeSchema).default([]),
+  arrangements: z.array(SyncArrangementSchema).default([]),
+  courseNotes: z.array(SyncNoteSchema).default([]),
+  overrides: z.array(SyncOverrideSchema).default([]),
+  courseTasks: z.array(SyncCourseTaskSchema).default([]),
+  campusTasks: z.array(SyncCampusTaskSchema).default([]),
+})
+
+export const CloudSyncPutBodySchema = z.object({
+  formatVersion: z.literal(1).default(1),
+  updatedBy: z.string().trim().min(1).max(40).default('android'),
+  semesters: z.array(SyncSemesterSchema).max(50),
+})
+
+export type SyncSemesterPayload = z.infer<typeof SyncSemesterSchema>
+
+export interface CloudScheduleSnapshot {
+  formatVersion: 1
+  revision: number
+  updatedAt: number
+  updatedBy: string
+  contentHash: string
+  semesters: SyncSemesterPayload[]
+}
+
+const META_REVISION_KEY = 'cloud_sync_revision'
+const META_UPDATED_AT_KEY = 'cloud_sync_updated_at'
+const META_UPDATED_BY_KEY = 'cloud_sync_updated_by'
+
+function makeCourseKey(course: {
+  name: string
+  dayOfWeek: number
+  startSection: number
+  endSection: number
+}): string {
+  return `${course.name.trim()}|${course.dayOfWeek}|${course.startSection}|${course.endSection}`
+}
+
+function readMetaNumber(ws: UserWorkspace, key: string, fallback = 0): number {
+  const row = ws.db.get<{ value: string }>('SELECT value FROM schema_meta WHERE key = ?', [key])
+  const parsed = row ? Number(row.value) : NaN
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function readMetaString(ws: UserWorkspace, key: string, fallback: string): string {
+  const row = ws.db.get<{ value: string }>('SELECT value FROM schema_meta WHERE key = ?', [key])
+  return row?.value ? String(row.value) : fallback
+}
+
+function writeMeta(ws: UserWorkspace, key: string, value: string, now: number): void {
+  ws.db.run(
+    'INSERT OR REPLACE INTO schema_meta (key, value, updated_at) VALUES (?, ?, ?)',
+    [key, value, now],
+  )
+}
+
+function computeCanonicalHash(semesters: readonly SyncSemesterPayload[]): string {
+  const normalized = semesters.map((sem) => ({
+    displayName: sem.displayName,
+    isActive: sem.isActive,
+    firstWeekMonday: sem.firstWeekMonday ?? null,
+    totalWeeks: sem.totalWeeks ?? null,
+    totalSections: sem.totalSections ?? null,
+    sectionTimes: [...sem.sectionTimes].sort((a, b) => a.section - b.section),
+    arrangements: [...sem.arrangements]
+      .map((a) => ({
+        name: a.name,
+        teacher: a.teacher ?? null,
+        location: a.location ?? null,
+        dayOfWeek: a.dayOfWeek,
+        startSection: a.startSection,
+        endSection: a.endSection,
+        weeks: Array.from(new Set(a.weeks)).sort((x, y) => x - y),
+        origin: a.origin?.type ?? 'MANUAL',
+      }))
+      .sort((a, b) =>
+        `${a.dayOfWeek}:${a.startSection}:${a.endSection}:${a.name}`.localeCompare(
+          `${b.dayOfWeek}:${b.startSection}:${b.endSection}:${b.name}`,
+        ),
+      ),
+    courseNotes: [...sem.courseNotes]
+      .map((n) => ({
+        courseName: n.courseName,
+        noteText: n.noteText,
+        customColorIndex: n.customColorIndex ?? null,
+      }))
+      .sort((a, b) => a.courseName.localeCompare(b.courseName)),
+    overrides: [...sem.overrides]
+      .map((o) => ({
+        type: o.type,
+        targetCourseKey: o.targetCourseKey ?? null,
+        targetWeek: o.targetWeek ?? null,
+        sourceDate: o.sourceDate ?? null,
+        mappedDate: o.mappedDate ?? null,
+        overrideLocation: o.overrideLocation ?? null,
+        overrideStartSection: o.overrideStartSection ?? null,
+        overrideEndSection: o.overrideEndSection ?? null,
+        reason: o.reason ?? null,
+      }))
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    courseTasks: [...sem.courseTasks]
+      .map((t) => ({
+        courseKey: t.courseKey,
+        title: t.title,
+        content: t.content ?? null,
+        deadlineEpochMillis: t.deadlineEpochMillis,
+        type: t.type,
+        isCompleted: t.isCompleted,
+      }))
+      .sort((a, b) => a.deadlineEpochMillis - b.deadlineEpochMillis || a.title.localeCompare(b.title)),
+    campusTasks: [...sem.campusTasks]
+      .map((t) => ({
+        title: t.title,
+        content: t.content ?? null,
+        deadlineEpochMillis: t.deadlineEpochMillis,
+        type: t.type,
+        isCompleted: t.isCompleted,
+      }))
+      .sort((a, b) => a.deadlineEpochMillis - b.deadlineEpochMillis || a.title.localeCompare(b.title)),
+  }))
+  return createHash('sha256').update(JSON.stringify(normalized)).digest('hex')
+}
+
+export class CloudSyncService {
+  private readonly suppressedWorkspaces = new WeakSet<UserWorkspace>()
+
+  attachWorkspace(ws: UserWorkspace): void {
+    ws.changeBus.subscribe((event) => {
+      if (this.suppressedWorkspaces.has(ws)) return
+      if (event.topic === 'settings') return
+      this.bumpRevision(ws, 'web')
+    })
+  }
+
+  bumpRevision(ws: UserWorkspace, updatedBy: string): { revision: number; updatedAt: number } {
+    const now = Date.now()
+    const nextRevision = readMetaNumber(ws, META_REVISION_KEY, 0) + 1
+    ws.db.transaction(() => {
+      writeMeta(ws, META_REVISION_KEY, String(nextRevision), now)
+      writeMeta(ws, META_UPDATED_AT_KEY, String(now), now)
+      writeMeta(ws, META_UPDATED_BY_KEY, updatedBy, now)
+    })
+    return { revision: nextRevision, updatedAt: now }
+  }
+
+  exportSnapshot(ws: UserWorkspace): CloudScheduleSnapshot {
+    const semesters = ws.repository.listSemesters()
+    const activeSemesterId = ws.repository.getActiveSemesterId()
+    const payloadSemesters: SyncSemesterPayload[] = semesters.map((sem) => {
+      const courses = ws.repository.listSemesterCourses(sem.id)
+      const courseKeyById = new Map<number, string>()
+      for (const course of courses) {
+        courseKeyById.set(course.id, makeCourseKey(course))
+      }
+
+      const batchScopeById = new Map<
+        string,
+        { schoolId: string; sourceId: string; sourceTermId: string }
+      >()
+      const batchRows = ws.db.all<{
+        id: string
+        school_id: string
+        source_id: string
+        source_term_id: string
+      }>(
+        'SELECT id, school_id, source_id, source_term_id FROM import_batches WHERE semester_id = ?',
+        [sem.id],
+      )
+      for (const row of batchRows) {
+        batchScopeById.set(String(row.id), {
+          schoolId: String(row.school_id),
+          sourceId: String(row.source_id),
+          sourceTermId: String(row.source_term_id),
+        })
+      }
+
+      const arrangements = courses.map((course: CourseArrangement) => {
+        const scope = course.importBatchId ? batchScopeById.get(course.importBatchId) : undefined
+        return {
+          name: course.name,
+          teacher: course.teacher,
+          location: course.location,
+          dayOfWeek: course.dayOfWeek,
+          startSection: course.startSection,
+          endSection: course.endSection,
+          weeks: [...course.weeks].sort((a, b) => a - b),
+          origin:
+            course.originType === 'SCHOOL_IMPORT' && scope
+              ? {
+                  type: 'SCHOOL_IMPORT' as const,
+                  schoolId: scope.schoolId,
+                  sourceId: scope.sourceId,
+                  sourceTermId: scope.sourceTermId,
+                  sourceEntryId: course.sourceEntryId,
+                }
+              : {
+                  type: course.originType === 'LEGACY' ? ('LEGACY' as const) : ('MANUAL' as const),
+                  schoolId: null,
+                  sourceId: null,
+                  sourceTermId: null,
+                  sourceEntryId: null,
+                },
+        }
+      })
+
+      const courseNotes = ws.repository.listCourseNotes(sem.id).map((n) => ({
+        courseName: n.courseName,
+        noteText: n.noteText,
+        customColorIndex: n.customColorIndex,
+        updatedAt: n.updatedAt,
+      }))
+
+      const overrides = ws.repository.listOverrides(sem.id).map((o) => ({
+        type: o.type,
+        targetCourseKey:
+          o.targetCourseId !== null ? (courseKeyById.get(o.targetCourseId) ?? null) : null,
+        targetWeek: o.targetWeek,
+        sourceDate: o.sourceDate,
+        mappedDate: o.mappedDate,
+        overrideLocation: o.overrideLocation,
+        overrideStartSection: o.overrideStartSection,
+        overrideEndSection: o.overrideEndSection,
+        reason: o.reason,
+        createdAt: o.createdAt,
+      }))
+
+      const courseTasks = ws.repository
+        .listCourseTasksForSemester(sem.id, false)
+        .map((t) => ({
+          courseKey: courseKeyById.get(t.courseId) ?? '',
+          title: t.title,
+          content: t.content,
+          deadlineEpochMillis: t.deadlineEpochMillis,
+          type: t.type,
+          isCompleted: t.isCompleted,
+          createdAt: t.createdAt,
+        }))
+        .filter((t) => t.courseKey.length > 0)
+
+      const campusTasks = ws.repository.listCampusTasks(sem.id).map((t) => ({
+        title: t.title,
+        content: t.content,
+        deadlineEpochMillis: t.deadlineEpochMillis,
+        type: t.type,
+        isCompleted: t.isCompleted,
+        createdAt: t.createdAt,
+      }))
+
+      return {
+        displayName: sem.displayName,
+        isActive: sem.id === activeSemesterId,
+        firstWeekMonday: sem.config?.firstWeekMonday ?? null,
+        totalWeeks: sem.config?.totalWeeks ?? null,
+        totalSections: sem.config?.totalSections ?? null,
+        sectionTimes:
+          sem.config?.sectionTimes.map((s) => ({
+            section: s.section,
+            start: formatMinutesToTimeHm(parseTimeHmToMinutes(s.start) ?? 0),
+            end: formatMinutesToTimeHm(parseTimeHmToMinutes(s.end) ?? 0),
+          })) ?? [],
+        arrangements,
+        courseNotes,
+        overrides,
+        courseTasks,
+        campusTasks,
+      }
+    })
+
+    const revision = readMetaNumber(ws, META_REVISION_KEY, semesters.length > 0 ? 1 : 0)
+    const updatedAt = readMetaNumber(ws, META_UPDATED_AT_KEY, 0)
+    const updatedBy = readMetaString(ws, META_UPDATED_BY_KEY, 'web')
+    const contentHash = computeCanonicalHash(payloadSemesters)
+
+    return {
+      formatVersion: 1,
+      revision,
+      updatedAt,
+      updatedBy,
+      contentHash,
+      semesters: payloadSemesters,
+    }
+  }
+
+  getMeta(ws: UserWorkspace): CloudSyncMeta {
+    const snap = this.exportSnapshot(ws)
+    const totalCourses = snap.semesters.reduce((acc, s) => acc + s.arrangements.length, 0)
+    return {
+      revision: snap.revision,
+      updatedAt: snap.updatedAt,
+      updatedBy: snap.updatedBy,
+      contentHash: snap.contentHash,
+      semesterCount: snap.semesters.length,
+      totalCourses,
+    }
+  }
+
+  applySnapshot(
+    ws: UserWorkspace,
+    rawBody: unknown,
+  ): CloudSyncMeta {
+    const parsed = CloudSyncPutBodySchema.parse(rawBody)
+    const incomingHash = computeCanonicalHash(parsed.semesters)
+    const currentSnap = this.exportSnapshot(ws)
+    if (incomingHash === currentSnap.contentHash && currentSnap.revision > 0) {
+      return this.getMeta(ws)
+    }
+
+    const now = Date.now()
+    const nextRevision = readMetaNumber(ws, META_REVISION_KEY, 0) + 1
+
+    this.suppressedWorkspaces.add(ws)
+    try {
+      ws.db.transaction(() => {
+        // 按外键依赖逆序清空当前用户个人工作区全部业务表（app_settings 仅重置 active_semester_id）
+        ws.db.run('UPDATE app_settings SET active_semester_id = NULL WHERE id = 0')
+        ws.db.run('DELETE FROM course_tasks')
+        ws.db.run('DELETE FROM campus_tasks')
+        ws.db.run('DELETE FROM schedule_overrides')
+        ws.db.run('DELETE FROM course_notes')
+        ws.db.run('DELETE FROM course_weeks')
+        ws.db.run('DELETE FROM courses')
+        ws.db.run('DELETE FROM import_batches')
+        ws.db.run('DELETE FROM source_bindings')
+        ws.db.run('DELETE FROM section_times')
+        ws.db.run('DELETE FROM semester_configs')
+        ws.db.run('DELETE FROM semesters')
+
+        let activeSemesterId: number | null = null
+        let firstSemesterId: number | null = null
+
+        for (const sem of parsed.semesters) {
+          const semInsert = ws.db.run('INSERT INTO semesters (display_name) VALUES (?)', [
+            sem.displayName,
+          ])
+          const semesterId = semInsert.lastInsertRowid
+          if (firstSemesterId === null) firstSemesterId = semesterId
+          if (sem.isActive) activeSemesterId = semesterId
+
+          if (sem.firstWeekMonday && sem.totalWeeks && sem.totalSections) {
+            ws.db.run(
+              `INSERT INTO semester_configs
+                 (semester_id, first_week_monday, total_weeks, total_sections, revision)
+               VALUES (?, ?, ?, ?, 1)`,
+              [semesterId, sem.firstWeekMonday, sem.totalWeeks, sem.totalSections],
+            )
+            for (const slot of sem.sectionTimes) {
+              ws.db.run(
+                `INSERT INTO section_times (semester_id, section, start_minute, end_minute)
+                 VALUES (?, ?, ?, ?)`,
+                [
+                  semesterId,
+                  slot.section,
+                  parseTimeHmToMinutes(slot.start),
+                  parseTimeHmToMinutes(slot.end),
+                ],
+              )
+            }
+          }
+
+          // 为 SCHOOL_IMPORT 课程按 scope 创建 source_bindings 与 import_batches
+          const batchByScopeKey = new Map<string, string>()
+          const ensureBatchForScope = (
+            schoolId: string,
+            sourceId: string,
+            sourceTermId: string,
+          ): string => {
+            const key = `${schoolId}|${sourceId}|${sourceTermId}`
+            const existing = batchByScopeKey.get(key)
+            if (existing) return existing
+            ws.db.run(
+              `INSERT OR IGNORE INTO source_bindings
+                 (school_id, source_id, source_term_id, semester_id, source_term_label)
+               VALUES (?, ?, ?, ?, ?)`,
+              [schoolId, sourceId, sourceTermId, semesterId, sem.displayName],
+            )
+            const batchId = randomUUID()
+            ws.db.run(
+              `INSERT INTO import_batches
+                 (id, semester_id, school_id, source_id, source_term_id, committed_at, saved_count, removed_count)
+               VALUES (?, ?, ?, ?, ?, ?, 0, 0)`,
+              [batchId, semesterId, schoolId, sourceId, sourceTermId, now],
+            )
+            batchByScopeKey.set(key, batchId)
+            return batchId
+          }
+
+          const courseIdByKey = new Map<string, number>()
+          for (const item of sem.arrangements) {
+            const origin = item.origin
+            let originType = 'MANUAL'
+            let batchId: string | null = null
+            let sourceEntryId: string | null = null
+
+            if (
+              origin?.type === 'SCHOOL_IMPORT' &&
+              origin.schoolId &&
+              origin.sourceId &&
+              origin.sourceTermId
+            ) {
+              originType = 'SCHOOL_IMPORT'
+              batchId = ensureBatchForScope(origin.schoolId, origin.sourceId, origin.sourceTermId)
+              sourceEntryId = origin.sourceEntryId ?? null
+            } else if (origin?.type === 'LEGACY') {
+              originType = 'LEGACY'
+            }
+
+            const courseInsert = ws.db.run(
+              `INSERT INTO courses
+                 (name, teacher, location, day_of_week, start_section, end_section, semester_id, origin_type, import_batch_id, source_entry_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                item.name,
+                item.teacher ?? null,
+                item.location ?? null,
+                item.dayOfWeek,
+                item.startSection,
+                item.endSection,
+                semesterId,
+                originType,
+                batchId,
+                sourceEntryId,
+              ],
+            )
+            const courseId = courseInsert.lastInsertRowid
+            const courseKey = makeCourseKey(item)
+            if (!courseIdByKey.has(courseKey)) {
+              courseIdByKey.set(courseKey, courseId)
+            }
+            const uniqueWeeks = Array.from(new Set(item.weeks)).sort((a, b) => a - b)
+            for (const week of uniqueWeeks) {
+              ws.db.run('INSERT OR IGNORE INTO course_weeks (course_id, week) VALUES (?, ?)', [
+                courseId,
+                week,
+              ])
+            }
+          }
+
+          for (const note of sem.courseNotes) {
+            ws.db.run(
+              `INSERT OR REPLACE INTO course_notes
+                 (semester_id, course_name, note_text, custom_color_index, updated_at)
+               VALUES (?, ?, ?, ?, ?)`,
+              [
+                semesterId,
+                note.courseName,
+                note.noteText,
+                note.customColorIndex ?? null,
+                note.updatedAt ?? now,
+              ],
+            )
+          }
+
+          for (const ov of sem.overrides) {
+            const targetCourseId = ov.targetCourseKey
+              ? (courseIdByKey.get(ov.targetCourseKey) ?? null)
+              : null
+            ws.db.run(
+              `INSERT INTO schedule_overrides
+                 (semester_id, override_type, target_course_id, target_week, source_date, mapped_date, override_location, override_start_section, override_end_section, reason, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                semesterId,
+                ov.type,
+                targetCourseId,
+                ov.targetWeek ?? null,
+                ov.sourceDate ?? null,
+                ov.mappedDate ?? null,
+                ov.overrideLocation ?? null,
+                ov.overrideStartSection ?? null,
+                ov.overrideEndSection ?? null,
+                ov.reason ?? null,
+                ov.createdAt ?? now,
+              ],
+            )
+          }
+
+          for (const task of sem.courseTasks) {
+            const courseId = courseIdByKey.get(task.courseKey)
+            if (!courseId) continue
+            ws.db.run(
+              `INSERT INTO course_tasks
+                 (course_id, title, content, deadline_epoch_millis, type, is_completed, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [
+                courseId,
+                task.title,
+                task.content ?? null,
+                task.deadlineEpochMillis,
+                task.type,
+                task.isCompleted ? 1 : 0,
+                task.createdAt ?? now,
+              ],
+            )
+          }
+
+          for (const task of sem.campusTasks) {
+            ws.db.run(
+              `INSERT INTO campus_tasks
+                 (semester_id, title, content, deadline_epoch_millis, type, is_completed, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [
+                semesterId,
+                task.title,
+                task.content ?? null,
+                task.deadlineEpochMillis,
+                task.type,
+                task.isCompleted ? 1 : 0,
+                task.createdAt ?? now,
+              ],
+            )
+          }
+        }
+
+        const effectiveActive = activeSemesterId ?? firstSemesterId
+        if (effectiveActive !== null) {
+          ws.db.run('UPDATE app_settings SET active_semester_id = ? WHERE id = 0', [effectiveActive])
+        }
+
+        writeMeta(ws, META_REVISION_KEY, String(nextRevision), now)
+        writeMeta(ws, META_UPDATED_AT_KEY, String(now), now)
+        writeMeta(ws, META_UPDATED_BY_KEY, parsed.updatedBy, now)
+      })
+    } finally {
+      this.suppressedWorkspaces.delete(ws)
+    }
+
+    return this.getMeta(ws)
+  }
+}

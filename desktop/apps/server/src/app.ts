@@ -7,6 +7,7 @@ import { createAuthRouter, type OidcProviderAdapter } from './auth/oidcRouter.js
 import type { ServerConfig } from './config.js'
 import { AuthDatabase } from './db/authDatabase.js'
 import { createApiRouter } from './routes/apiRouter.js'
+import { CloudSyncService } from './services/cloudSyncService.js'
 import { UserWorkspaceManager } from './services/userWorkspaceManager.js'
 
 export interface ScheduleServerContext {
@@ -24,10 +25,12 @@ export async function createScheduleServer(
   options: { oidcAdapter?: OidcProviderAdapter | null } = {},
 ): Promise<ScheduleServerContext> {
   const authDb = await AuthDatabase.open(join(config.dataDir, 'auth.sqlite'))
+  const cloudSync = new CloudSyncService()
   const workspaces = new UserWorkspaceManager(
     config.dataDir,
     config.maxOpenUserDbs,
     config.webDavEncryptionKey,
+    (ws) => cloudSync.attachWorkspace(ws),
   )
   const campusDir = join(config.dataDir, 'campus')
   const campusSnapshotStore = new CampusSnapshotStore(campusDir)
@@ -95,6 +98,7 @@ export async function createScheduleServer(
       config,
       authDb,
       workspaces,
+      cloudSync,
       campusSnapshotStore,
       classArchiveService,
     }),

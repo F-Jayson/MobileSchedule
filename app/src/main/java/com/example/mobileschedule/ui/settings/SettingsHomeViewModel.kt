@@ -19,6 +19,10 @@ import com.example.mobileschedule.data.updater.AppUpdateChecker
 import com.example.mobileschedule.data.updater.AppUpdateDownloader
 import com.example.mobileschedule.data.updater.DownloadSourceStore
 import com.example.mobileschedule.data.calendar.SystemCalendarSyncManager
+import com.example.mobileschedule.data.cloud.CloudAccountConfig
+import com.example.mobileschedule.data.cloud.CloudAccountSyncManager
+import com.example.mobileschedule.data.cloud.CloudSyncDirection
+import com.example.mobileschedule.data.cloud.CloudSyncStatus
 import com.example.mobileschedule.data.cloud.WebDavBackupItem
 import com.example.mobileschedule.data.cloud.WebDavClient
 import com.example.mobileschedule.data.cloud.WebDavConfig
@@ -54,6 +58,7 @@ class SettingsHomeViewModel @Inject constructor(
     private val repository: ScheduleRepository,
     @param:ApplicationContext private val context: Context,
     private val management: ScheduleManagementService,
+    private val cloudAccountSyncManager: CloudAccountSyncManager,
     private val calendarSyncManager: SystemCalendarSyncManager = SystemCalendarSyncManager(context),
     val webDavConfigStore: WebDavConfigStore = WebDavConfigStore(context),
     val webDavSyncManager: WebDavSyncManager = WebDavSyncManager(WebDavClient(), webDavConfigStore, management),
@@ -116,6 +121,41 @@ class SettingsHomeViewModel @Inject constructor(
     val themeMode: StateFlow<AppThemeMode> = preferences.themeModeFlow
     val themeColor: StateFlow<AppThemeColor> = preferences.themeColorFlow
     val dynamicColor: StateFlow<Boolean> = preferences.dynamicColorFlow
+
+    // Cloud Account & Web Sync (Optional)
+    val cloudAccountConfig: StateFlow<CloudAccountConfig> = cloudAccountSyncManager.accountConfig
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> = cloudAccountSyncManager.syncStatus
+
+    fun beginCloudOidcLogin(serverOrigin: String): Result<String> =
+        cloudAccountSyncManager.beginOidcLogin(serverOrigin)
+
+    fun cloudDevLogin(serverOrigin: String) {
+        viewModelScope.launch {
+            cloudAccountSyncManager.devLogin(serverOrigin)
+        }
+    }
+
+    fun syncCloudNow(direction: CloudSyncDirection = CloudSyncDirection.AUTO) {
+        viewModelScope.launch {
+            cloudAccountSyncManager.syncNow(direction)
+        }
+    }
+
+    fun setCloudAutoSync(enabled: Boolean) {
+        cloudAccountSyncManager.setAutoSyncEnabled(enabled)
+    }
+
+    fun saveCloudServerOrigin(origin: String) {
+        cloudAccountSyncManager.saveServerOrigin(origin).onFailure { err ->
+            mutableActionError.value = err.localizedMessage ?: "同步服务器地址格式无效"
+        }
+    }
+
+    fun logoutCloudAccount() {
+        viewModelScope.launch {
+            cloudAccountSyncManager.logout()
+        }
+    }
 
     // WebDAV Cloud Sync
     val webDavConfig: StateFlow<WebDavConfig> = webDavConfigStore.configFlow

@@ -48,10 +48,22 @@ CREATE TABLE IF NOT EXISTS oidc_flows (
   nonce TEXT NOT NULL,
   pkce_verifier TEXT NOT NULL,
   return_to TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'web',
+  mobile_code_challenge TEXT,
   callback_used INTEGER NOT NULL DEFAULT 0,
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_oidc_flows_expires_at ON oidc_flows(expires_at);
+
+CREATE TABLE IF NOT EXISTS mobile_auth_tickets (
+  ticket_hash TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL,
+  code_challenge TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_mobile_auth_tickets_expires_at ON mobile_auth_tickets(expires_at);
 `
 
 function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
@@ -210,6 +222,8 @@ export interface OidcFlowRecord {
   nonce: string
   pkceVerifier: string
   returnTo: string
+  mode: 'web' | 'mobile'
+  mobileCodeChallenge: string | null
   callbackUsed: boolean
   expiresAt: number
 }
@@ -220,6 +234,8 @@ interface OidcFlowRow extends Record<string, unknown> {
   nonce: string
   pkce_verifier: string
   return_to: string
+  mode?: string
+  mobile_code_challenge?: string | null
   callback_used: number
   expires_at: number
 }
@@ -252,6 +268,15 @@ export class AuthDatabase {
       adapter = await createSqlJsAdapter(dbPath)
     }
     adapter.exec(AUTH_SCHEMA_DDL)
+    // 兼容存量 auth.sqlite 增量补列
+    const cols = adapter.all<{ name: string }>('PRAGMA table_info(oidc_flows)')
+    const colNames = new Set(cols.map((c) => String(c.name)))
+    if (!colNames.has('mode')) {
+      adapter.exec("ALTER TABLE oidc_flows ADD COLUMN mode TEXT NOT NULL DEFAULT 'web'")
+    }
+    if (!colNames.has('mobile_code_challenge')) {
+      adapter.exec('ALTER TABLE oidc_flows ADD COLUMN mobile_code_challenge TEXT')
+    }
     return new AuthDatabase(adapter, dbPath)
   }
 
@@ -352,6 +377,8 @@ export class AuthDatabase {
     nonce: string
     pkceVerifier: string
     returnTo: string
+    mode?: 'web' | 'mobile'
+    mobileCodeChallenge?: string | null
     expiresAt: number
   }): void {
     const now = Date.now()
@@ -359,14 +386,16 @@ export class AuthDatabase {
       this.adapter.run('DELETE FROM oidc_flows WHERE expires_at <= ?', [now])
       this.adapter.run(
         `INSERT OR REPLACE INTO oidc_flows
-           (browser_hash, state, nonce, pkce_verifier, return_to, callback_used, expires_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?)`,
+           (browser_hash, state, nonce, pkce_verifier, return_to, mode, mobile_code_challenge, callback_used, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
         [
           flow.browserHash,
           flow.state,
           flow.nonce,
           flow.pkceVerifier,
           flow.returnTo,
+          flow.mode ?? 'web',
+          flow.mobileCodeChallenge ?? null,
           flow.expiresAt,
         ],
       )
@@ -394,9 +423,61 @@ export class AuthDatabase {
         nonce: String(row.nonce),
         pkceVerifier: String(row.pkce_verifier),
         returnTo: String(row.return_to),
+        mode: row.mode === 'mobile' ? 'mobile' : 'web',
+        mobileCodeChallenge: row.mobile_code_challenge ? String(row.mobile_code_challenge) : null,
         callbackUsed: Number(row.callback_used) === 1,
         expiresAt: Number(row.expires_at),
       }
+    })
+  }
+
+  createMobileTicket(
+    userId: number,
+    codeChallenge: string,
+    ttlMs = 2 * 60 * 1000,
+  ): { rawTicket: string; expiresAt: number } {
+    const rawTicket = randomBytes(32).toString('base64url')
+    const ticketHash = hashToken(rawTicket)
+    const now = Date.now()
+    const expiresAt = now + ttlMs
+    this.adapter.transaction(() => {
+      this.adapter.run('DELETE FROM mobile_auth_tickets WHERE expires_at <= ?', [now])
+      this.adapter.run(
+        `INSERT INTO mobile_auth_tickets (ticket_hash, user_id, code_challenge, used, expires_at)
+         VALUES (?, ?, ?, 0, ?)`,
+        [ticketHash, userId, codeChallenge, expiresAt],
+      )
+    })
+    return { rawTicket, expiresAt }
+  }
+
+  consumeMobileTicket(rawTicket: string, codeVerifier: string): AuthUser | null {
+    if (!rawTicket || !codeVerifier || codeVerifier.length < 32 || codeVerifier.length > 128) {
+      return null
+    }
+    const ticketHash = hashToken(rawTicket)
+    const expectedChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
+    const now = Date.now()
+    return this.adapter.transaction(() => {
+      const row = this.adapter.get<UserRow & { code_challenge: string; used: number; expires_at: number }>(
+        `SELECT u.*, t.code_challenge, t.used, t.expires_at
+         FROM mobile_auth_tickets t
+         INNER JOIN users u ON u.id = t.user_id
+         WHERE t.ticket_hash = ?`,
+        [ticketHash],
+      )
+      if (!row || Number(row.used) !== 0 || Number(row.expires_at) <= now) {
+        return null
+      }
+      if (String(row.code_challenge) !== expectedChallenge) {
+        return null
+      }
+      const updated = this.adapter.run(
+        'UPDATE mobile_auth_tickets SET used = 1 WHERE ticket_hash = ? AND used = 0',
+        [ticketHash],
+      )
+      if (updated.changes !== 1) return null
+      return hydrateUser(row)
     })
   }
 

@@ -51,6 +51,7 @@ export class UserWorkspaceManager {
     dataDir: string,
     private readonly maxOpenHandles: number,
     explicitWebDavSecret: string | null,
+    private readonly onWorkspaceOpened?: (ws: UserWorkspace) => void,
   ) {
     this.usersDir = join(dataDir, 'users')
     mkdirSync(this.usersDir, { recursive: true })
@@ -105,6 +106,7 @@ export class UserWorkspaceManager {
     }
 
     this.cache.set(userId, workspace)
+    this.onWorkspaceOpened?.(workspace)
     this.evictIfNeeded(userId)
     return workspace
   }

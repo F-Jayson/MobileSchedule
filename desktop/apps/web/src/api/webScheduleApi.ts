@@ -3,6 +3,7 @@ import type {
   AuthUser,
   CampusSnapshot,
   ClassArchiveLoadInfo,
+  CloudSyncMeta,
   ForecastSourceInfo,
   RuntimeCapabilities,
   ScheduleChangeEvent,
@@ -89,6 +90,12 @@ function pickLocalTextFile(accept: string): Promise<{ name: string; text: string
     document.body.appendChild(input)
     input.click()
   })
+}
+
+export const webSyncApi = {
+  getMeta(): Promise<CloudSyncMeta> {
+    return requestJson<CloudSyncMeta>('/api/v1/sync/meta')
+  },
 }
 
 export const webAuthApi = {

@@ -394,3 +394,13 @@ export interface RuntimeCapabilities {
   canManageCampusArchive: boolean
 }
 
+export interface CloudSyncMeta {
+  revision: number
+  updatedAt: number
+  updatedBy: string
+  contentHash: string
+  semesterCount: number
+  totalCourses: number
+}
+
+

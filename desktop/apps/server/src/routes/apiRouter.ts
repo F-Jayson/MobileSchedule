@@ -18,9 +18,10 @@ import {
   DesktopPreferencesSchema,
 } from '@fjnu-schedule/storage'
 import { z, ZodError } from 'zod'
-import { readCookie, resolveAuthCookieNames } from '../auth/oidcRouter.js'
+import { extractRequestToken, resolveAuthCookieNames } from '../auth/oidcRouter.js'
 import type { ServerConfig } from '../config.js'
 import type { AuthDatabase } from '../db/authDatabase.js'
+import type { CloudSyncService } from '../services/cloudSyncService.js'
 import type { UserWorkspace, UserWorkspaceManager } from '../services/userWorkspaceManager.js'
 
 declare global {
@@ -139,16 +140,17 @@ export function createApiRouter(options: {
   config: ServerConfig
   authDb: AuthDatabase
   workspaces: UserWorkspaceManager
+  cloudSync: CloudSyncService
   campusSnapshotStore: CampusSnapshotStore
   classArchiveService: ClassTimetableArchiveService
 }) {
-  const { config, authDb, workspaces, campusSnapshotStore, classArchiveService } = options
+  const { config, authDb, workspaces, cloudSync, campusSnapshotStore, classArchiveService } = options
   const router = Router()
   const cookieNames = resolveAuthCookieNames(config)
 
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    const token = readCookie(req, cookieNames.sessionCookie)
+    const token = extractRequestToken(req, cookieNames.sessionCookie)
     req.authUser = token ? authDb.findUserBySessionToken(token) : null
     next()
   })
@@ -321,6 +323,22 @@ export function createApiRouter(options: {
       databasePath:
         req.authUser?.role === 'admin' ? report.databasePath : 'cloud://isolated-user-store',
     })
+  })
+
+  // ---- 跨端云同步（Android <-> Web 自动双向同步） ----
+  router.get('/sync/meta', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(cloudSync.getMeta(ws))
+  })
+
+  router.get('/sync/snapshot', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(cloudSync.exportSnapshot(ws))
+  })
+
+  router.put('/sync/snapshot', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(cloudSync.applySnapshot(ws, req.body))
   })
 
   // ---- 学期 CRUD ----

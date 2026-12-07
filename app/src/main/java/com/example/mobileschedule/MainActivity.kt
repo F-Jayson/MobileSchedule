@@ -3,6 +3,7 @@ package com.example.mobileschedule
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -13,15 +14,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.example.mobileschedule.data.cloud.CloudAccountSyncManager
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
 import com.example.mobileschedule.data.preferences.AppThemeMode
 import com.example.mobileschedule.ui.navigation.MobileScheduleApp
 import com.example.mobileschedule.ui.theme.MobileScheduleTheme
 import com.example.mobileschedule.ui.widget.ScheduleWidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var cloudAccountSyncManager: CloudAccountSyncManager
 
     private var targetCourseId by mutableStateOf<Long?>(null)
     private var targetTab by mutableStateOf<String?>(null)
@@ -30,6 +38,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val preferences = AppPreferencesStore(this)
         handleWidgetIntent(intent)
+        handleCloudAuthCallback(intent)
         enableEdgeToEdge()
         setContent {
             val themeMode by preferences.themeModeFlow.collectAsStateWithLifecycle(
@@ -76,10 +85,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        cloudAccountSyncManager.syncOnForeground()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleWidgetIntent(intent)
+        handleCloudAuthCallback(intent)
+    }
+
+    private fun handleCloudAuthCallback(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme != "mobileschedule" || uri.host != "auth") return
+        val ticket = uri.getQueryParameter("ticket")?.trim().orEmpty()
+        if (ticket.isBlank()) return
+        // 清空 Intent Data，避免配置变更重复消费票据
+        intent.data = null
+        lifecycleScope.launch {
+            val result = cloudAccountSyncManager.completeOidcLogin(ticket)
+            result.onSuccess { user ->
+                Toast.makeText(
+                    this@MainActivity,
+                    "已登录 ${user.nickname}，课表将与网页端自动同步",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }.onFailure { err ->
+                Toast.makeText(
+                    this@MainActivity,
+                    err.localizedMessage ?: "统一账号登录失败，请重试",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
     }
 
     private fun handleWidgetIntent(intent: Intent?) {

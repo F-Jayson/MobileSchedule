@@ -153,6 +153,46 @@ export function readCookie(req: Request, name: string): string | null {
   return null
 }
 
+export function extractRequestToken(req: Request, sessionCookieName: string): string | null {
+  const authHeader = req.get('authorization')
+  if (authHeader && /^Bearer\s+/i.test(authHeader)) {
+    const bearer = authHeader.replace(/^Bearer\s+/i, '').trim()
+    if (bearer.length >= 32 && bearer.length <= 128) return bearer
+  }
+  return readCookie(req, sessionCookieName)
+}
+
+function renderMobileHandoffHtml(deepLinkUrl: string): string {
+  const escapedHref = deepLinkUrl
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>正在返回师大课程表 App</title>
+  <style>
+    body{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;}
+    .card{max-width:380px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;text-align:center;box-shadow:0 4px 20px rgba(15,23,42,.06);}
+    h1{font-size:18px;margin:0 0 8px;}
+    p{font-size:13px;color:#475569;line-height:1.6;margin:0 0 20px;}
+    a.btn{display:inline-block;background:#2563eb;color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:11px 22px;border-radius:10px;}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>统一账号登录成功</h1>
+    <p>正在自动返回「师大课程表」手机客户端并同步你的课表。如未自动跳转，请点击下方按钮。</p>
+    <a class="btn" href="${escapedHref}">返回师大课程表 App</a>
+  </div>
+  <script>window.location.replace(${JSON.stringify(deepLinkUrl)});</script>
+</body>
+</html>`
+}
+
 function createSlidingRateLimiter(maxRequests: number, windowMs: number) {
   const buckets = new Map<string, number[]>()
   return (key: string): { allowed: boolean; retryAfterSeconds: number } => {
@@ -209,6 +249,11 @@ const DevLoginSchema = z.object({
   role: z.enum(['user', 'admin']).optional(),
 })
 
+const MobileExchangeSchema = z.object({
+  ticket: z.string().trim().min(20).max(200),
+  codeVerifier: z.string().trim().min(32).max(128),
+})
+
 export function createAuthRouter(options: {
   config: ServerConfig
   authDb: AuthDatabase
@@ -243,7 +288,7 @@ export function createAuthRouter(options: {
   })
 
   router.get('/me', (req, res) => {
-    const token = readCookie(req, cookieNames.sessionCookie)
+    const token = extractRequestToken(req, cookieNames.sessionCookie)
     const user: AuthUser | null = token ? authDb.findUserBySessionToken(token) : null
     const payload: AuthSessionStatus = {
       authenticated: Boolean(user),
@@ -268,6 +313,14 @@ export function createAuthRouter(options: {
         .set('Retry-After', String(decision.retryAfterSeconds))
         .status(429)
         .json({ error: '登录请求过于频繁，请稍后再试' })
+      return
+    }
+
+    const mode = req.query.mode === 'mobile' ? 'mobile' : 'web'
+    const rawMobileChallenge =
+      typeof req.query.code_challenge === 'string' ? req.query.code_challenge.trim() : ''
+    if (mode === 'mobile' && !/^[a-zA-Z0-9_-]{43,128}$/u.test(rawMobileChallenge)) {
+      res.status(400).json({ error: '移动端登录缺少合法的 PKCE code_challenge 参数' })
       return
     }
 
@@ -299,6 +352,8 @@ export function createAuthRouter(options: {
       nonce,
       pkceVerifier,
       returnTo,
+      mode,
+      mobileCodeChallenge: mode === 'mobile' ? rawMobileChallenge : null,
       expiresAt: Date.now() + FLOW_TTL_MS,
     })
 
@@ -365,12 +420,22 @@ export function createAuthRouter(options: {
       email: claims.email,
       role,
     })
+    authDb.deleteOidcFlow(browserHash)
+
+    if (flow.mode === 'mobile' && flow.mobileCodeChallenge) {
+      const { rawTicket } = authDb.createMobileTicket(user.id, flow.mobileCodeChallenge)
+      const deepLink = `mobileschedule://auth/callback?ticket=${encodeURIComponent(rawTicket)}`
+      res
+        .clearCookie(cookieNames.oidcFlowCookie, baseCookie)
+        .type('html')
+        .send(renderMobileHandoffHtml(deepLink))
+      return
+    }
 
     const session = authDb.createSession(user.id, sessionTtlMs, {
       userAgent: req.get('user-agent') ?? null,
       ip: req.ip ?? null,
     })
-    authDb.deleteOidcFlow(browserHash)
 
     res
       .clearCookie(cookieNames.oidcFlowCookie, baseCookie)
@@ -381,8 +446,31 @@ export function createAuthRouter(options: {
       .redirect(303, flow.returnTo)
   })
 
+  router.post('/mobile/exchange', (req: Request, res: Response) => {
+    const parsed = MobileExchangeSchema.safeParse(req.body ?? {})
+    if (!parsed.success) {
+      res.status(400).json({ error: '移动端登录票据参数无效' })
+      return
+    }
+    const user = authDb.consumeMobileTicket(parsed.data.ticket, parsed.data.codeVerifier)
+    if (!user) {
+      res.status(401).json({ error: '移动端登录票据无效、已过期或 PKCE 校验失败' })
+      return
+    }
+    const session = authDb.createSession(user.id, sessionTtlMs, {
+      userAgent: req.get('user-agent') ?? null,
+      ip: req.ip ?? null,
+    })
+    res.json({
+      ok: true,
+      token: session.rawToken,
+      expiresAt: session.expiresAt,
+      user,
+    })
+  })
+
   router.post('/logout', async (req, res) => {
-    const token = readCookie(req, cookieNames.sessionCookie)
+    const token = extractRequestToken(req, cookieNames.sessionCookie)
     if (token) {
       authDb.revokeSession(token)
     }
@@ -425,7 +513,7 @@ export function createAuthRouter(options: {
           ...baseCookie,
           maxAge: sessionTtlMs,
         })
-        .json({ ok: true, user })
+        .json({ ok: true, user, token: session.rawToken, expiresAt: session.expiresAt })
     })
   }
 

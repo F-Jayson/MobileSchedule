@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   BookOpen,
@@ -7,6 +7,7 @@ import {
   CalendarRange,
   CheckSquare,
   Clock3,
+  Cloud,
   Compass,
   DownloadCloud,
   ExternalLink,
@@ -14,14 +15,20 @@ import {
   LogOut,
   Menu,
   Moon,
+  RefreshCw,
   Settings,
   Shield,
+  Smartphone,
   Sun,
   UserCheck,
   Users,
   X,
 } from 'lucide-react'
-import { formatLocalIsoDate, type AuthSessionStatus } from '@fjnu-schedule/core'
+import {
+  formatLocalIsoDate,
+  type AuthSessionStatus,
+  type CloudSyncMeta,
+} from '@fjnu-schedule/core'
 import { type NavTab, type ThemeColor, useAppStore } from '@renderer/stores/appStore'
 import { useScheduleStore } from '@renderer/stores/scheduleStore'
 import { SchedulePage } from '@renderer/pages/SchedulePage'
@@ -34,7 +41,7 @@ import { SettingsPage } from '@renderer/pages/SettingsPage'
 import { SchoolSchedulePage } from '@renderer/pages/SchoolSchedulePage'
 import { RoomSchedulePage } from '@renderer/pages/RoomSchedulePage'
 import { ForecastSchedulePage } from '@renderer/pages/ForecastSchedulePage'
-import { webAuthApi } from './api/webScheduleApi'
+import { webAuthApi, webSyncApi } from './api/webScheduleApi'
 
 const NAV_ITEMS: Array<{
   id: NavTab
@@ -108,13 +115,16 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     setLastBusEvent,
     setErrorMessage,
   } = useAppStore()
-  const { refreshAll } = useScheduleStore()
+  const { semesters, activeWeek, refreshAll } = useScheduleStore()
 
   const [authStatus, setAuthStatus] = useState<AuthSessionStatus | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authNotice, setAuthNotice] = useState<string | null>(() => readAuthErrorFromUrl())
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [devLoginBusy, setDevLoginBusy] = useState(false)
+  const [syncMeta, setSyncMeta] = useState<CloudSyncMeta | null>(null)
+  const [syncRefreshing, setSyncRefreshing] = useState(false)
+  const lastRevisionRef = useRef<number | null>(null)
 
   // 从 URL 读取初始标签页
   useEffect(() => {
@@ -160,15 +170,63 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const loadAuthenticatedWorkspace = useCallback(async () => {
     const api = window.scheduleApi
     if (!api) return
-    const [info, health] = await Promise.all([
+    const [info, health, meta] = await Promise.all([
       api.getBootstrap(),
       api.checkDatabaseHealth(),
+      webSyncApi.getMeta().catch(() => null),
       refreshAll(null),
     ])
     setBootstrap(info)
     setDbHealth(health)
+    if (meta) {
+      setSyncMeta(meta)
+      lastRevisionRef.current = meta.revision
+    }
     setErrorMessage(null)
   }, [refreshAll, setBootstrap, setDbHealth, setErrorMessage])
+
+  const checkCloudSync = useCallback(
+    async (forceRefresh = false) => {
+      if (!authStatus?.authenticated) return
+      if (forceRefresh) setSyncRefreshing(true)
+      try {
+        const meta = await webSyncApi.getMeta()
+        setSyncMeta(meta)
+        if (forceRefresh || (lastRevisionRef.current !== null && meta.revision !== lastRevisionRef.current)) {
+          lastRevisionRef.current = meta.revision
+          await refreshAll()
+        } else if (lastRevisionRef.current === null) {
+          lastRevisionRef.current = meta.revision
+        }
+      } catch {
+        // 静默忽略偶发网络抖动
+      } finally {
+        if (forceRefresh) setSyncRefreshing(false)
+      }
+    },
+    [authStatus?.authenticated, refreshAll],
+  )
+
+  useEffect(() => {
+    if (!authStatus?.authenticated) return
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void checkCloudSync(false)
+      }
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkCloudSync(false)
+      }
+    }, 30_000)
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleFocus)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleFocus)
+    }
+  }, [authStatus?.authenticated, checkCloudSync])
 
   const loadAuthState = useCallback(async () => {
     setAuthLoading(true)
@@ -269,6 +327,13 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
           登录后即可在手机、平板与电脑浏览器之间自动同步你的个人周课表、调休记录、课程备注与待办中心；所有个人数据按账号独立隔离存储。
         </p>
 
+        <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-900/70 dark:bg-blue-950/40 dark:text-blue-200">
+          <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+          <p className="leading-relaxed">
+            <strong>手机端导入、网页端查看：</strong>在安卓版「师大课程表」设置页使用同一账号登录并一键导入正方教务课表后，课表会自动同步到本网页查看（手机端登录非强制，支持免登录离线使用）。
+          </p>
+        </div>
+
         {authNotice && (
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -354,34 +419,71 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     if (needsLoginForCurrentTab) {
       return renderLoginGate()
     }
-    switch (activeTab) {
-      case 'schedule':
-        return <SchedulePage />
-      case 'today':
-        return <TodayPage />
-      case 'import':
-        return <ImportPage />
-      case 'tasks':
-        return <TasksPage />
-      case 'rooms':
-        return <RoomFinderPage />
-      case 'school-schedule':
-        return <SchoolSchedulePage />
-      case 'room-schedule':
-        return <RoomSchedulePage />
-      case 'forecast-schedule':
-        return <ForecastSchedulePage />
-      case 'compare':
-        return <ComparePage />
-      case 'settings':
-        return <SettingsPage />
-      default:
-        return (
-          <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">
-            「{currentNav.label}」模块暂不可用。
+    const showMobileSyncHint =
+      isAuthenticated &&
+      (activeTab === 'import' ||
+        (activeTab === 'schedule' &&
+          (semesters.length === 0 || (activeWeek?.schedule.allArrangements.length ?? 0) === 0)))
+
+    const pageNode = (() => {
+      switch (activeTab) {
+        case 'schedule':
+          return <SchedulePage />
+        case 'today':
+          return <TodayPage />
+        case 'import':
+          return <ImportPage />
+        case 'tasks':
+          return <TasksPage />
+        case 'rooms':
+          return <RoomFinderPage />
+        case 'school-schedule':
+          return <SchoolSchedulePage />
+        case 'room-schedule':
+          return <RoomSchedulePage />
+        case 'forecast-schedule':
+          return <ForecastSchedulePage />
+        case 'compare':
+          return <ComparePage />
+        case 'settings':
+          return <SettingsPage />
+        default:
+          return (
+            <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">
+              「{currentNav.label}」模块暂不可用。
+            </div>
+          )
+      }
+    })()
+
+    if (!showMobileSyncHint) return pageNode
+
+    return (
+      <div className="flex h-full flex-col overflow-hidden">
+        <div className="shrink-0 border-b border-blue-200/80 bg-blue-50/80 px-4 py-2.5 dark:border-blue-900/60 dark:bg-blue-950/35">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 text-xs text-blue-900 dark:text-blue-200">
+            <div className="flex items-start gap-2">
+              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+              <span>
+                <strong>推荐同步方式：</strong>在安卓版「师大课程表」登录同一个{' '}
+                <code>auth.fjayson.com</code>{' '}
+                账号并通过手机内置正方教务导入课表，导入完成后会自动同步到本网页直接查看（手机端不强制登录）。
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={syncRefreshing}
+              onClick={() => void checkCloudSync(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+            >
+              <RefreshCw className={`h-3 w-3 ${syncRefreshing ? 'animate-spin' : ''}`} />
+              {syncRefreshing ? '同步中...' : '刷新云端课表'}
+            </button>
           </div>
-        )
-    }
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden">{pageNode}</div>
+      </div>
+    )
   }
 
   const sidebarContent = (
@@ -593,6 +695,25 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
               <span className="max-w-xs truncate text-xs text-rose-600 md:max-w-md dark:text-rose-400">
                 {errorMessage}
               </span>
+            )}
+            {isAuthenticated && (
+              <button
+                type="button"
+                disabled={syncRefreshing}
+                onClick={() => void checkCloudSync(true)}
+                title="点击立即同步手机端最新课表"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <Cloud className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span className="hidden sm:inline">
+                  {syncMeta?.updatedBy === 'android'
+                    ? `已与手机同步 · v${syncMeta.revision}`
+                    : syncMeta
+                      ? `云端已同步 · v${syncMeta.revision}`
+                      : '云同步就绪'}
+                </span>
+                <RefreshCw className={`h-3 w-3 ${syncRefreshing ? 'animate-spin' : ''}`} />
+              </button>
             )}
             {!isAuthenticated && authStatus?.oidcConfigured && (
               <button

@@ -12,6 +12,9 @@ interface CampusTaskDao {
     @Query("SELECT * FROM campus_tasks WHERE semesterId = :semesterId ORDER BY isCompleted ASC, deadlineEpochMillis ASC, id ASC")
     fun observeTasksForSemester(semesterId: Long): Flow<List<CampusTaskEntity>>
 
+    @Query("SELECT * FROM campus_tasks WHERE semesterId = :semesterId ORDER BY isCompleted ASC, deadlineEpochMillis ASC, id ASC")
+    suspend fun getTasksForSemester(semesterId: Long): List<CampusTaskEntity>
+
     @Query("SELECT * FROM campus_tasks WHERE semesterId = :semesterId AND isCompleted = 0 ORDER BY deadlineEpochMillis ASC, id ASC")
     fun observeUnfinishedTasksForSemester(semesterId: Long): Flow<List<CampusTaskEntity>>
 

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -368,5 +369,216 @@ describe('Schedule Fullstack Server', () => {
 
     const afterLogout = await fetchWithJar(baseUrl, studentJar, '/api/v1/semesters')
     expect(afterLogout.status).toBe(401)
+  })
+
+  it('supports mobile OIDC PKCE broker login and automatic Android <-> Web bidirectional cloud sync', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'fjnu-schedule-mobile-sync-test-'))
+    const identity = {
+      issuer: 'https://auth.fjayson.com/realms/jayson',
+      subject: 'sub-sync-student',
+      nickname: '同账号同学',
+      email: 'sync@fjayson.com',
+      emailVerified: true,
+    }
+
+    const fakeOidc: OidcProviderAdapter = {
+      async buildAuthorizationUrl({ redirectUri, state, nonce, codeChallenge }) {
+        const url = new URL('https://auth.fjayson.com/realms/jayson/protocol/openid-connect/auth')
+        url.searchParams.set('redirect_uri', redirectUri)
+        url.searchParams.set('state', state)
+        url.searchParams.set('nonce', nonce)
+        url.searchParams.set('code_challenge', codeChallenge)
+        return url
+      },
+      async exchangeCode({ callbackUrl, expectedState }) {
+        expect(callbackUrl.searchParams.get('state')).toBe(expectedState)
+        return { ...identity }
+      },
+    }
+
+    const config = loadServerConfig({
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      DATA_DIR: dataDir,
+      CLIENT_ORIGIN: 'http://127.0.0.1:5175',
+      SCHEDULE_OIDC_ISSUER: 'https://auth.fjayson.com/realms/jayson',
+      SCHEDULE_OIDC_CLIENT_ID: 'fjnu-schedule',
+      SCHEDULE_OIDC_CLIENT_SECRET: 'super-secret-value',
+      SCHEDULE_OIDC_PUBLIC_ORIGIN: 'http://127.0.0.1:5175',
+      DEV_AUTH_ENABLED: 'false',
+    })
+
+    const ctx = await createScheduleServer(config, { oidcAdapter: fakeOidc })
+    const httpServer = await new Promise<ReturnType<typeof ctx.app.listen>>((resolve) => {
+      const s = ctx.app.listen(0, '127.0.0.1', () => resolve(s))
+    })
+    const { port } = httpServer.address() as AddressInfo
+    const baseUrl = `http://127.0.0.1:${port}`
+
+    cleanups.push(async () => {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()))
+      ctx.close()
+      rmSync(dataDir, { recursive: true, force: true })
+    })
+
+    // 1. Android initiates mobile OIDC PKCE login
+    const codeVerifier = randomBytes(32).toString('base64url')
+    const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
+    const mobileBrowserJar = new CookieJar()
+
+    const startRes = await fetchWithJar(
+      baseUrl,
+      mobileBrowserJar,
+      `/api/auth/oidc/start?mode=mobile&code_challenge=${encodeURIComponent(codeChallenge)}`,
+    )
+    expect(startRes.status).toBe(303)
+    const state = new URL(startRes.headers.get('location')!).searchParams.get('state')!
+
+    const cbRes = await fetchWithJar(
+      baseUrl,
+      mobileBrowserJar,
+      `/api/auth/oidc/callback?code=ok&state=${encodeURIComponent(state)}`,
+    )
+    expect(cbRes.status).toBe(200)
+    const html = await cbRes.text()
+    const match = /mobileschedule:\/\/auth\/callback\?ticket=([a-zA-Z0-9_-]+)/.exec(html)
+    expect(match).not.toBeNull()
+    const ticket = match![1]
+
+    // Wrong verifier must fail
+    const badExchange = await fetch(`${baseUrl}/api/auth/mobile/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket, codeVerifier: randomBytes(32).toString('base64url') }),
+    })
+    expect(badExchange.status).toBe(401)
+
+    // Correct verifier succeeds & returns Bearer token
+    const exchangeRes = await fetch(`${baseUrl}/api/auth/mobile/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket, codeVerifier }),
+    })
+    expect(exchangeRes.status).toBe(200)
+    const loginPayload = (await exchangeRes.json()) as { token: string; user: { subject: string } }
+    expect(loginPayload.user.subject).toBe('sub-sync-student')
+    const bearer = loginPayload.token
+
+    // Ticket cannot be reused
+    const replayExchange = await fetch(`${baseUrl}/api/auth/mobile/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket, codeVerifier }),
+    })
+    expect(replayExchange.status).toBe(401)
+
+    // 2. Android pushes schedule imported from Zhengfang JWXT
+    const pushRes = await fetch(`${baseUrl}/api/v1/sync/snapshot`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${bearer}`,
+      },
+      body: JSON.stringify({
+        formatVersion: 1,
+        updatedBy: 'android',
+        semesters: [
+          {
+            displayName: '2026-2027 学年第 1 学期',
+            isActive: true,
+            firstWeekMonday: '2026-09-07',
+            totalWeeks: 20,
+            totalSections: 12,
+            sectionTimes: FJNU_DEFAULT_SECTION_TIMES,
+            arrangements: [
+              {
+                name: '软件工程导论',
+                teacher: '陈教授',
+                location: '笃行3-105',
+                dayOfWeek: 2,
+                startSection: 3,
+                endSection: 4,
+                weeks: [1, 2, 3, 4],
+                origin: {
+                  type: 'SCHOOL_IMPORT',
+                  schoolId: 'fjnu',
+                  sourceId: 'fjnu-zhengfang-web',
+                  sourceTermId: 'xnm=2026;xqm=3',
+                  sourceEntryId: null,
+                },
+              },
+            ],
+            courseNotes: [{ courseName: '软件工程导论', noteText: '带笔记本电脑', customColorIndex: 3 }],
+            overrides: [],
+            courseTasks: [],
+            campusTasks: [],
+          },
+        ],
+      }),
+    })
+    expect(pushRes.status).toBe(200)
+    const pushedMeta = (await pushRes.json()) as {
+      revision: number
+      updatedBy: string
+      semesterCount: number
+      totalCourses: number
+    }
+    expect(pushedMeta.revision).toBe(1)
+    expect(pushedMeta.updatedBy).toBe('android')
+    expect(pushedMeta.semesterCount).toBe(1)
+    expect(pushedMeta.totalCourses).toBe(1)
+
+    // 3. Same user logs in on Web and immediately sees Android's timetable
+    const webJar = new CookieJar()
+    const webStart = await fetchWithJar(baseUrl, webJar, '/api/auth/oidc/start?returnTo=/')
+    const webState = new URL(webStart.headers.get('location')!).searchParams.get('state')!
+    await fetchWithJar(baseUrl, webJar, `/api/auth/oidc/callback?code=ok&state=${encodeURIComponent(webState)}`)
+
+    const webWeek = (await (
+      await fetchWithJar(baseUrl, webJar, '/api/v1/schedule/active-week?week=1&todayIso=2026-09-07')
+    ).json()) as {
+      semester: { id: number; displayName: string }
+      schedule: { arrangements: Array<{ name: string; location: string }> }
+    }
+    expect(webWeek.semester.displayName).toBe('2026-2027 学年第 1 学期')
+    expect(webWeek.schedule.arrangements).toHaveLength(1)
+    expect(webWeek.schedule.arrangements[0].name).toBe('软件工程导论')
+
+    // 4. Web adds a course -> sync meta revision auto-bumps with updatedBy='web' -> Android pulls it
+    const webAdd = await fetchWithJar(baseUrl, webJar, `/api/v1/semesters/${webWeek.semester.id}/courses`, {
+      method: 'POST',
+      body: JSON.stringify({
+        draft: {
+          name: '大学英语',
+          teacher: '林老师',
+          location: '知明1-202',
+          dayOfWeek: 4,
+          startSection: 1,
+          endSection: 2,
+          weeks: [1, 2, 3],
+        },
+      }),
+    })
+    expect(webAdd.status).toBe(201)
+
+    const metaForAndroid = (await (
+      await fetch(`${baseUrl}/api/v1/sync/meta`, {
+        headers: { Authorization: `Bearer ${bearer}` },
+      })
+    ).json()) as { revision: number; updatedBy: string; totalCourses: number }
+    expect(metaForAndroid.revision).toBeGreaterThan(pushedMeta.revision)
+    expect(metaForAndroid.updatedBy).toBe('web')
+    expect(metaForAndroid.totalCourses).toBe(2)
+
+    const pulledByAndroid = (await (
+      await fetch(`${baseUrl}/api/v1/sync/snapshot`, {
+        headers: { Authorization: `Bearer ${bearer}` },
+      })
+    ).json()) as { semesters: Array<{ arrangements: Array<{ name: string }> }> }
+    expect(pulledByAndroid.semesters[0].arrangements.map((c) => c.name).sort()).toEqual([
+      '大学英语',
+      '软件工程导论',
+    ])
   })
 })

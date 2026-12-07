@@ -30,6 +30,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.R
+import com.example.mobileschedule.data.cloud.CloudAccountConfig
+import com.example.mobileschedule.data.cloud.CloudSyncDirection
+import com.example.mobileschedule.data.cloud.CloudSyncStatus
 import com.example.mobileschedule.data.model.DownloadMirror
 import com.example.mobileschedule.data.preferences.AppThemeColor
 import com.example.mobileschedule.data.preferences.AppThemeMode
@@ -59,6 +62,8 @@ fun SettingsRoute(
     val reminderAdvanceMinutes by viewModel.reminderAdvanceMinutes.collectAsStateWithLifecycle()
     val ongoingNotificationEnabled by viewModel.ongoingNotificationEnabled.collectAsStateWithLifecycle()
     val classDndEnabled by viewModel.classDndEnabled.collectAsStateWithLifecycle()
+    val cloudAccountConfig by viewModel.cloudAccountConfig.collectAsStateWithLifecycle()
+    val cloudSyncStatus by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
 
     SettingsHomeScreen(
         state = state,
@@ -86,6 +91,14 @@ fun SettingsRoute(
         onThemeColorChange = viewModel::setThemeColor,
         dynamicColor = dynamicColor,
         onDynamicColorChange = viewModel::setDynamicColor,
+        cloudAccountConfig = cloudAccountConfig,
+        cloudSyncStatus = cloudSyncStatus,
+        onBeginCloudOidcLogin = viewModel::beginCloudOidcLogin,
+        onCloudDevLogin = viewModel::cloudDevLogin,
+        onSyncCloudNow = viewModel::syncCloudNow,
+        onCloudAutoSyncChange = viewModel::setCloudAutoSync,
+        onSaveCloudServerOrigin = viewModel::saveCloudServerOrigin,
+        onLogoutCloudAccount = viewModel::logoutCloudAccount,
         onAbout = onAbout,
         onChangelog = onChangelog,
         actionError = error,
@@ -119,6 +132,14 @@ fun SettingsHomeScreen(
     onThemeColorChange: (AppThemeColor) -> Unit = {},
     dynamicColor: Boolean = false,
     onDynamicColorChange: (Boolean) -> Unit = {},
+    cloudAccountConfig: CloudAccountConfig = CloudAccountConfig(),
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.Idle,
+    onBeginCloudOidcLogin: (String) -> Result<String> = { Result.failure(IllegalStateException("未初始化")) },
+    onCloudDevLogin: (String) -> Unit = {},
+    onSyncCloudNow: (CloudSyncDirection) -> Unit = {},
+    onCloudAutoSyncChange: (Boolean) -> Unit = {},
+    onSaveCloudServerOrigin: (String) -> Unit = {},
+    onLogoutCloudAccount: () -> Unit = {},
     onAbout: () -> Unit = {},
     onChangelog: () -> Unit = {},
     actionError: String? = null,
@@ -126,6 +147,7 @@ fun SettingsHomeScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showThemeColorDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
+    var showCloudAccountDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -215,6 +237,38 @@ fun SettingsHomeScreen(
                     .pageHeaderBackground()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             )
+        }
+        item {
+            val accountTitle = if (cloudAccountConfig.isLoggedIn && cloudAccountConfig.user != null) {
+                "${cloudAccountConfig.user.nickname}（已登录）"
+            } else {
+                "统一账号登录（可选）"
+            }
+            val accountDesc = if (cloudAccountConfig.isLoggedIn) {
+                when (cloudSyncStatus) {
+                    is CloudSyncStatus.Syncing -> cloudSyncStatus.message
+                    is CloudSyncStatus.Error -> "同步异常：${cloudSyncStatus.message}"
+                    is CloudSyncStatus.Synced -> cloudSyncStatus.message
+                    CloudSyncStatus.Idle -> if (cloudAccountConfig.autoSyncEnabled) {
+                        "已开启与网页课表自动同步"
+                    } else {
+                        "已登录（自动同步已关闭）"
+                    }
+                }
+            } else {
+                "不强制登录；同账号登录后导入的课表可自动同步到网页查看"
+            }
+            SettingsGroup("云端账号与网页同步") {
+                SettingsEntry(
+                    title = accountTitle,
+                    description = accountDesc,
+                    iconRes = R.drawable.ic_cloud,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    tag = "settings_cloud_account",
+                    onClick = { showCloudAccountDialog = true },
+                )
+            }
         }
         item {
             SettingsGroup("课表管理") {
@@ -407,6 +461,20 @@ fun SettingsHomeScreen(
             }
         }
         if (actionError != null) item { Text(actionError, color = MaterialTheme.colorScheme.error) }
+    }
+
+    if (showCloudAccountDialog) {
+        CloudAccountSyncDialog(
+            config = cloudAccountConfig,
+            syncStatus = cloudSyncStatus,
+            onDismiss = { showCloudAccountDialog = false },
+            onBeginOidcLogin = onBeginCloudOidcLogin,
+            onDevLogin = onCloudDevLogin,
+            onSyncNow = onSyncCloudNow,
+            onAutoSyncChange = onCloudAutoSyncChange,
+            onSaveServerOrigin = onSaveCloudServerOrigin,
+            onLogout = onLogoutCloudAccount,
+        )
     }
 
     if (showThemeDialog) {
