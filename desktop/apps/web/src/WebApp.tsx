@@ -36,12 +36,13 @@ import { TodayPage } from '@renderer/pages/TodayPage'
 import { ImportPage } from '@renderer/pages/ImportPage'
 import { TasksPage } from '@renderer/pages/TasksPage'
 import { RoomFinderPage } from '@renderer/pages/RoomFinderPage'
-import { ComparePage } from '@renderer/pages/ComparePage'
 import { SettingsPage } from '@renderer/pages/SettingsPage'
 import { SchoolSchedulePage } from '@renderer/pages/SchoolSchedulePage'
 import { RoomSchedulePage } from '@renderer/pages/RoomSchedulePage'
 import { ForecastSchedulePage } from '@renderer/pages/ForecastSchedulePage'
 import { webAuthApi, webSyncApi } from './api/webScheduleApi'
+import { WebComparePage } from './components/WebComparePage'
+import { WebAccountHubSection } from './components/WebAccountHubSection'
 
 const NAV_ITEMS: Array<{
   id: NavTab
@@ -124,6 +125,7 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const [devLoginBusy, setDevLoginBusy] = useState(false)
   const [syncMeta, setSyncMeta] = useState<CloudSyncMeta | null>(null)
   const [syncRefreshing, setSyncRefreshing] = useState(false)
+  const [settingsSubTab, setSettingsSubTab] = useState<'account' | 'general'>('account')
   const lastRevisionRef = useRef<number | null>(null)
 
   // 从 URL 读取初始标签页
@@ -444,9 +446,57 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
         case 'forecast-schedule':
           return <ForecastSchedulePage />
         case 'compare':
-          return <ComparePage />
+          return <WebComparePage />
         case 'settings':
-          return <SettingsPage />
+          return (
+            <div className="flex h-full flex-col overflow-hidden">
+              <div className="shrink-0 border-b border-slate-200 bg-white px-6 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="mx-auto flex max-w-5xl items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSubTab('account')}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                      settingsSubTab === 'account'
+                        ? 'text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                    style={
+                      settingsSubTab === 'account'
+                        ? { backgroundColor: 'var(--brand-primary)' }
+                        : undefined
+                    }
+                  >
+                    账号云能力（日历订阅 · 时光机 · 设备）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSubTab('general')}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                      settingsSubTab === 'general'
+                        ? 'text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                    style={
+                      settingsSubTab === 'general'
+                        ? { backgroundColor: 'var(--brand-primary)' }
+                        : undefined
+                    }
+                  >
+                    多学期与备份设置
+                  </button>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {settingsSubTab === 'account' ? (
+                  <div className="pb-6">
+                    <WebAccountHubSection />
+                  </div>
+                ) : (
+                  <SettingsPage />
+                )}
+              </div>
+            </div>
+          )
         default:
           return (
             <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">

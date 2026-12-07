@@ -6,11 +6,14 @@ import {
   parseZhengfangKbListResponse,
   type AppBootstrapInfo,
   type AuthUser,
+  type CalendarSubscriptionStatus,
   type CampusSnapshot,
   type ClassArchiveLoadInfo,
   type DatabaseHealthReport,
   type ForecastSourceInfo,
+  type RedeemedShareSchedule,
   type RoomIndexOverview,
+  type ShareKeyCreated,
 } from '@fjnu-schedule/core'
 import {
   CampusSnapshotStore,
@@ -147,6 +150,24 @@ export function createApiRouter(options: {
   const { config, authDb, workspaces, cloudSync, campusSnapshotStore, classArchiveService } = options
   const router = Router()
   const cookieNames = resolveAuthCookieNames(config)
+  const publicOrigin = (config.oidc?.publicOrigin ?? new URL(config.clientOrigin)).origin
+  const calendarSecretSeed =
+    config.webDavEncryptionKey || config.oidc?.clientSecret || `fjnu-cal:${config.dataDir}`
+
+  // 限时密钥兑换防暴力破解限流（每 IP 5 分钟最多 25 次）
+  const redeemBuckets = new Map<string, number[]>()
+  const checkRedeemRateLimit = (ip: string): boolean => {
+    const now = Date.now()
+    const cutoff = now - 5 * 60 * 1000
+    const list = (redeemBuckets.get(ip) ?? []).filter((ts) => ts > cutoff)
+    if (list.length >= 25) {
+      redeemBuckets.set(ip, list)
+      return false
+    }
+    list.push(now)
+    redeemBuckets.set(ip, list)
+    return true
+  }
 
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -339,6 +360,210 @@ export function createApiRouter(options: {
   router.put('/sync/snapshot', requireAuth, async (req, res) => {
     const ws = await getUserWorkspace(req)
     res.json(cloudSync.applySnapshot(ws, req.body))
+  })
+
+  // ==================== 限时隐私比对密钥（不暴露账号/邮箱） ====================
+
+  router.get('/share-keys', requireAuth, (req, res) => {
+    res.json(authDb.listShareKeys(req.authUser!.id))
+  })
+
+  router.post('/share-keys', requireAuth, async (req, res) => {
+    const input = z
+      .object({
+        label: z.string().trim().max(40).optional(),
+        ttlMinutes: z.number().int().min(5).max(10080).default(60),
+        privacyMode: z.enum(['BUSY_ONLY', 'FULL_SCHEDULE']).default('BUSY_ONLY'),
+        maxUses: z.number().int().min(1).max(50).nullable().optional(),
+      })
+      .parse(req.body ?? {})
+
+    const ws = await getUserWorkspace(req)
+    const activeSem = ws.repository.getActiveSemester()
+    if (!activeSem || !activeSem.config) {
+      throw new HttpError(400, '当前云端尚无已配置的活动学期，请先在手机或网页导入课表后再生成比对密钥')
+    }
+    const courses = ws.repository.listSemesterCourses(activeSem.id)
+    if (courses.length === 0) {
+      throw new HttpError(400, '当前活动学期暂无课程，无法生成比对密钥')
+    }
+
+    const label = input.label?.trim() || req.authUser!.nickname || '同学'
+    const created = authDb.createShareKey({
+      ownerUserId: req.authUser!.id,
+      label,
+      privacyMode: input.privacyMode,
+      ttlMs: input.ttlMinutes * 60 * 1000,
+      maxUses: input.maxUses ?? null,
+    })
+    const payload: ShareKeyCreated = {
+      ...created.summary,
+      key: created.key,
+    }
+    res.status(201).json(payload)
+  })
+
+  router.delete('/share-keys/:shareKeyId', requireAuth, (req, res) => {
+    const shareKeyId = PositiveIdSchema.parse(req.params.shareKeyId)
+    const ok = authDb.revokeShareKey(req.authUser!.id, shareKeyId)
+    if (!ok) {
+      throw new HttpError(404, '该比对密钥不存在')
+    }
+    res.json({ ok: true })
+  })
+
+  // 支持登录用户及未登录离线手机端凭对方限时密钥兑换比对课表
+  router.post('/compare/redeem', async (req, res) => {
+    const ip = req.ip || 'unknown'
+    if (!checkRedeemRateLimit(ip)) {
+      throw new HttpError(429, '密钥尝试过于频繁，请 5 分钟后再试')
+    }
+    const { key } = z.object({ key: z.string().trim().min(8).max(40) }).parse(req.body ?? {})
+    const redeemed = authDb.redeemShareKey(key)
+    if (!redeemed) {
+      throw new HttpError(404, '密钥无效、已过期、已达到使用次数上限或已被对方作废')
+    }
+
+    const ownerWs = await workspaces.getForUser(redeemed.owner.id)
+    const activeSem = ownerWs.repository.getActiveSemester()
+    if (!activeSem || !activeSem.config) {
+      throw new HttpError(404, '对方当前暂无可比对的活动学期课表')
+    }
+    const rawCourses = ownerWs.repository.listSemesterCourses(activeSem.id)
+    const arrangements =
+      redeemed.privacyMode === 'BUSY_ONLY'
+        ? rawCourses.map((c, idx) => ({
+            id: idx + 1,
+            semesterId: 0,
+            name: '已排课',
+            teacher: null,
+            location: null,
+            dayOfWeek: c.dayOfWeek,
+            startSection: c.startSection,
+            endSection: c.endSection,
+            weeks: c.weeks,
+            originType: 'MANUAL' as const,
+          }))
+        : rawCourses.map((c, idx) => ({
+            ...c,
+            id: idx + 1,
+            semesterId: 0,
+          }))
+
+    const payload: RedeemedShareSchedule = {
+      ownerLabel: redeemed.label,
+      semesterName: activeSem.displayName,
+      privacyMode: redeemed.privacyMode,
+      totalWeeks: activeSem.config.totalWeeks,
+      totalSections: activeSem.config.totalSections,
+      arrangements,
+      expiresAt: redeemed.expiresAt,
+    }
+    res.json(payload)
+  })
+
+  // ==================== 动态个人日历订阅（Webcal ICS） ====================
+
+  const buildCalendarStatus = (userId: number): CalendarSubscriptionStatus => {
+    const sub = authDb.getCalendarSubscription(userId, calendarSecretSeed)
+    return {
+      enabled: sub.enabled,
+      subscriptionUrl: sub.enabled && sub.token ? `${publicOrigin}/api/v1/calendar/sub/${sub.token}.ics` : null,
+      updatedAt: sub.updatedAt,
+    }
+  }
+
+  router.get('/account/calendar-subscription', requireAuth, (req, res) => {
+    res.json(buildCalendarStatus(req.authUser!.id))
+  })
+
+  router.post('/account/calendar-subscription/enable', requireAuth, (req, res) => {
+    authDb.enableOrRotateCalendarSubscription(req.authUser!.id, calendarSecretSeed, false)
+    res.json(buildCalendarStatus(req.authUser!.id))
+  })
+
+  router.post('/account/calendar-subscription/rotate', requireAuth, (req, res) => {
+    authDb.enableOrRotateCalendarSubscription(req.authUser!.id, calendarSecretSeed, true)
+    res.json(buildCalendarStatus(req.authUser!.id))
+  })
+
+  router.delete('/account/calendar-subscription', requireAuth, (req, res) => {
+    authDb.disableCalendarSubscription(req.authUser!.id)
+    res.json({ enabled: false, subscriptionUrl: null, updatedAt: null })
+  })
+
+  router.get('/calendar/sub/:tokenFile', async (req, res) => {
+    const rawParam = String(req.params.tokenFile || '')
+    const token = rawParam.endsWith('.ics') ? rawParam.slice(0, -4) : rawParam
+    const userId = authDb.findUserIdByCalendarToken(token)
+    if (!userId) {
+      res.status(404).type('text/plain').send('Calendar subscription not found or revoked')
+      return
+    }
+    const ws = await workspaces.getForUser(userId)
+    const activeSem = ws.repository.getActiveSemester()
+    if (!activeSem || !activeSem.config) {
+      res
+        .status(200)
+        .set({
+          'Content-Type': 'text/calendar; charset=utf-8',
+          'Cache-Control': 'no-cache, max-age=300',
+        })
+        .send('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//FJNU MobileSchedule Web//CN\r\nEND:VCALENDAR\r\n')
+      return
+    }
+    const courses = ws.repository.listSemesterCourses(activeSem.id)
+    const overrides = ws.repository.listOverrides(activeSem.id)
+    const ics = generateSemesterIcs(activeSem, courses, overrides, 15)
+    res
+      .status(200)
+      .set({
+        'Content-Type': 'text/calendar; charset=utf-8',
+        'Content-Disposition': 'inline; filename="fjnu-schedule.ics"',
+        'Cache-Control': 'no-cache, max-age=300',
+      })
+      .send(ics)
+  })
+
+  // ==================== 云端课表时光机（历史版本快照与回滚） ====================
+
+  router.get('/account/snapshots', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(cloudSync.listHistorySnapshots(ws))
+  })
+
+  router.post('/account/snapshots', requireAuth, async (req, res) => {
+    const { label } = z.object({ label: z.string().trim().max(60).optional() }).parse(req.body ?? {})
+    const ws = await getUserWorkspace(req)
+    res.status(201).json(cloudSync.createManualSnapshot(ws, label))
+  })
+
+  router.post('/account/snapshots/:snapshotId/restore', requireAuth, async (req, res) => {
+    const snapshotId = PositiveIdSchema.parse(req.params.snapshotId)
+    const ws = await getUserWorkspace(req)
+    res.json(cloudSync.restoreHistorySnapshot(ws, snapshotId))
+  })
+
+  // ==================== 多端活跃会话管理 ====================
+
+  router.get('/account/sessions', requireAuth, (req, res) => {
+    const currentToken = extractRequestToken(req, cookieNames.sessionCookie)
+    res.json(authDb.listUserSessions(req.authUser!.id, currentToken))
+  })
+
+  router.delete('/account/sessions/:sessionId', requireAuth, (req, res) => {
+    const sessionId = z.string().trim().min(16).max(16).parse(req.params.sessionId)
+    const ok = authDb.revokeUserSessionById(req.authUser!.id, sessionId)
+    if (!ok) {
+      throw new HttpError(404, '目标会话不存在或已失效')
+    }
+    res.json({ ok: true })
+  })
+
+  router.post('/account/sessions/revoke-others', requireAuth, (req, res) => {
+    const currentToken = extractRequestToken(req, cookieNames.sessionCookie)
+    const revoked = authDb.revokeOtherSessions(req.authUser!.id, currentToken)
+    res.json({ ok: true, revoked })
   })
 
   // ---- 学期 CRUD ----

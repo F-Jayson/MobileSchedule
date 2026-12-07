@@ -1,8 +1,19 @@
-import { createHash, randomBytes } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
-import type { AuthUser, UserRole } from '@fjnu-schedule/core'
+import type {
+  AuthUser,
+  ShareKeyPrivacyMode,
+  ShareKeySummary,
+  UserRole,
+  UserSessionSummary,
+} from '@fjnu-schedule/core'
 import type { SqlParam, SqliteEngine } from '@fjnu-schedule/storage'
 
 interface SqliteAdapter {
@@ -64,6 +75,33 @@ CREATE TABLE IF NOT EXISTS mobile_auth_tickets (
   FOREIGN KEY(user_id) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_mobile_auth_tickets_expires_at ON mobile_auth_tickets(expires_at);
+
+CREATE TABLE IF NOT EXISTS share_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  key_preview TEXT NOT NULL,
+  owner_user_id INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  privacy_mode TEXT NOT NULL DEFAULT 'BUSY_ONLY',
+  max_uses INTEGER,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY(owner_user_id) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_share_keys_owner ON share_keys(owner_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_share_keys_expires ON share_keys(expires_at);
+
+CREATE TABLE IF NOT EXISTS calendar_subscriptions (
+  user_id INTEGER PRIMARY KEY NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  token_encrypted TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE CASCADE
+);
 `
 
 function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
@@ -202,6 +240,62 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
 
 export function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex')
+}
+
+const SHARE_KEY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+
+export function generateShareKeyCode(): string {
+  const bytes = randomBytes(12)
+  let chars = ''
+  for (let i = 0; i < 12; i += 1) {
+    chars += SHARE_KEY_ALPHABET[bytes[i]! % SHARE_KEY_ALPHABET.length]
+  }
+  return `KB-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`
+}
+
+export function normalizeShareKeyCode(raw: string): string | null {
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const body = cleaned.startsWith('KB') ? cleaned.slice(2) : cleaned
+  if (body.length !== 12) return null
+  if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/.test(body)) return null
+  return `KB-${body.slice(0, 4)}-${body.slice(4, 8)}-${body.slice(8, 12)}`
+}
+
+interface ShareKeyRow extends Record<string, unknown> {
+  id: number
+  key_hash: string
+  key_preview: string
+  owner_user_id: number
+  label: string
+  privacy_mode: string
+  max_uses: number | null
+  used_count: number
+  expires_at: number
+  revoked: number
+  created_at: number
+}
+
+interface SessionRow extends Record<string, unknown> {
+  token_hash: string
+  user_id: number
+  expires_at: number
+  created_at: number
+  user_agent: string | null
+  ip: string | null
+}
+
+function hydrateShareKey(row: ShareKeyRow): ShareKeySummary {
+  return {
+    id: Number(row.id),
+    label: String(row.label),
+    keyPreview: String(row.key_preview),
+    privacyMode: row.privacy_mode === 'FULL_SCHEDULE' ? 'FULL_SCHEDULE' : 'BUSY_ONLY',
+    maxUses: row.max_uses !== null && row.max_uses !== undefined ? Number(row.max_uses) : null,
+    usedCount: Number(row.used_count),
+    expiresAt: Number(row.expires_at),
+    revoked: Number(row.revoked) === 1,
+    createdAt: Number(row.created_at),
+  }
 }
 
 interface UserRow extends Record<string, unknown> {
@@ -488,6 +582,231 @@ export class AuthDatabase {
   countUsers(): number {
     const row = this.adapter.get<{ total: number }>('SELECT COUNT(*) AS total FROM users')
     return Number(row?.total ?? 0)
+  }
+
+  // ==================== 多端会话管理 ====================
+
+  listUserSessions(userId: number, currentRawToken: string | null): UserSessionSummary[] {
+    const now = Date.now()
+    const currentHash = currentRawToken ? hashToken(currentRawToken) : null
+    const rows = this.adapter.all<SessionRow>(
+      `SELECT token_hash, user_id, expires_at, created_at, user_agent, ip
+       FROM sessions
+       WHERE user_id = ? AND expires_at > ?
+       ORDER BY created_at DESC`,
+      [userId, now],
+    )
+    return rows.map((row) => {
+      const hash = String(row.token_hash)
+      return {
+        id: hash.slice(0, 16),
+        isCurrent: currentHash !== null && hash === currentHash,
+        userAgent: row.user_agent ? String(row.user_agent) : null,
+        ip: row.ip ? String(row.ip) : null,
+        createdAt: Number(row.created_at),
+        expiresAt: Number(row.expires_at),
+      }
+    })
+  }
+
+  revokeUserSessionById(userId: number, sessionIdPrefix: string): boolean {
+    if (!/^[a-f0-9]{16}$/i.test(sessionIdPrefix)) return false
+    const res = this.adapter.run(
+      'DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 16) = ?',
+      [userId, sessionIdPrefix.toLowerCase()],
+    )
+    return res.changes > 0
+  }
+
+  revokeOtherSessions(userId: number, currentRawToken: string | null): number {
+    if (!currentRawToken) return 0
+    const currentHash = hashToken(currentRawToken)
+    const res = this.adapter.run(
+      'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?',
+      [userId, currentHash],
+    )
+    return res.changes
+  }
+
+  // ==================== 限时隐私比对密钥 ====================
+
+  createShareKey(input: {
+    ownerUserId: number
+    label: string
+    privacyMode: ShareKeyPrivacyMode
+    ttlMs: number
+    maxUses: number | null
+  }): { key: string; summary: ShareKeySummary } {
+    const now = Date.now()
+    const key = generateShareKeyCode()
+    const keyHash = hashToken(key)
+    const keyPreview = `${key.slice(0, 8)}-****-****`
+    const expiresAt = now + input.ttlMs
+
+    const inserted = this.adapter.run(
+      `INSERT INTO share_keys
+         (key_hash, key_preview, owner_user_id, label, privacy_mode, max_uses, used_count, expires_at, revoked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, ?)`,
+      [
+        keyHash,
+        keyPreview,
+        input.ownerUserId,
+        input.label,
+        input.privacyMode,
+        input.maxUses,
+        expiresAt,
+        now,
+      ],
+    )
+    const row = this.adapter.get<ShareKeyRow>('SELECT * FROM share_keys WHERE id = ?', [
+      inserted.lastInsertRowid,
+    ])
+    return { key, summary: hydrateShareKey(row!) }
+  }
+
+  listShareKeys(ownerUserId: number): ShareKeySummary[] {
+    const rows = this.adapter.all<ShareKeyRow>(
+      `SELECT * FROM share_keys
+       WHERE owner_user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 30`,
+      [ownerUserId],
+    )
+    return rows.map(hydrateShareKey)
+  }
+
+  revokeShareKey(ownerUserId: number, shareKeyId: number): boolean {
+    const res = this.adapter.run(
+      'UPDATE share_keys SET revoked = 1 WHERE id = ? AND owner_user_id = ?',
+      [shareKeyId, ownerUserId],
+    )
+    return res.changes > 0
+  }
+
+  redeemShareKey(rawKey: string): {
+    owner: AuthUser
+    label: string
+    privacyMode: ShareKeyPrivacyMode
+    expiresAt: number
+  } | null {
+    const normalized = normalizeShareKeyCode(rawKey)
+    if (!normalized) return null
+    const keyHash = hashToken(normalized)
+    const now = Date.now()
+    return this.adapter.transaction(() => {
+      const row = this.adapter.get<ShareKeyRow>(
+        'SELECT * FROM share_keys WHERE key_hash = ?',
+        [keyHash],
+      )
+      if (!row) return null
+      if (Number(row.revoked) === 1 || Number(row.expires_at) <= now) return null
+      if (row.max_uses !== null && row.max_uses !== undefined && Number(row.used_count) >= Number(row.max_uses)) {
+        return null
+      }
+      const ownerRow = this.adapter.get<UserRow>('SELECT * FROM users WHERE id = ?', [
+        Number(row.owner_user_id),
+      ])
+      if (!ownerRow) return null
+      this.adapter.run('UPDATE share_keys SET used_count = used_count + 1 WHERE id = ?', [
+        Number(row.id),
+      ])
+      return {
+        owner: hydrateUser(ownerRow),
+        label: String(row.label),
+        privacyMode: row.privacy_mode === 'FULL_SCHEDULE' ? 'FULL_SCHEDULE' : 'BUSY_ONLY',
+        expiresAt: Number(row.expires_at),
+      }
+    })
+  }
+
+  // ==================== 动态日历订阅链接（Webcal ICS） ====================
+
+  private encryptSecret(plain: string, secretSeed: string): string {
+    const key = createHash('sha256').update(secretSeed).digest()
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', key, iv)
+    const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
+    const tag = cipher.getAuthTag()
+    return Buffer.concat([iv, tag, encrypted]).toString('base64')
+  }
+
+  private decryptSecret(encoded: string, secretSeed: string): string | null {
+    try {
+      const buf = Buffer.from(encoded, 'base64')
+      if (buf.length < 28) return null
+      const key = createHash('sha256').update(secretSeed).digest()
+      const iv = buf.subarray(0, 12)
+      const tag = buf.subarray(12, 28)
+      const ciphertext = buf.subarray(28)
+      const decipher = createDecipheriv('aes-256-gcm', key, iv)
+      decipher.setAuthTag(tag)
+      return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+    } catch {
+      return null
+    }
+  }
+
+  getCalendarSubscription(
+    userId: number,
+    secretSeed: string,
+  ): { enabled: boolean; token: string | null; updatedAt: number | null } {
+    const row = this.adapter.get<{
+      token_encrypted: string
+      enabled: number
+      updated_at: number
+    }>('SELECT token_encrypted, enabled, updated_at FROM calendar_subscriptions WHERE user_id = ?', [
+      userId,
+    ])
+    if (!row || Number(row.enabled) !== 1) {
+      return { enabled: false, token: null, updatedAt: row ? Number(row.updated_at) : null }
+    }
+    const token = this.decryptSecret(String(row.token_encrypted), secretSeed)
+    if (!token) {
+      return { enabled: false, token: null, updatedAt: Number(row.updated_at) }
+    }
+    return { enabled: true, token, updatedAt: Number(row.updated_at) }
+  }
+
+  enableOrRotateCalendarSubscription(
+    userId: number,
+    secretSeed: string,
+    forceRotate: boolean,
+  ): { token: string; updatedAt: number } {
+    if (!forceRotate) {
+      const existing = this.getCalendarSubscription(userId, secretSeed)
+      if (existing.enabled && existing.token && existing.updatedAt) {
+        return { token: existing.token, updatedAt: existing.updatedAt }
+      }
+    }
+    const now = Date.now()
+    const rawToken = randomBytes(24).toString('base64url')
+    const tokenHash = hashToken(rawToken)
+    const tokenEncrypted = this.encryptSecret(rawToken, secretSeed)
+    this.adapter.run(
+      `INSERT INTO calendar_subscriptions (user_id, token_hash, token_encrypted, enabled, created_at, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         token_hash = excluded.token_hash,
+         token_encrypted = excluded.token_encrypted,
+         enabled = 1,
+         updated_at = excluded.updated_at`,
+      [userId, tokenHash, tokenEncrypted, now, now],
+    )
+    return { token: rawToken, updatedAt: now }
+  }
+
+  disableCalendarSubscription(userId: number): void {
+    this.adapter.run('DELETE FROM calendar_subscriptions WHERE user_id = ?', [userId])
+  }
+
+  findUserIdByCalendarToken(rawToken: string): number | null {
+    if (!rawToken || !/^[a-zA-Z0-9_-]{24,80}$/.test(rawToken)) return null
+    const row = this.adapter.get<{ user_id: number; enabled: number }>(
+      'SELECT user_id, enabled FROM calendar_subscriptions WHERE token_hash = ?',
+      [hashToken(rawToken)],
+    )
+    if (!row || Number(row.enabled) !== 1) return null
+    return Number(row.user_id)
   }
 
   close(): void {

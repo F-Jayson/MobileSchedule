@@ -29,18 +29,18 @@ class CloudAccountClientTest {
     @Test
     fun `buildMobileOidcStartUrl encodes PKCE code_challenge and preserves HTTPS origin`() {
         val url = client.buildMobileOidcStartUrl(
-            "https://schedule.fjayson.com/",
+            "https://kb.fjayson.com/",
             "abc_123-XYZ",
         )
         assertEquals(
-            "https://schedule.fjayson.com/api/auth/oidc/start?mode=mobile&code_challenge=abc_123-XYZ",
+            "https://kb.fjayson.com/api/auth/oidc/start?mode=mobile&code_challenge=abc_123-XYZ",
             url,
         )
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun `validateServerOrigin rejects non-local plain HTTP URLs`() {
-        client.validateServerOrigin("http://schedule.fjayson.com")
+        client.validateServerOrigin("http://kb.fjayson.com")
     }
 
     @Test
@@ -111,5 +111,57 @@ class CloudAccountClientTest {
         val unauthRes = client.getSyncMeta(origin, "tok_expired_123456789012345678901234")
         assertTrue(unauthRes.isFailure)
         assertTrue(unauthRes.exceptionOrNull() is CloudAuthUnauthorizedException)
+    }
+
+    @Test
+    fun `createShareKey and redeemShareKey parse privacy-safe peer slots`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setBody(
+                    """
+                    {
+                      "id": 9,
+                      "key": "KB-ABCD-2345-EFGH",
+                      "label": "小明",
+                      "privacyMode": "BUSY_ONLY",
+                      "expiresAt": 1800000000000
+                    }
+                    """.trimIndent(),
+                ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "ownerLabel": "小明",
+                      "semesterName": "2026-2027 学年第 1 学期",
+                      "privacyMode": "BUSY_ONLY",
+                      "arrangements": [
+                        {
+                          "name": "已排课",
+                          "dayOfWeek": 1,
+                          "startSection": 1,
+                          "endSection": 2,
+                          "weeks": [1, 2, 3]
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val origin = server.url("/").toString().trimEnd('/')
+        val created = client.createShareKey(origin, "tok_abcdefghijklmnopqrstuvwxyz123456", 60, "BUSY_ONLY", 5).getOrThrow()
+        assertEquals("KB-ABCD-2345-EFGH", created.key)
+        assertEquals("BUSY_ONLY", created.privacyMode)
+
+        val redeemed = client.redeemShareKey(origin, "KB-ABCD-2345-EFGH").getOrThrow()
+        assertEquals("小明", redeemed.ownerLabel)
+        assertEquals(1, redeemed.slots.size)
+        assertEquals("已排课", redeemed.slots[0].courseName)
+        assertEquals(setOf(1, 2, 3), redeemed.slots[0].weeks)
     }
 }

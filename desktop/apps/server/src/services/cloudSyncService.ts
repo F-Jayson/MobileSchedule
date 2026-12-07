@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import {
   formatMinutesToTimeHm,
   parseTimeHmToMinutes,
+  type CloudHistorySnapshotItem,
   type CloudSyncMeta,
   type CourseArrangement,
 } from '@fjnu-schedule/core'
@@ -106,6 +107,21 @@ export interface CloudScheduleSnapshot {
 const META_REVISION_KEY = 'cloud_sync_revision'
 const META_UPDATED_AT_KEY = 'cloud_sync_updated_at'
 const META_UPDATED_BY_KEY = 'cloud_sync_updated_by'
+const MAX_HISTORY_SNAPSHOTS = 12
+
+const HISTORY_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS cloud_history_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  revision INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  semester_count INTEGER NOT NULL,
+  total_courses INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cloud_history_created ON cloud_history_snapshots(created_at DESC);
+`
 
 function makeCourseKey(course: {
   name: string
@@ -205,11 +221,108 @@ export class CloudSyncService {
   private readonly suppressedWorkspaces = new WeakSet<UserWorkspace>()
 
   attachWorkspace(ws: UserWorkspace): void {
+    this.ensureHistoryTable(ws)
     ws.changeBus.subscribe((event) => {
       if (this.suppressedWorkspaces.has(ws)) return
       if (event.topic === 'settings') return
       this.bumpRevision(ws, 'web')
     })
+  }
+
+  private ensureHistoryTable(ws: UserWorkspace): void {
+    ws.db.exec(HISTORY_TABLE_DDL)
+  }
+
+  private recordHistorySnapshot(ws: UserWorkspace, label: string, snap: CloudScheduleSnapshot): CloudHistorySnapshotItem {
+    this.ensureHistoryTable(ws)
+    const now = Date.now()
+    const totalCourses = snap.semesters.reduce((acc, s) => acc + s.arrangements.length, 0)
+    const inserted = ws.db.run(
+      `INSERT INTO cloud_history_snapshots
+         (revision, label, updated_by, semester_count, total_courses, snapshot_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        snap.revision,
+        label,
+        snap.updatedBy,
+        snap.semesters.length,
+        totalCourses,
+        JSON.stringify({ formatVersion: 1, updatedBy: snap.updatedBy, semesters: snap.semesters }),
+        now,
+      ],
+    )
+    // 仅保留最新 MAX_HISTORY_SNAPSHOTS 条历史版本
+    ws.db.run(
+      `DELETE FROM cloud_history_snapshots
+       WHERE id NOT IN (
+         SELECT id FROM cloud_history_snapshots ORDER BY id DESC LIMIT ?
+       )`,
+      [MAX_HISTORY_SNAPSHOTS],
+    )
+    return {
+      id: inserted.lastInsertRowid,
+      revision: snap.revision,
+      label,
+      updatedBy: snap.updatedBy,
+      semesterCount: snap.semesters.length,
+      totalCourses,
+      createdAt: now,
+    }
+  }
+
+  listHistorySnapshots(ws: UserWorkspace): CloudHistorySnapshotItem[] {
+    this.ensureHistoryTable(ws)
+    const rows = ws.db.all<{
+      id: number
+      revision: number
+      label: string
+      updated_by: string
+      semester_count: number
+      total_courses: number
+      created_at: number
+    }>(
+      `SELECT id, revision, label, updated_by, semester_count, total_courses, created_at
+       FROM cloud_history_snapshots
+       ORDER BY id DESC
+       LIMIT ?`,
+      [MAX_HISTORY_SNAPSHOTS],
+    )
+    return rows.map((r) => ({
+      id: Number(r.id),
+      revision: Number(r.revision),
+      label: String(r.label),
+      updatedBy: String(r.updated_by),
+      semesterCount: Number(r.semester_count),
+      totalCourses: Number(r.total_courses),
+      createdAt: Number(r.created_at),
+    }))
+  }
+
+  createManualSnapshot(ws: UserWorkspace, label?: string): CloudHistorySnapshotItem {
+    const snap = this.exportSnapshot(ws)
+    const cleanLabel = label?.trim().slice(0, 60) || `手动备份 · v${snap.revision}`
+    return this.recordHistorySnapshot(ws, cleanLabel, snap)
+  }
+
+  restoreHistorySnapshot(ws: UserWorkspace, snapshotId: number): CloudSyncMeta {
+    this.ensureHistoryTable(ws)
+    const row = ws.db.get<{ snapshot_json: string; label: string }>(
+      'SELECT snapshot_json, label FROM cloud_history_snapshots WHERE id = ?',
+      [snapshotId],
+    )
+    if (!row) {
+      throw new Error('目标历史快照不存在或已被清理')
+    }
+    const current = this.exportSnapshot(ws)
+    if (current.semesters.length > 0) {
+      this.recordHistorySnapshot(ws, `回滚前自动备份 · v${current.revision}`, current)
+    }
+    const parsedPayload = JSON.parse(String(row.snapshot_json)) as Record<string, unknown>
+    return this.applySnapshot(
+      ws,
+      { ...parsedPayload, updatedBy: 'web-restore' },
+      { recordBeforeOverwrite: false },
+    )
   }
 
   bumpRevision(ws: UserWorkspace, updatedBy: string): { revision: number; updatedAt: number } {
@@ -377,12 +490,18 @@ export class CloudSyncService {
   applySnapshot(
     ws: UserWorkspace,
     rawBody: unknown,
+    options: { recordBeforeOverwrite?: boolean } = {},
   ): CloudSyncMeta {
     const parsed = CloudSyncPutBodySchema.parse(rawBody)
     const incomingHash = computeCanonicalHash(parsed.semesters)
     const currentSnap = this.exportSnapshot(ws)
     if (incomingHash === currentSnap.contentHash && currentSnap.revision > 0) {
       return this.getMeta(ws)
+    }
+
+    if (options.recordBeforeOverwrite !== false && currentSnap.semesters.length > 0) {
+      const sourceText = parsed.updatedBy === 'android' ? '手机同步前自动备份' : '同步覆盖前自动备份'
+      this.recordHistorySnapshot(ws, `${sourceText} · v${currentSnap.revision}`, currentSnap)
     }
 
     const now = Date.now()

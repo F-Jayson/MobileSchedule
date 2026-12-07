@@ -88,11 +88,17 @@ class CloudAccountStore @Inject constructor(
     }
 
     private fun readConfig(): CloudAccountConfig {
-        val origin = prefs.getString(KEY_SERVER_ORIGIN, CloudAccountConfig.DEFAULT_SERVER_ORIGIN)
+        val rawOrigin = prefs.getString(KEY_SERVER_ORIGIN, CloudAccountConfig.DEFAULT_SERVER_ORIGIN)
             ?.trim()
             ?.trimEnd('/')
             ?.ifBlank { CloudAccountConfig.DEFAULT_SERVER_ORIGIN }
             ?: CloudAccountConfig.DEFAULT_SERVER_ORIGIN
+        val origin = if (rawOrigin.equals(LEGACY_PLACEHOLDER_ORIGIN, ignoreCase = true)) {
+            prefs.edit().putString(KEY_SERVER_ORIGIN, CloudAccountConfig.DEFAULT_SERVER_ORIGIN).apply()
+            CloudAccountConfig.DEFAULT_SERVER_ORIGIN
+        } else {
+            rawOrigin
+        }
         val token = prefs.getString(KEY_SESSION_TOKEN, "").orEmpty()
         val userId = prefs.getLong(KEY_USER_ID, -1L)
         val user = if (token.isNotBlank() && userId > 0L) {
@@ -121,6 +127,7 @@ class CloudAccountStore @Inject constructor(
 
     companion object {
         private const val PREFS_NAME = "cloud_account_prefs"
+        private const val LEGACY_PLACEHOLDER_ORIGIN = "https://schedule.fjayson.com"
         private const val KEY_SERVER_ORIGIN = "server_origin"
         private const val KEY_SESSION_TOKEN = "session_token"
         private const val KEY_USER_ID = "user_id"

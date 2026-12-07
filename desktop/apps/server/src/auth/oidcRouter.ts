@@ -85,7 +85,7 @@ export function createKeycloakOidcAdapter(settings: OidcConfig): OidcProviderAda
         typeof claims.email === 'string' && emailVerified
           ? z.string().email().max(190).safeParse(claims.email.trim().toLowerCase())
           : null
-      const displayName = [claims.name, claims.preferred_username].find(
+      const displayName = [claims.nickname, claims.name, claims.preferred_username].find(
         (v): v is string => typeof v === 'string' && v.trim().length > 0,
       )
       const nickname = Array.from(displayName?.replace(/\p{Cc}/gu, '').trim() || '统一账号用户')

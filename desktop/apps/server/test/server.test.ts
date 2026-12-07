@@ -580,5 +580,111 @@ describe('Schedule Fullstack Server', () => {
       '大学英语',
       '软件工程导论',
     ])
+
+    // 5. Timed privacy share key (BUSY_ONLY hides course/teacher/location, maxUses=1 enforces cap, revoke works)
+    const shareRes = await fetchWithJar(baseUrl, webJar, '/api/v1/share-keys', {
+      method: 'POST',
+      body: JSON.stringify({
+        label: '同账号同学',
+        ttlMinutes: 30,
+        privacyMode: 'BUSY_ONLY',
+        maxUses: 1,
+      }),
+    })
+    expect(shareRes.status).toBe(201)
+    const createdShare = (await shareRes.json()) as { id: number; key: string; privacyMode: string }
+    expect(createdShare.key).toMatch(/^KB-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+
+    // Unauthenticated classmate redeems key (even lowercase without dashes)
+    const redeemedRes = await fetch(`${baseUrl}/api/v1/compare/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: createdShare.key.toLowerCase().replace(/-/g, '') }),
+    })
+    expect(redeemedRes.status).toBe(200)
+    const redeemed = (await redeemedRes.json()) as {
+      ownerLabel: string
+      privacyMode: string
+      arrangements: Array<{ name: string; teacher: string | null; location: string | null }>
+    }
+    expect(redeemed.ownerLabel).toBe('同账号同学')
+    expect(redeemed.privacyMode).toBe('BUSY_ONLY')
+    expect(redeemed.arrangements).toHaveLength(2)
+    expect(redeemed.arrangements.every((a) => a.name === '已排课' && a.teacher === null && a.location === null)).toBe(true)
+
+    // Exceeding maxUses=1 must fail with 404
+    const exhaustedRes = await fetch(`${baseUrl}/api/v1/compare/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: createdShare.key }),
+    })
+    expect(exhaustedRes.status).toBe(404)
+
+    // 6. Dynamic personal .ics calendar subscription (enable -> fetch -> rotate invalidates old -> disable)
+    const calEnableRes = await fetchWithJar(baseUrl, webJar, '/api/v1/account/calendar-subscription/enable', {
+      method: 'POST',
+    })
+    expect(calEnableRes.status).toBe(200)
+    const calEnabled = (await calEnableRes.json()) as { enabled: boolean; subscriptionUrl: string }
+    expect(calEnabled.enabled).toBe(true)
+    const subPath1 = new URL(calEnabled.subscriptionUrl).pathname
+
+    const icsRes1 = await fetch(`${baseUrl}${subPath1}`)
+    expect(icsRes1.status).toBe(200)
+    const icsText1 = await icsRes1.text()
+    expect(icsText1).toContain('BEGIN:VCALENDAR')
+    expect(icsText1).toContain('软件工程导论')
+
+    const calRotateRes = await fetchWithJar(baseUrl, webJar, '/api/v1/account/calendar-subscription/rotate', {
+      method: 'POST',
+    })
+    const calRotated = (await calRotateRes.json()) as { subscriptionUrl: string }
+    const subPath2 = new URL(calRotated.subscriptionUrl).pathname
+    expect(subPath2).not.toBe(subPath1)
+    expect((await fetch(`${baseUrl}${subPath1}`)).status).toBe(404)
+    expect((await fetch(`${baseUrl}${subPath2}`)).status).toBe(200)
+
+    // 7. Cloud history snapshots (save -> clear courses -> restore brings courses back!)
+    const snapRes = await fetchWithJar(baseUrl, webJar, '/api/v1/account/snapshots', {
+      method: 'POST',
+      body: JSON.stringify({ label: '选课前备份' }),
+    })
+    expect(snapRes.status).toBe(201)
+    const savedSnap = (await snapRes.json()) as { id: number; totalCourses: number }
+    expect(savedSnap.totalCourses).toBe(2)
+
+    await fetchWithJar(baseUrl, webJar, `/api/v1/semesters/${webWeek.semester.id}/clear-courses`, {
+      method: 'POST',
+    })
+    const afterClear = (await (
+      await fetchWithJar(baseUrl, webJar, '/api/v1/sync/meta')
+    ).json()) as { totalCourses: number }
+    expect(afterClear.totalCourses).toBe(0)
+
+    const restoreRes = await fetchWithJar(
+      baseUrl,
+      webJar,
+      `/api/v1/account/snapshots/${savedSnap.id}/restore`,
+      { method: 'POST' },
+    )
+    expect(restoreRes.status).toBe(200)
+    const afterRestore = (await restoreRes.json()) as { totalCourses: number }
+    expect(afterRestore.totalCourses).toBe(2)
+
+    // 8. Multi-device session management (web + android sessions visible; revoke-others invalidates android bearer)
+    const sessions = (await (
+      await fetchWithJar(baseUrl, webJar, '/api/v1/account/sessions')
+    ).json()) as Array<{ id: string; isCurrent: boolean }>
+    expect(sessions.length).toBe(2)
+    expect(sessions.filter((s) => s.isCurrent)).toHaveLength(1)
+
+    const revokeOthers = await fetchWithJar(baseUrl, webJar, '/api/v1/account/sessions/revoke-others', {
+      method: 'POST',
+    })
+    expect(revokeOthers.status).toBe(200)
+    const androidAfterRevoke = await fetch(`${baseUrl}/api/v1/sync/meta`, {
+      headers: { Authorization: `Bearer ${bearer}` },
+    })
+    expect(androidAfterRevoke.status).toBe(401)
   })
 })

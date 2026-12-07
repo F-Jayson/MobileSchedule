@@ -1,13 +1,20 @@
 import type {
   AuthSessionStatus,
   AuthUser,
+  CalendarSubscriptionStatus,
   CampusSnapshot,
   ClassArchiveLoadInfo,
+  CloudHistorySnapshotItem,
   CloudSyncMeta,
   ForecastSourceInfo,
+  RedeemedShareSchedule,
   RuntimeCapabilities,
   ScheduleChangeEvent,
   ScheduleChangeTopic,
+  ShareKeyCreated,
+  ShareKeyPrivacyMode,
+  ShareKeySummary,
+  UserSessionSummary,
 } from '@fjnu-schedule/core'
 import type { ScheduleWebApi } from '../types/scheduleApi'
 
@@ -95,6 +102,75 @@ function pickLocalTextFile(accept: string): Promise<{ name: string; text: string
 export const webSyncApi = {
   getMeta(): Promise<CloudSyncMeta> {
     return requestJson<CloudSyncMeta>('/api/v1/sync/meta')
+  },
+}
+
+export const webAccountApi = {
+  listShareKeys(): Promise<ShareKeySummary[]> {
+    return requestJson<ShareKeySummary[]>('/api/v1/share-keys')
+  },
+  createShareKey(input: {
+    label?: string
+    ttlMinutes: number
+    privacyMode: ShareKeyPrivacyMode
+    maxUses?: number | null
+  }): Promise<ShareKeyCreated> {
+    return requestJson<ShareKeyCreated>('/api/v1/share-keys', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+  revokeShareKey(shareKeyId: number): Promise<{ ok: boolean }> {
+    return requestJson(`/api/v1/share-keys/${shareKeyId}`, { method: 'DELETE' })
+  },
+  redeemShareKey(key: string): Promise<RedeemedShareSchedule> {
+    return requestJson<RedeemedShareSchedule>('/api/v1/compare/redeem', {
+      method: 'POST',
+      body: JSON.stringify({ key }),
+    })
+  },
+  getCalendarSubscription(): Promise<CalendarSubscriptionStatus> {
+    return requestJson<CalendarSubscriptionStatus>('/api/v1/account/calendar-subscription')
+  },
+  enableCalendarSubscription(): Promise<CalendarSubscriptionStatus> {
+    return requestJson<CalendarSubscriptionStatus>('/api/v1/account/calendar-subscription/enable', {
+      method: 'POST',
+    })
+  },
+  rotateCalendarSubscription(): Promise<CalendarSubscriptionStatus> {
+    return requestJson<CalendarSubscriptionStatus>('/api/v1/account/calendar-subscription/rotate', {
+      method: 'POST',
+    })
+  },
+  disableCalendarSubscription(): Promise<CalendarSubscriptionStatus> {
+    return requestJson<CalendarSubscriptionStatus>('/api/v1/account/calendar-subscription', {
+      method: 'DELETE',
+    })
+  },
+  listHistorySnapshots(): Promise<CloudHistorySnapshotItem[]> {
+    return requestJson<CloudHistorySnapshotItem[]>('/api/v1/account/snapshots')
+  },
+  createHistorySnapshot(label?: string): Promise<CloudHistorySnapshotItem> {
+    return requestJson<CloudHistorySnapshotItem>('/api/v1/account/snapshots', {
+      method: 'POST',
+      body: JSON.stringify({ label }),
+    })
+  },
+  restoreHistorySnapshot(snapshotId: number): Promise<CloudSyncMeta> {
+    return requestJson<CloudSyncMeta>(`/api/v1/account/snapshots/${snapshotId}/restore`, {
+      method: 'POST',
+    })
+  },
+  listSessions(): Promise<UserSessionSummary[]> {
+    return requestJson<UserSessionSummary[]>('/api/v1/account/sessions')
+  },
+  revokeSession(sessionId: string): Promise<{ ok: boolean }> {
+    return requestJson(`/api/v1/account/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    })
+  },
+  revokeOtherSessions(): Promise<{ ok: boolean; revoked: number }> {
+    return requestJson('/api/v1/account/sessions/revoke-others', { method: 'POST' })
   },
 }
 

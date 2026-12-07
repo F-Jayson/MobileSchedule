@@ -403,4 +403,58 @@ export interface CloudSyncMeta {
   totalCourses: number
 }
 
+export type ShareKeyPrivacyMode = 'BUSY_ONLY' | 'FULL_SCHEDULE'
+
+export interface ShareKeySummary {
+  id: number
+  label: string
+  keyPreview: string
+  privacyMode: ShareKeyPrivacyMode
+  maxUses: number | null
+  usedCount: number
+  expiresAt: number
+  revoked: boolean
+  createdAt: number
+}
+
+export interface ShareKeyCreated extends ShareKeySummary {
+  key: string
+}
+
+export interface RedeemedShareSchedule {
+  ownerLabel: string
+  semesterName: string
+  privacyMode: ShareKeyPrivacyMode
+  totalWeeks: number
+  totalSections: number
+  arrangements: CourseArrangement[]
+  expiresAt: number
+}
+
+export interface CalendarSubscriptionStatus {
+  enabled: boolean
+  subscriptionUrl: string | null
+  updatedAt: number | null
+}
+
+export interface CloudHistorySnapshotItem {
+  id: number
+  revision: number
+  label: string
+  updatedBy: string
+  semesterCount: number
+  totalCourses: number
+  createdAt: number
+}
+
+export interface UserSessionSummary {
+  id: string
+  isCurrent: boolean
+  userAgent: string | null
+  ip: string | null
+  createdAt: number
+  expiresAt: number
+}
+
+
 

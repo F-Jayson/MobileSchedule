@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -30,6 +31,29 @@ data class MobileLoginResult(
     val user: CloudAccountUser,
 )
 
+data class CreatedShareKeyResult(
+    val id: Long,
+    val key: String,
+    val label: String,
+    val privacyMode: String,
+    val expiresAt: Long,
+)
+
+data class RedeemedShareSlot(
+    val courseName: String,
+    val dayOfWeek: Int,
+    val startSection: Int,
+    val endSection: Int,
+    val weeks: Set<Int>,
+)
+
+data class RedeemedShareScheduleResult(
+    val ownerLabel: String,
+    val semesterName: String,
+    val privacyMode: String,
+    val slots: List<RedeemedShareSlot>,
+)
+
 @Singleton
 class CloudAccountClient @Inject constructor() {
 
@@ -45,7 +69,7 @@ class CloudAccountClient @Inject constructor() {
     fun validateServerOrigin(rawOrigin: String): String {
         val trimmed = rawOrigin.trim().trimEnd('/')
         val uri = runCatching { URI(trimmed) }.getOrNull()
-            ?: throw IllegalArgumentException("服务器地址格式无效，请填写如 https://schedule.fjayson.com")
+            ?: throw IllegalArgumentException("服务器地址格式无效，请填写如 https://kb.fjayson.com")
         val scheme = uri.scheme?.lowercase()
         val host = uri.host?.lowercase() ?: throw IllegalArgumentException("服务器地址缺少域名")
         val isLocalDebug = BuildConfig.DEBUG && (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2")
@@ -151,6 +175,90 @@ class CloudAccountClient @Inject constructor() {
                     .build()
                 val root = executeJsonRequest(req)
                 parseSyncMeta(root)
+            }
+        }
+
+    suspend fun createShareKey(
+        rawOrigin: String,
+        token: String,
+        ttlMinutes: Int = 60,
+        privacyMode: String = "BUSY_ONLY",
+        maxUses: Int? = 5,
+        label: String? = null,
+    ): Result<CreatedShareKeyResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val origin = validateServerOrigin(rawOrigin)
+            val body = buildJsonObject {
+                if (!label.isNullOrBlank()) put("label", label.trim())
+                put("ttlMinutes", ttlMinutes)
+                put("privacyMode", privacyMode)
+                if (maxUses != null) put("maxUses", maxUses)
+            }.toString()
+            val req = Request.Builder()
+                .url("$origin/api/v1/share-keys")
+                .header("Authorization", "Bearer $token")
+                .post(body.toRequestBody(jsonMediaType))
+                .build()
+            val root = executeJsonRequest(req)
+            CreatedShareKeyResult(
+                id = root["id"]?.jsonPrimitive?.longOrNull ?: 0L,
+                key = root["key"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("服务器未返回限时比对密钥"),
+                label = root["label"]?.jsonPrimitive?.contentOrNull ?: "我",
+                privacyMode = root["privacyMode"]?.jsonPrimitive?.contentOrNull ?: "BUSY_ONLY",
+                expiresAt = root["expiresAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }
+    }
+
+    suspend fun revokeShareKey(rawOrigin: String, token: String, shareKeyId: Long): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val origin = validateServerOrigin(rawOrigin)
+                val req = Request.Builder()
+                    .url("$origin/api/v1/share-keys/$shareKeyId")
+                    .header("Authorization", "Bearer $token")
+                    .delete()
+                    .build()
+                executeJsonRequest(req)
+                Unit
+            }
+        }
+
+    suspend fun redeemShareKey(rawOrigin: String, key: String): Result<RedeemedShareScheduleResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val origin = validateServerOrigin(rawOrigin)
+                val body = buildJsonObject { put("key", key.trim()) }.toString()
+                val req = Request.Builder()
+                    .url("$origin/api/v1/compare/redeem")
+                    .post(body.toRequestBody(jsonMediaType))
+                    .build()
+                val root = executeJsonRequest(req)
+                val ownerLabel = root["ownerLabel"]?.jsonPrimitive?.contentOrNull ?: "同学"
+                val semesterName = root["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val privacyMode = root["privacyMode"]?.jsonPrimitive?.contentOrNull ?: "BUSY_ONLY"
+                val slots = root["arrangements"]?.jsonArray.orEmpty().mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "已排课"
+                    val day = obj["dayOfWeek"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                    val start = obj["startSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                    val end = obj["endSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                    val weeks = obj["weeks"]?.jsonArray.orEmpty()
+                        .mapNotNull { it.jsonPrimitive.intOrNull }
+                        .toSet()
+                    if (day in 1..7 && start >= 1 && end >= start && weeks.isNotEmpty()) {
+                        RedeemedShareSlot(name, day, start, end, weeks)
+                    } else {
+                        null
+                    }
+                }
+                RedeemedShareScheduleResult(
+                    ownerLabel = ownerLabel,
+                    semesterName = semesterName,
+                    privacyMode = privacyMode,
+                    slots = slots,
+                )
             }
         }
 

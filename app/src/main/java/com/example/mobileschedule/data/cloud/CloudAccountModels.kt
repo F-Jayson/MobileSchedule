@@ -26,7 +26,7 @@ data class CloudAccountConfig(
         get() = serverOrigin.trim().trimEnd('/')
 
     companion object {
-        const val DEFAULT_SERVER_ORIGIN = "https://schedule.fjayson.com"
+        const val DEFAULT_SERVER_ORIGIN = "https://kb.fjayson.com"
     }
 }
 
