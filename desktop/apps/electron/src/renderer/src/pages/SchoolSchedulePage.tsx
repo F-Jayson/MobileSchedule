@@ -234,15 +234,17 @@ export function SchoolSchedulePage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handlePickFile()}
-          className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:opacity-95"
-          style={{ backgroundColor: 'var(--brand-primary)' }}
-        >
-          <FileJson className="h-4 w-4" />
-          <span>{archiveInfo ? '切换全校课表 (.jsonl)' : '加载全校课表 (.jsonl)'}</span>
-        </button>
+        {(window.scheduleApi?.capabilities?.canManageCampusArchive ?? true) && (
+          <button
+            type="button"
+            onClick={() => void handlePickFile()}
+            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:opacity-95"
+            style={{ backgroundColor: 'var(--brand-primary)' }}
+          >
+            <FileJson className="h-4 w-4" />
+            <span>{archiveInfo ? '切换全校课表 (.jsonl)' : '加载全校课表 (.jsonl)'}</span>
+          </button>
+        )}
       </div>
 
       {statusMessage && (

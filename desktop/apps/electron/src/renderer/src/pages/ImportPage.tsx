@@ -29,6 +29,10 @@ export function ImportPage() {
   const { setActiveTab } = useAppStore()
   const defaultTerm = currentZhengfangTerm()
 
+  const supportsZhengfangWindow =
+    window.scheduleApi?.capabilities?.supportsZhengfangWindow ?? true
+  const canManageCampusArchive =
+    window.scheduleApi?.capabilities?.canManageCampusArchive ?? true
   const [importMode, setImportMode] = useState<'class_jsonl' | 'zhengfang_online'>('class_jsonl')
   const [targetSemesterId, setTargetSemesterId] = useState<number>(
     activeWeek?.semester.id ?? semesters[0]?.id ?? 0,
@@ -37,7 +41,7 @@ export function ImportPage() {
   const [term, setTerm] = useState<1 | 2>(defaultTerm.term)
   const [windowOpened, setWindowOpened] = useState(false)
   const [rawJsonInput, setRawJsonInput] = useState('')
-  const [showOfflinePaste, setShowOfflinePaste] = useState(false)
+  const [showOfflinePaste, setShowOfflinePaste] = useState(!supportsZhengfangWindow)
 
   // 全校班级课表 JSONL 状态
   const [archiveInfo, setArchiveInfo] = useState<ClassArchiveLoadInfo | null>(null)
@@ -226,7 +230,7 @@ export function ImportPage() {
             }
           >
             <DownloadCloud className="h-4 w-4" />
-            正方教务在线登录导入
+            {supportsZhengfangWindow ? '正方教务在线登录导入' : '正方课表 JSON 导入'}
           </button>
         </div>
 
@@ -279,20 +283,24 @@ export function ImportPage() {
               <h2 className="text-sm font-semibold">1. 加载抓取的全校班级课表（timetables-*.jsonl）</h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 {archiveInfo
-                  ? `已加载 ${archiveInfo.totalClasses} 个班级（其中 ${archiveInfo.classesWithCourses} 个班级有排课）· ${archiveInfo.filePath}`
-                  : '选择 zfn_api 生成的 timetables-2026-1.jsonl 后即可按学院/专业/班级搜索并一键导入'}
+                  ? `已加载 ${archiveInfo.totalClasses} 个班级（其中 ${archiveInfo.classesWithCourses} 个班级有排课）· ${archiveInfo.sourceName ?? archiveInfo.filePath}`
+                  : canManageCampusArchive
+                    ? '选择 zfn_api 生成的 timetables-2026-1.jsonl 后即可按学院/专业/班级搜索并一键导入'
+                    : '全校班级课表由站点管理员统一维护，当前尚未上传本学期档案，请稍后再试或切换至「正方课表 JSON 导入」'}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handlePickClassJsonl()}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium text-white"
-              style={{ backgroundColor: 'var(--brand-primary)' }}
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              {archiveInfo ? '更换 JSONL 文件' : '选择 timetables-*.jsonl'}
-            </button>
+            {canManageCampusArchive && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handlePickClassJsonl()}
+                className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium text-white"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                {archiveInfo ? '更换 JSONL 文件' : '选择 timetables-*.jsonl'}
+              </button>
+            )}
           </div>
 
           {archiveInfo && (
@@ -364,9 +372,15 @@ export function ImportPage() {
           <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
             <div>
-              <div className="font-semibold">安全隔离会话 · 绝不接触或保存学号密码</div>
+              <div className="font-semibold">
+                {supportsZhengfangWindow
+                  ? '安全隔离会话 · 绝不接触或保存学号密码'
+                  : '隐私优先 · 网页端绝不收集或中转你的教务学号密码'}
+              </div>
               <p className="mt-0.5 leading-relaxed opacity-90">
-                登录窗口使用独立内存分区并强制 HTTPS 校验证书，仅在你本人完成正方教务登录后读取选定学期的课表 JSON；导入完成或关闭窗口即刻销毁全部 Cookie 与会话缓存。
+                {supportsZhengfangWindow
+                  ? '登录窗口使用独立内存分区并强制 HTTPS 校验证书，仅在你本人完成正方教务登录后读取选定学期的课表 JSON；导入完成或关闭窗口即刻销毁全部 Cookie 与会话缓存。'
+                  : '受浏览器同源安全策略保护，网页版不会代登教务系统。你可以直接从上方「全校班级课表」一键导入，或在浏览器登录正方教务后复制课表接口 xskbcx_cxXsKb.html 返回的 JSON 粘贴到下方解析。'}
               </p>
             </div>
           </div>
@@ -417,25 +431,29 @@ export function ImportPage() {
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleOpenWindow()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                {windowOpened ? '聚焦正方登录窗口' : '打开正方教务登录窗口'}
-              </button>
+              {supportsZhengfangWindow && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenWindow()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    {windowOpened ? '聚焦正方登录窗口' : '打开正方教务登录窗口'}
+                  </button>
 
-              <button
-                type="button"
-                disabled={busy || !windowOpened}
-                onClick={() => void handleReadFromWindow()}
-                className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-white shadow-xs disabled:opacity-45"
-                style={{ backgroundColor: 'var(--brand-primary)' }}
-              >
-                <DownloadCloud className="h-3.5 w-3.5" />
-                {busy ? '正在读取课表...' : '已完成登录，读取该学期课表'}
-              </button>
+                  <button
+                    type="button"
+                    disabled={busy || !windowOpened}
+                    onClick={() => void handleReadFromWindow()}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-white shadow-xs disabled:opacity-45"
+                    style={{ backgroundColor: 'var(--brand-primary)' }}
+                  >
+                    <DownloadCloud className="h-3.5 w-3.5" />
+                    {busy ? '正在读取课表...' : '已完成登录，读取该学期课表'}
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -443,7 +461,7 @@ export function ImportPage() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 <FileJson className="h-3.5 w-3.5" />
-                离线粘贴正方 kbList JSON
+                {supportsZhengfangWindow ? '离线粘贴正方 kbList JSON' : '粘贴或上传正方 kbList JSON'}
               </button>
             </div>
 

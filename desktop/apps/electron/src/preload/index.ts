@@ -22,6 +22,7 @@ import type {
   IndexedRoomDetail,
   IndexedRoomSummary,
   RoomIndexOverview,
+  RuntimeCapabilities,
   ScheduleChangeEvent,
   ScheduleChangeTopic,
   ScheduleOverride,
@@ -37,6 +38,7 @@ import type {
 } from '@fjnu-schedule/core'
 
 export interface ScheduleDesktopApi {
+  capabilities?: RuntimeCapabilities
   getBootstrap(): Promise<AppBootstrapInfo>
   checkDatabaseHealth(): Promise<DatabaseHealthReport>
   pingChangeBus(topic: ScheduleChangeTopic): Promise<ScheduleChangeEvent>

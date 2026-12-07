@@ -363,3 +363,34 @@ export interface ClassArchiveLoadInfo {
   sourceName?: string
   persisted?: boolean
 }
+
+export type UserRole = 'user' | 'admin'
+
+export interface AuthUser {
+  id: number
+  issuer: string
+  subject: string
+  nickname: string
+  email: string | null
+  role: UserRole
+  createdAt: number
+  lastLoginAt: number
+}
+
+export interface AuthSessionStatus {
+  authenticated: boolean
+  user: AuthUser | null
+  oidcConfigured: boolean
+  oidcIssuer: string | null
+  accountCenterUrl: string | null
+  devLoginEnabled: boolean
+}
+
+export interface RuntimeCapabilities {
+  runtime: 'electron' | 'web'
+  supportsZhengfangWindow: boolean
+  supportsDesktopWidget: boolean
+  supportsWebDav: boolean
+  canManageCampusArchive: boolean
+}
+

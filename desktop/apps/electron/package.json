@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@fjnu-schedule/core": "workspace:*",
+    "@fjnu-schedule/storage": "workspace:*",
     "better-sqlite3": "^11.9.1",
     "lucide-react": "^0.487.0",
     "sql.js": "^1.13.0",

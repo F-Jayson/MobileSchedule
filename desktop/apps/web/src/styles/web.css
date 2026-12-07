@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@source "../../../electron/src/renderer/src";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --brand-primary: #2563eb;
+  --brand-soft: #eff6ff;
+}
+
+[data-theme-color="fjnu-crimson"] {
+  --brand-primary: #be123c;
+  --brand-soft: #fff1f2;
+}
+
+[data-theme-color="star-teal"] {
+  --brand-primary: #08796f;
+  --brand-soft: #f0fdfa;
+}
+
+[data-theme-color="dusk-violet"] {
+  --brand-primary: #7c3aed;
+  --brand-soft: #f5f3ff;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}

@@ -25,6 +25,9 @@ export function SettingsPage() {
   const { bootstrap, dbHealth, setDbHealth } = useAppStore()
   const { semesters, activeWeek, refreshAll } = useScheduleStore()
 
+  const supportsDesktopWidget =
+    window.scheduleApi?.capabilities?.supportsDesktopWidget ?? true
+  const isWebRuntime = window.scheduleApi?.capabilities?.runtime === 'web'
   const activeSemesterId = activeWeek?.semester.id ?? null
   const [editingSemester, setEditingSemester] = useState<Semester | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
@@ -306,13 +309,13 @@ export function SettingsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {sectionTimes.map((slot, idx) => (
                 <div
                   key={slot.section}
-                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  className="flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
                 >
-                  <span className="w-9 shrink-0 font-medium text-slate-500">第{slot.section}节</span>
+                  <span className="w-10 shrink-0 font-medium text-slate-500">第{slot.section}节</span>
                   <input
                     type="time"
                     value={slot.start}
@@ -321,9 +324,9 @@ export function SettingsPage() {
                       next[idx] = { ...slot, start: e.target.value }
                       setSectionTimes(next)
                     }}
-                    className="w-full bg-transparent font-mono text-[11px] outline-none"
+                    className="min-w-0 flex-1 bg-transparent font-mono text-[11px] outline-none"
                   />
-                  <span>-</span>
+                  <span className="shrink-0 text-slate-400">-</span>
                   <input
                     type="time"
                     value={slot.end}
@@ -332,7 +335,7 @@ export function SettingsPage() {
                       next[idx] = { ...slot, end: e.target.value }
                       setSectionTimes(next)
                     }}
-                    className="w-full bg-transparent font-mono text-[11px] outline-none"
+                    className="min-w-0 flex-1 bg-transparent font-mono text-[11px] outline-none"
                   />
                 </div>
               ))}
@@ -358,16 +361,18 @@ export function SettingsPage() {
         )}
       </section>
 
-      {/* 桌面挂件、托盘与课前提醒 */}
-      <DesktopFeaturesCard />
+      {/* 桌面挂件、托盘与课前提醒（仅 Electron 桌面端展示） */}
+      {supportsDesktopWidget && <DesktopFeaturesCard />}
 
       {/* WebDAV 云备份同步 */}
       <WebDavSyncCard />
 
-      {/* 运行环境与本地 SQLite 引擎诊断 */}
+      {/* 运行环境与存储引擎诊断 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold">桌面引擎与存储状态</h2>
+          <h2 className="text-sm font-semibold">
+            {isWebRuntime ? '云端服务与存储状态' : '桌面引擎与存储状态'}
+          </h2>
           <button
             type="button"
             onClick={async () => {
@@ -395,9 +400,13 @@ export function SettingsPage() {
             <Activity className="h-4 w-4 text-emerald-600" />
             <div>
               <div className="font-medium">
-                Electron {bootstrap?.electronVersion ?? '-'} · Node {bootstrap?.nodeVersion ?? '-'}
+                {isWebRuntime
+                  ? `Web 全栈服务 · Node ${bootstrap?.nodeVersion ?? '-'}`
+                  : `Electron ${bootstrap?.electronVersion ?? '-'} · Node ${bootstrap?.nodeVersion ?? '-'}`}
               </div>
-              <div className="text-slate-500">Chromium {bootstrap?.chromeVersion ?? '-'}</div>
+              <div className="text-slate-500">
+                {isWebRuntime ? '数据按统一账号独立持久化' : `Chromium ${bootstrap?.chromeVersion ?? '-'}`}
+              </div>
             </div>
           </div>
         </div>

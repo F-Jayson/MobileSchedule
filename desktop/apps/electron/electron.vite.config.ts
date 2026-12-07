@@ -7,7 +7,7 @@ export default defineConfig({
   main: {
     plugins: [
       externalizeDepsPlugin({
-        exclude: ['@fjnu-schedule/core', 'zod'],
+        exclude: ['@fjnu-schedule/core', '@fjnu-schedule/storage', 'zod'],
       }),
     ],
   },

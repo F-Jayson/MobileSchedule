@@ -44,7 +44,9 @@ export function WebDavSyncCard() {
           <div>
             <h2 className="text-base font-semibold">WebDAV 云备份同步</h2>
             <p className="text-xs text-slate-500">
-              主进程直连（支持坚果云等标准 WebDAV），密码由操作系统凭据库（DPAPI / Keychain）加密保护
+              {window.scheduleApi?.capabilities?.runtime === 'web'
+                ? '服务端安全中转（免浏览器 CORS，支持坚果云等标准 HTTPS WebDAV），凭据经 AES-256-GCM 加密存储'
+                : '主进程直连（支持坚果云等标准 WebDAV），密码由操作系统凭据库（DPAPI / Keychain）加密保护'}
             </p>
           </div>
         </div>

@@ -323,29 +323,31 @@ export function ForecastSchedulePage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {sourceInfo?.isCustomReference && (
+        {(window.scheduleApi?.capabilities?.canManageCampusArchive ?? true) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {sourceInfo?.isCustomReference && (
+              <button
+                type="button"
+                onClick={() => void handleClearReferenceArchive()}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                切回主档案
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void handleClearReferenceArchive()}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              onClick={() => void handlePickReferenceArchive()}
+              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:opacity-95"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              切回主档案
+              <FileJson className="h-4 w-4" />
+              <span>
+                {sourceInfo?.loaded ? '另选历史学期档案 (.jsonl)' : '加载历史课表 (.jsonl)'}
+              </span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void handlePickReferenceArchive()}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:opacity-95"
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-          >
-            <FileJson className="h-4 w-4" />
-            <span>
-              {sourceInfo?.loaded ? '另选历史学期档案 (.jsonl)' : '加载历史课表 (.jsonl)'}
-            </span>
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {statusMessage && (

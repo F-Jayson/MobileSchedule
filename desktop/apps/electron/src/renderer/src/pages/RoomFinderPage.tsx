@@ -104,28 +104,32 @@ export function RoomFinderPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handlePickSnapshot()}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-          >
-            <FolderOpen className="h-3.5 w-3.5" />
-            {busy ? '导入中...' : '选择快照 JSON'}
-          </button>
-          {snapshot && (
-            <button
-              type="button"
-              onClick={async () => {
-                await window.scheduleApi?.clearCampusSnapshot()
-                setSnapshot(null)
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:hover:bg-rose-950/40"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              清除
-            </button>
+          {(window.scheduleApi?.capabilities?.canManageCampusArchive ?? true) && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handlePickSnapshot()}
+                className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                {busy ? '导入中...' : '选择快照 JSON'}
+              </button>
+              {snapshot && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await window.scheduleApi?.clearCampusSnapshot()
+                    setSnapshot(null)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:hover:bg-rose-950/40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  清除
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

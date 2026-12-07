@@ -1,0 +1,704 @@
+import { Router, type NextFunction, type Request, type Response } from 'express'
+import {
+  FJNU_DEFAULT_TOTAL_SECTIONS,
+  convertClassEntryToParsedSchedule,
+  generateSemesterIcs,
+  parseZhengfangKbListResponse,
+  type AppBootstrapInfo,
+  type AuthUser,
+  type CampusSnapshot,
+  type ClassArchiveLoadInfo,
+  type DatabaseHealthReport,
+  type ForecastSourceInfo,
+  type RoomIndexOverview,
+} from '@fjnu-schedule/core'
+import {
+  CampusSnapshotStore,
+  ClassTimetableArchiveService,
+  DesktopPreferencesSchema,
+} from '@fjnu-schedule/storage'
+import { z, ZodError } from 'zod'
+import { readCookie, resolveAuthCookieNames } from '../auth/oidcRouter.js'
+import type { ServerConfig } from '../config.js'
+import type { AuthDatabase } from '../db/authDatabase.js'
+import type { UserWorkspace, UserWorkspaceManager } from '../services/userWorkspaceManager.js'
+
+declare global {
+  namespace Express {
+    interface Request {
+      authUser?: AuthUser | null
+    }
+  }
+}
+
+const PositiveIdSchema = z.coerce.number().int().positive()
+const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const TimeHmSchema = z.string().regex(/^\d{2}:\d{2}$/)
+
+const SectionTimeSchema = z.object({
+  section: z.number().int().min(1).max(20),
+  start: TimeHmSchema,
+  end: TimeHmSchema,
+})
+
+const SemesterConfigDraftSchema = z.object({
+  displayName: z.string().trim().min(1).max(80),
+  firstWeekMonday: IsoDateSchema,
+  totalWeeks: z.number().int().min(1).max(60),
+  totalSections: z.number().int().min(1).max(20),
+  sectionTimes: z.array(SectionTimeSchema).min(1).max(20),
+})
+
+const ArrangementDraftSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  teacher: z.string().max(80).nullable().optional(),
+  location: z.string().max(120).nullable().optional(),
+  dayOfWeek: z.number().int().min(1).max(7),
+  startSection: z.number().int().min(1).max(20),
+  endSection: z.number().int().min(1).max(20),
+  weeks: z.array(z.number().int().min(1).max(60)).min(1),
+})
+
+const OverrideDraftSchema = z.object({
+  semesterId: PositiveIdSchema,
+  type: z.enum(['HOLIDAY_OFF', 'MAKEUP_DAY', 'CANCEL_COURSE', 'RESCHEDULE_COURSE']),
+  targetCourseId: PositiveIdSchema.nullable().optional(),
+  targetWeek: z.number().int().min(1).max(60).nullable().optional(),
+  sourceDate: IsoDateSchema.nullable().optional(),
+  mappedDate: IsoDateSchema.nullable().optional(),
+  overrideLocation: z.string().max(120).nullable().optional(),
+  overrideStartSection: z.number().int().min(1).max(20).nullable().optional(),
+  overrideEndSection: z.number().int().min(1).max(20).nullable().optional(),
+  reason: z.string().max(200).nullable().optional(),
+})
+
+const CourseTaskDraftSchema = z.object({
+  courseId: PositiveIdSchema,
+  title: z.string().trim().min(1).max(160),
+  content: z.string().max(2000).nullable().optional(),
+  deadlineEpochMillis: z.number().int().positive(),
+  type: z.enum(['HOMEWORK', 'EXAM', 'EXPERIMENT', 'CUSTOM']),
+})
+
+const CampusTaskDraftSchema = z.object({
+  semesterId: PositiveIdSchema,
+  title: z.string().trim().min(1).max(160),
+  content: z.string().max(2000).nullable().optional(),
+  deadlineEpochMillis: z.number().int().positive(),
+  type: z.enum(['HOMEWORK', 'EXAM', 'EXPERIMENT', 'CUSTOM']),
+})
+
+const ZhengfangTermSchema = z.object({
+  yearStart: z.number().int().min(1900).max(2098),
+  term: z.union([z.literal(1), z.literal(2)]),
+})
+
+const WebDavConfigSchema = z.object({
+  serverUrl: z.string().max(300),
+  username: z.string().max(160),
+  password: z.string().max(300),
+  remoteDir: z.string().max(200),
+})
+
+function sanitizeClassArchiveInfo(info: ClassArchiveLoadInfo | null): ClassArchiveLoadInfo | null {
+  if (!info) return null
+  const label = info.sourceName || 'campus-timetables.jsonl'
+  return {
+    ...info,
+    filePath: label,
+    sourceName: label,
+  }
+}
+
+function sanitizeRoomOverview(overview: RoomIndexOverview): RoomIndexOverview {
+  return {
+    ...overview,
+    sourceFilePath: overview.loaded ? '校园共享全校课表档案' : null,
+  }
+}
+
+function sanitizeForecastInfo(info: ForecastSourceInfo): ForecastSourceInfo {
+  const label = info.sourceName || (info.loaded ? 'campus-forecast.jsonl' : null)
+  return {
+    ...info,
+    filePath: label,
+    sourceName: label,
+  }
+}
+
+export class HttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export function createApiRouter(options: {
+  config: ServerConfig
+  authDb: AuthDatabase
+  workspaces: UserWorkspaceManager
+  campusSnapshotStore: CampusSnapshotStore
+  classArchiveService: ClassTimetableArchiveService
+}) {
+  const { config, authDb, workspaces, campusSnapshotStore, classArchiveService } = options
+  const router = Router()
+  const cookieNames = resolveAuthCookieNames(config)
+
+  router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    const token = readCookie(req, cookieNames.sessionCookie)
+    req.authUser = token ? authDb.findUserBySessionToken(token) : null
+    next()
+  })
+
+  const requireAuth = (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.authUser) {
+      next(new HttpError(401, '请先通过统一账号登录后再访问个人课表'))
+      return
+    }
+    next()
+  }
+
+  const requireAdmin = (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.authUser) {
+      next(new HttpError(401, '请先登录'))
+      return
+    }
+    if (req.authUser.role !== 'admin') {
+      next(new HttpError(403, '仅管理员可更新全校共享课表与空教室数据'))
+      return
+    }
+    next()
+  }
+
+  const getUserWorkspace = async (req: Request): Promise<UserWorkspace> => {
+    if (!req.authUser) {
+      throw new HttpError(401, '请先登录')
+    }
+    return workspaces.getForUser(req.authUser.id)
+  }
+
+  // ==================== 公共校园查询（访客与登录用户均可用） ====================
+
+  router.get('/campus/snapshot', (_req, res) => {
+    res.json(campusSnapshotStore.load())
+  })
+
+  router.get('/campus/class-archive/info', (_req, res) => {
+    res.json(sanitizeClassArchiveInfo(classArchiveService.getInfo()))
+  })
+
+  router.get('/campus/class-archive/search', (req, res) => {
+    const query = z
+      .object({
+        keyword: z.string().optional(),
+        college: z.string().optional(),
+        grade: z.string().optional(),
+        onlyWithCourses: z
+          .enum(['true', 'false', '1', '0'])
+          .transform((v) => v === 'true' || v === '1')
+          .optional(),
+        limit: z.coerce.number().int().min(1).max(300).optional(),
+      })
+      .parse(req.query)
+    res.json(classArchiveService.search(query))
+  })
+
+  router.get('/campus/school-schedule/:classKey', (req, res) => {
+    const classKey = z.string().min(1).parse(req.params.classKey)
+    res.json(classArchiveService.getClassSchedule(classKey))
+  })
+
+  router.get('/campus/rooms/overview', (_req, res) => {
+    res.json(sanitizeRoomOverview(classArchiveService.getRoomIndexOverview()))
+  })
+
+  router.get('/campus/rooms', (req, res) => {
+    const query = z
+      .object({
+        campus: z.string().optional(),
+        building: z.string().optional(),
+        keyword: z.string().optional(),
+        limit: z.coerce.number().int().min(1).max(300).optional(),
+      })
+      .parse(req.query)
+    res.json(classArchiveService.listIndexedRooms(query))
+  })
+
+  router.get('/campus/rooms/detail', (req, res) => {
+    const { roomName } = z.object({ roomName: z.string().min(1) }).parse(req.query)
+    res.json(classArchiveService.getRoomScheduleDetail(roomName))
+  })
+
+  router.get('/campus/forecast/info', (_req, res) => {
+    res.json(sanitizeForecastInfo(classArchiveService.getForecastSourceInfo()))
+  })
+
+  router.get('/campus/forecast/options', (_req, res) => {
+    res.json(classArchiveService.getForecastOptions())
+  })
+
+  router.post('/campus/forecast/compute', (req, res) => {
+    const input = z
+      .object({
+        collegeName: z.string().optional(),
+        majorName: z.string().trim().min(1),
+        targetGrade: z.number().int().min(2000).max(2099),
+        gradeDelta: z.number().int().min(-4).max(4).optional(),
+        selectedReferenceClassKey: z.string().nullable().optional(),
+      })
+      .parse(req.body)
+    res.json(classArchiveService.computeForecast(input))
+  })
+
+  // ==================== 管理员公共校园档案上传与清理 ====================
+
+  router.post('/campus/snapshot', requireAdmin, (req, res) => {
+    const { rawJson } = z.object({ rawJson: z.string().min(2) }).parse(req.body)
+    const saved: CampusSnapshot = campusSnapshotStore.saveRawJson(rawJson)
+    res.json(saved)
+  })
+
+  router.delete('/campus/snapshot', requireAdmin, (_req, res) => {
+    campusSnapshotStore.clear()
+    res.json({ ok: true })
+  })
+
+  router.post('/campus/class-archive', requireAdmin, (req, res) => {
+    const { rawText, sourceName } = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+      })
+      .parse(req.body)
+    const info = classArchiveService.loadFromRawText(rawText, sourceName)
+    res.json(sanitizeClassArchiveInfo(info))
+  })
+
+  router.post('/campus/forecast/reference', requireAdmin, (req, res) => {
+    const { rawText, sourceName } = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+      })
+      .parse(req.body)
+    const info = classArchiveService.loadForecastArchiveFromRawText(rawText, sourceName)
+    res.json(sanitizeForecastInfo(info))
+  })
+
+  router.delete('/campus/forecast/reference', requireAdmin, (_req, res) => {
+    res.json(sanitizeForecastInfo(classArchiveService.clearForecastArchive()))
+  })
+
+  // ==================== 个人工作区（按登录用户严格隔离） ====================
+
+  router.get('/bootstrap', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const info: AppBootstrapInfo = {
+      appName: '福建师范大学课程表 Web',
+      appVersion: '1.6.0-web',
+      platform: 'web',
+      electronVersion: 'web',
+      nodeVersion: process.versions.node,
+      chromeVersion: 'browser',
+      sqliteEngine: ws.db.engine,
+      databasePath:
+        req.authUser?.role === 'admin' ? ws.db.databasePath : 'cloud://isolated-user-store',
+      schemaVersion: ws.db.getSchemaVersion(),
+      activeSemesterCount: ws.db.countSemesters(),
+      defaultSectionCount: FJNU_DEFAULT_TOTAL_SECTIONS,
+    }
+    res.json(info)
+  })
+
+  router.get('/db/health', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const report: DatabaseHealthReport = ws.db.healthCheck()
+    res.json({
+      ...report,
+      databasePath:
+        req.authUser?.role === 'admin' ? report.databasePath : 'cloud://isolated-user-store',
+    })
+  })
+
+  // ---- 学期 CRUD ----
+  router.get('/semesters', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(ws.repository.listSemesters())
+  })
+
+  router.get('/semesters/active', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(ws.repository.getActiveSemester())
+  })
+
+  router.post('/semesters', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const input = z
+      .object({
+        draft: SemesterConfigDraftSchema,
+        activate: z.boolean().optional(),
+      })
+      .parse(req.body)
+    res.status(201).json(ws.repository.createSemester(input.draft, input.activate ?? true))
+  })
+
+  router.put('/semesters/:semesterId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const input = z
+      .object({
+        expectedRevision: z.number().int().nonnegative(),
+        draft: SemesterConfigDraftSchema,
+      })
+      .parse(req.body)
+    res.json(ws.repository.saveSemesterConfig(semesterId, input.expectedRevision, input.draft))
+  })
+
+  router.post('/semesters/:semesterId/activate', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    ws.repository.setActiveSemester(semesterId)
+    res.json({ ok: true })
+  })
+
+  router.delete('/semesters/:semesterId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    ws.repository.deleteSemester(semesterId)
+    res.json({ ok: true })
+  })
+
+  router.post('/semesters/:semesterId/clear-courses', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const removed = ws.repository.clearSemesterCourses(semesterId)
+    res.json({ removed })
+  })
+
+  // ---- 有效周课表 / 今日课程 ----
+  router.get('/schedule/active-week', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const query = z
+      .object({
+        week: z.coerce.number().int().min(1).max(60).optional(),
+        todayIso: IsoDateSchema.optional(),
+      })
+      .parse(req.query)
+    res.json(ws.effectiveSchedule.getActiveWeek(query.week ?? null, query.todayIso))
+  })
+
+  router.get('/schedule/today', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const query = z
+      .object({
+        todayIso: IsoDateSchema.optional(),
+        nowHm: TimeHmSchema.optional(),
+      })
+      .parse(req.query)
+    res.json(ws.effectiveSchedule.getTodaySchedule(query.todayIso, query.nowHm))
+  })
+
+  // ---- 课程 CRUD 与冲突检测 ----
+  router.get('/semesters/:semesterId/courses', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    res.json(ws.repository.listSemesterCourses(semesterId))
+  })
+
+  router.post('/semesters/:semesterId/courses', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const { draft } = z.object({ draft: ArrangementDraftSchema }).parse(req.body)
+    res.status(201).json(ws.repository.createCourse(semesterId, draft))
+  })
+
+  router.put('/courses/:arrangementId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const arrangementId = PositiveIdSchema.parse(req.params.arrangementId)
+    const { draft } = z.object({ draft: ArrangementDraftSchema }).parse(req.body)
+    res.json(ws.repository.updateCourse(arrangementId, draft))
+  })
+
+  router.delete('/courses/:arrangementId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const arrangementId = PositiveIdSchema.parse(req.params.arrangementId)
+    ws.repository.deleteCourse(arrangementId)
+    res.json({ ok: true })
+  })
+
+  router.post('/semesters/:semesterId/courses/check-conflicts', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const input = z
+      .object({
+        draft: ArrangementDraftSchema,
+        excludingArrangementId: PositiveIdSchema.nullable().optional(),
+      })
+      .parse(req.body)
+    res.json(ws.repository.checkConflicts(semesterId, input.draft, input.excludingArrangementId))
+  })
+
+  // ---- 调休覆盖 ----
+  router.get('/semesters/:semesterId/overrides', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    res.json(ws.repository.listOverrides(semesterId))
+  })
+
+  router.post('/overrides', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const draft = OverrideDraftSchema.parse(req.body)
+    res.status(201).json(ws.repository.createOverride(draft))
+  })
+
+  router.delete('/overrides/:overrideId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const overrideId = PositiveIdSchema.parse(req.params.overrideId)
+    ws.repository.deleteOverride(overrideId)
+    res.json({ ok: true })
+  })
+
+  // ---- 课程备注与自定义配色 ----
+  router.get('/semesters/:semesterId/notes', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    res.json(ws.repository.listCourseNotes(semesterId))
+  })
+
+  router.put('/semesters/:semesterId/notes', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const input = z
+      .object({
+        courseName: z.string().trim().min(1),
+        noteText: z.string(),
+        customColorIndex: z.number().int().min(0).max(7).nullable().optional(),
+      })
+      .parse(req.body)
+    res.json(
+      ws.repository.saveCourseNote(
+        semesterId,
+        input.courseName,
+        input.noteText,
+        input.customColorIndex,
+      ),
+    )
+  })
+
+  // ---- 待办任务 ----
+  router.get('/semesters/:semesterId/course-tasks', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const unfinishedOnly = req.query.unfinishedOnly === 'true' || req.query.unfinishedOnly === '1'
+    res.json(ws.repository.listCourseTasksForSemester(semesterId, unfinishedOnly))
+  })
+
+  router.post('/course-tasks', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const draft = CourseTaskDraftSchema.parse(req.body)
+    res.status(201).json(ws.repository.createCourseTask(draft))
+  })
+
+  router.patch('/course-tasks/:taskId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const taskId = PositiveIdSchema.parse(req.params.taskId)
+    const { isCompleted } = z.object({ isCompleted: z.boolean() }).parse(req.body)
+    ws.repository.toggleCourseTask(taskId, isCompleted)
+    res.json({ ok: true })
+  })
+
+  router.delete('/course-tasks/:taskId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const taskId = PositiveIdSchema.parse(req.params.taskId)
+    ws.repository.deleteCourseTask(taskId)
+    res.json({ ok: true })
+  })
+
+  router.get('/semesters/:semesterId/campus-tasks', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    res.json(ws.repository.listCampusTasks(semesterId))
+  })
+
+  router.post('/campus-tasks', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const draft = CampusTaskDraftSchema.parse(req.body)
+    res.status(201).json(ws.repository.createCampusTask(draft))
+  })
+
+  router.patch('/campus-tasks/:taskId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const taskId = PositiveIdSchema.parse(req.params.taskId)
+    const { isCompleted } = z.object({ isCompleted: z.boolean() }).parse(req.body)
+    ws.repository.toggleCampusTask(taskId, isCompleted)
+    res.json({ ok: true })
+  })
+
+  router.delete('/campus-tasks/:taskId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const taskId = PositiveIdSchema.parse(req.params.taskId)
+    ws.repository.deleteCampusTask(taskId)
+    res.json({ ok: true })
+  })
+
+  // ---- JSON 备份 & ICS 导出 ----
+  router.get('/semesters/:semesterId/backup', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const json = ws.repository.exportSemesterBackupJson(semesterId)
+    res.json({ json })
+  })
+
+  router.post('/backup/import', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const input = z
+      .object({
+        rawJson: z.string().min(2),
+        activate: z.boolean().optional(),
+      })
+      .parse(req.body)
+    res.json(ws.repository.importSemesterBackupJson(input.rawJson, input.activate ?? true))
+  })
+
+  router.get('/semesters/:semesterId/ics', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const reminderMinutes = z.coerce.number().int().min(0).max(120).optional().parse(req.query.reminderMinutes)
+    const semester = ws.repository.getSemester(semesterId)
+    if (!semester) {
+      throw new HttpError(404, '目标学期不存在')
+    }
+    const courses = ws.repository.listSemesterCourses(semesterId)
+    const overrides = ws.repository.listOverrides(semesterId)
+    const ics = generateSemesterIcs(semester, courses, overrides, reminderMinutes ?? 15)
+    res.json({ ics })
+  })
+
+  // ---- 两阶段导入（正方离线 JSON & 全校班级 JSONL） ----
+  router.post('/import/zhengfang-json', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        rawJson: z.string().min(2),
+        term: ZhengfangTermSchema.optional(),
+      })
+      .parse(req.body)
+    const parsed = parseZhengfangKbListResponse(input.rawJson, input.term)
+    res.json(ws.importCoordinator.preparePreview(input.semesterId, parsed))
+  })
+
+  router.post('/import/class-jsonl', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        classKey: z.string().min(1),
+      })
+      .parse(req.body)
+    const entry = classArchiveService.getEntry(input.classKey)
+    if (!entry) {
+      throw new HttpError(404, '未找到对应班级，请确认全校课表档案已加载')
+    }
+    const parsed = convertClassEntryToParsedSchedule(entry)
+    res.json(ws.importCoordinator.preparePreview(input.semesterId, parsed))
+  })
+
+  router.post('/import/previews/:previewId/commit', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const previewId = z.string().min(1).parse(req.params.previewId)
+    res.json(ws.importCoordinator.commitPreview(previewId))
+  })
+
+  router.delete('/import/previews/:previewId', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const previewId = z.string().min(1).parse(req.params.previewId)
+    ws.importCoordinator.discardPreview(previewId)
+    res.json({ ok: true })
+  })
+
+  // ---- 偏好设置 ----
+  router.get('/preferences', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(ws.settingsStore.getPreferences())
+  })
+
+  router.patch('/preferences', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const patch = DesktopPreferencesSchema.partial().parse(req.body ?? {})
+    res.json(ws.settingsStore.updatePreferences(patch))
+  })
+
+  // ---- WebDAV 云备份中转（免浏览器 CORS，服务端加密存储凭据） ----
+  router.get('/webdav/config', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(ws.webDavService.getConfig())
+  })
+
+  router.put('/webdav/config', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const cfg = WebDavConfigSchema.parse(req.body)
+    res.json(ws.webDavService.saveConfig(cfg))
+  })
+
+  router.post('/webdav/test', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const cfg = WebDavConfigSchema.partial().optional().parse(req.body)
+    res.json(await ws.webDavService.testConnection(cfg))
+  })
+
+  router.get('/webdav/backups', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    res.json(await ws.webDavService.listBackups())
+  })
+
+  router.post('/webdav/backups', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(req.body)
+    const semester = ws.repository.getSemester(semesterId)
+    if (!semester) {
+      throw new HttpError(404, '目标学期不存在')
+    }
+    const backupJson = ws.repository.exportSemesterBackupJson(semesterId)
+    res.json(await ws.webDavService.uploadBackup(semester.displayName, backupJson))
+  })
+
+  router.post('/webdav/restore', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const { fileName } = z.object({ fileName: z.string().min(1) }).parse(req.body)
+    const rawJson = await ws.webDavService.downloadBackup(fileName)
+    res.json(ws.repository.importSemesterBackupJson(rawJson, true))
+  })
+
+  router.delete('/webdav/backups/:fileName', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const fileName = z.string().min(1).parse(req.params.fileName)
+    await ws.webDavService.deleteBackup(fileName)
+    res.json({ ok: true })
+  })
+
+  // 统一 JSON 错误处理
+  router.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message })
+      return
+    }
+    if (err instanceof ZodError) {
+      const first = err.issues[0]
+      res.status(400).json({
+        error: first ? `参数校验失败（${first.path.join('.') || 'body'}）：${first.message}` : '参数校验失败',
+      })
+      return
+    }
+    if (err instanceof Error) {
+      res.status(400).json({ error: err.message })
+      return
+    }
+    res.status(500).json({ error: '服务器内部错误' })
+  })
+
+  return router
+}

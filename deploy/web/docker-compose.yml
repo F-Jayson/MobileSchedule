@@ -1,0 +1,27 @@
+services:
+  schedule-web:
+    build:
+      context: ../..
+      dockerfile: deploy/web/Dockerfile
+    container_name: fjnu-schedule-web
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 5280
+      DATA_DIR: /data
+      WEB_DIST_DIR: /app/desktop/apps/web/dist
+    ports:
+      - "127.0.0.1:${SCHEDULE_BIND_PORT:-5280}:5280"
+    volumes:
+      - schedule_data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  schedule_data:
