@@ -58,7 +58,7 @@ data class ParsedZhengfangSchedule(
 object ZhengfangScheduleParser {
     private val sectionPattern = Regex("""^(\d+)\s*[-－—~～]\s*(\d+)\s*节?$""")
     private val singleSectionPattern = Regex("""^(\d+)\s*节?$""")
-    private val weekPattern = Regex("""^(\d+)(?:\s*[-－—~～]\s*(\d+))?\s*周(?:\s*[（(]\s*(单|双)\s*[）)])?$""")
+    private val weekPattern = Regex("""^(?:第\s*)?(\d+)(?:\s*[-－—~～]\s*(\d+))?\s*周(?:\s*[（(]\s*(单|双)\s*[）)])?$""")
 
     /** Parses a captured Zhengfang-style response containing kbList. Other lists remain unverified. */
     fun parseApiResponse(rawJson: String, context: ZhengfangParseContext): ParsedZhengfangSchedule {

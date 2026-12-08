@@ -46,6 +46,41 @@ class ZhengfangOnlineReadTest {
         assertEquals(CompletenessStatus.UNKNOWN, parsed.request.completeness.status)
     }
 
+    @Test fun readsAllArrangementsWhenSchoolUsesOrdinalSingleWeeks() {
+        val weekTexts = listOf(
+            "第10周", "1-5周,7-9周,12-19周", "第10周", "1-5周,7-9周", "第10周",
+            "12-19周", "3-5周,7-9周,12-17周", "第10周", "1-5周,7-9周,12-19周",
+            "3-5周,7-9周,12-17周", "2-5周,7-9周,12-16周", "第10周", "第10周", "第15周",
+            "1-4周,6-9周,12-19周", "第10周", "3-4周,6-9周,12-17周", "第10周",
+            "1-4周,6-9周,12-19周", "1-4周,6-9周,12-19周", "第10周",
+            "3-4周,6-9周,12-17周", "1-4周,6-9周,12-19周",
+        )
+        val rows = weekTexts.mapIndexed { index, weeks ->
+            """{"kcmc":"合成课程${index + 1}","xm":"合成教师","cdmc":"合成教室","jc":"1-2节","xqj":"2","zcd":"$weeks"}"""
+        }.joinToString(",")
+        val raw = """{"xsxx":{"XNM":"2026","XQM":"3"},"sjkList":[],"kbList":[$rows]}"""
+        val selected = ZhengfangSourceTerm(2026, 1)
+        val parsed = ZhengfangOnlineRead.parse(raw, targetSemesterId = 7, selected)
+
+        assertEquals(23, parsed.request.sourceObservedCount)
+        assertEquals(23, parsed.parsedRowCount)
+        assertTrue(parsed.diagnostics.isEmpty())
+        val candidates = parsed.request.candidates
+        val expectedWeeks = mapOf("第10周" to setOf(10), "第15周" to setOf(15))
+        weekTexts.forEachIndexed { index, text ->
+            expectedWeeks[text]?.let { assertEquals(it, candidates[index].weeks) }
+        }
+        assertEquals((1..5).toSet() + (7..9) + (12..19), candidates[1].weeks)
+
+        val config = SemesterConfig(LocalDate.of(2026, 9, 7), 20, 8, emptyList(), 1)
+        val preview = ImportValidator.buildPreview("ordinal-weeks", parsed.request, config, null, 0)
+        assertEquals(23, preview.validCount)
+        assertEquals(0, preview.errorCount)
+        assertFalse(preview.canCommit)
+        val confirmed = ZhengfangOnlineRead.withUserConfirmedFullCoverage(parsed, matchedCount = 23)!!
+        assertTrue(ImportValidator.buildPreview("ordinal-verified", confirmed.request, config, null, 0).canCommit)
+    }
+
     @Test fun schoolTermEchoBecomesVerifiedSourceIdentityButNotFullCoverage() {
         val selected = ZhengfangOnlineRead.selectTerm("2026", 1)!!
         val raw = """{"xsxx":{"XNM":"2026","XQM":"3","XNMC":"2026-2027","XQMMC":"1"},"sjkList":[],"kbList":[{"kcmc":"合成课程","jc":"1-2节","xqj":"2","zcd":"1-4周","xnm":"2026","xqm":"3","pageable":true,"queryModel":{"totalPage":0,"totalCount":0}}]}"""

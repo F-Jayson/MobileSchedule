@@ -1,9 +1,11 @@
 package com.example.mobileschedule
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -47,7 +49,7 @@ class OnlineImportPreviewScreenTest {
     }
 
     @Test fun knownScopeShowsSourceRowsCountsAndOldArrangementsWhileConfirmationIsBlocked() {
-        val state = preview("""{"xsxx":{"XNM":"2026","XQM":"3","XNMC":"2026-2027","XQMMC":"1"},"sjkList":[],"kbList":[{"kcmc":"合成软件课","xm":"合成教师","cdmc":"合成教室","jc":"3-4节","xqj":"2","zcd":"1-2周,5周","xnm":"2026","xqm":"3"}]}""", 3)
+        val state = preview("""{"xsxx":{"XNM":"2026","XQM":"3","XNMC":"2026-2027","XQMMC":"1"},"sjkList":[],"kbList":[{"kcmc":"合成软件课","xm":"合成教师","cdmc":"合成教室","jc":"3-4节","xqj":"2","zcd":"1-2周,第5周","xnm":"2026","xqm":"3"}]}""", 3)
         compose.setContent { MaterialTheme { OnlineImportPreviewScreen(state, {}, {}) } }
 
         compose.onNodeWithTag("preview_school").assertTextContains("福建师范大学", substring = true)
@@ -62,6 +64,8 @@ class OnlineImportPreviewScreenTest {
         compose.onNodeWithTag("preview_course_0").assertTextContains("1–2、5周", substring = true)
         compose.onNodeWithTag("preview_block_reason").assertTextContains("完整学期", substring = true)
         compose.onNodeWithTag("preview_confirm").assertIsNotEnabled()
+        saveSyntheticScreenshot("zhengfang-ordinal-week-preview.png",
+            compose.onNodeWithTag("online_import_preview").captureToImage().asAndroidBitmap())
     }
 
     @Test fun badRowAndUnknownReplacementCountStayVisibleButBlocked() {
