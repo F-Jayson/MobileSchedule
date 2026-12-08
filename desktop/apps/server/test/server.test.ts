@@ -376,6 +376,367 @@ describe('Schedule Fullstack Server', () => {
     expect(afterLogout.status).toBe(401)
   })
 
+  it('exposes admin campus dataset management with audit logs and a public publish manifest', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'fjnu-schedule-admin-campus-test-'))
+    let nextIdentity = {
+      issuer: 'https://auth.fjayson.com/realms/jayson',
+      subject: 'sub-admin-campus',
+      nickname: '校园数据管理员',
+      email: 'campus-admin@fjayson.com',
+      emailVerified: true,
+    }
+
+    const fakeOidc: OidcProviderAdapter = {
+      async buildAuthorizationUrl({ redirectUri, state, nonce, codeChallenge }) {
+        const url = new URL('https://auth.fjayson.com/realms/jayson/protocol/openid-connect/auth')
+        url.searchParams.set('redirect_uri', redirectUri)
+        url.searchParams.set('state', state)
+        url.searchParams.set('nonce', nonce)
+        url.searchParams.set('code_challenge', codeChallenge)
+        return url
+      },
+      async exchangeCode({ callbackUrl, expectedState }) {
+        expect(callbackUrl.searchParams.get('state')).toBe(expectedState)
+        return { ...nextIdentity }
+      },
+    }
+
+    const config = loadServerConfig({
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      DATA_DIR: dataDir,
+      CLIENT_ORIGIN: 'http://127.0.0.1:5175',
+      SCHEDULE_OIDC_ISSUER: 'https://auth.fjayson.com/realms/jayson',
+      SCHEDULE_OIDC_CLIENT_ID: 'fjnu-schedule',
+      SCHEDULE_OIDC_CLIENT_SECRET: 'super-secret-value',
+      SCHEDULE_OIDC_PUBLIC_ORIGIN: 'http://127.0.0.1:5175',
+      SCHEDULE_ADMIN_EMAILS: 'campus-admin@fjayson.com',
+      DEV_AUTH_ENABLED: 'false',
+    })
+
+    const ctx = await createScheduleServer(config, { oidcAdapter: fakeOidc })
+    const httpServer = await new Promise<ReturnType<typeof ctx.app.listen>>((resolve) => {
+      const s = ctx.app.listen(0, '127.0.0.1', () => resolve(s))
+    })
+    const { port } = httpServer.address() as AddressInfo
+    const baseUrl = `http://127.0.0.1:${port}`
+
+    cleanups.push(async () => {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()))
+      ctx.close()
+      rmSync(dataDir, { recursive: true, force: true })
+    })
+
+    async function loginViaOidc(jar: CookieJar): Promise<void> {
+      const startRes = await fetchWithJar(baseUrl, jar, '/api/auth/oidc/start?returnTo=/')
+      expect(startRes.status).toBe(303)
+      const state = new URL(startRes.headers.get('location')!).searchParams.get('state')!
+      const cbRes = await fetchWithJar(
+        baseUrl,
+        jar,
+        `/api/auth/oidc/callback?code=auth-code-ok&state=${encodeURIComponent(state)}`,
+      )
+      expect(cbRes.status).toBe(303)
+    }
+
+    // ---- 1. 公开清单：未登录即可访问，初始为空状态 ----
+    const guestManifestRes = await fetch(`${baseUrl}/api/v1/campus/manifest`)
+    expect(guestManifestRes.status).toBe(200)
+    const guestManifest = (await guestManifestRes.json()) as {
+      updatedAt: number
+      classArchive: unknown | null
+      snapshot: { loaded: boolean; roomCount: number }
+      forecastReference: { loaded: boolean; sourceMode: string; availableGrades: number[] }
+    }
+    expect(guestManifest.classArchive).toBeNull()
+    expect(guestManifest.snapshot.loaded).toBe(false)
+    expect(guestManifest.snapshot.roomCount).toBe(0)
+    expect(guestManifest.forecastReference.loaded).toBe(false)
+    expect(guestManifest.forecastReference.sourceMode).toBe('none')
+    expect(JSON.stringify(guestManifest)).not.toContain(dataDir)
+
+    // ---- 2. RBAC：访客 401，普通用户 403 ----
+    const guestStatus = await fetch(`${baseUrl}/api/v1/admin/campus/status`)
+    expect(guestStatus.status).toBe(401)
+
+    nextIdentity = {
+      issuer: 'https://auth.fjayson.com/realms/jayson',
+      subject: 'sub-plain-student',
+      nickname: '普通同学',
+      email: 'plain@fjnu.edu.cn',
+      emailVerified: true,
+    }
+    const studentJar = new CookieJar()
+    await loginViaOidc(studentJar)
+    const studentStatus = await fetchWithJar(baseUrl, studentJar, '/api/v1/admin/campus/status')
+    expect(studentStatus.status).toBe(403)
+    const studentAudit = await fetchWithJar(baseUrl, studentJar, '/api/v1/admin/campus/audit-logs')
+    expect(studentAudit.status).toBe(403)
+
+    // ---- 3. 管理员登录后上传三类数据集 ----
+    nextIdentity = {
+      issuer: 'https://auth.fjayson.com/realms/jayson',
+      subject: 'sub-admin-campus',
+      nickname: '校园数据管理员',
+      email: 'campus-admin@fjayson.com',
+      emailVerified: true,
+    }
+    const adminJar = new CookieJar()
+    await loginViaOidc(adminJar)
+
+    const emptyStatus = (await (
+      await fetchWithJar(baseUrl, adminJar, '/api/v1/admin/campus/status')
+    ).json()) as {
+      classArchive: unknown | null
+      roomIndex: { loaded: boolean; totalRooms: number }
+      snapshot: { loaded: boolean }
+      forecastReference: { loaded: boolean; sourceMode: string }
+      auditLogs: unknown[]
+    }
+    expect(emptyStatus.classArchive).toBeNull()
+    expect(emptyStatus.roomIndex.loaded).toBe(false)
+    expect(emptyStatus.snapshot.loaded).toBe(false)
+    expect(emptyStatus.forecastReference.loaded).toBe(false)
+    expect(emptyStatus.auditLogs).toHaveLength(0)
+
+    const uploadArchiveRes = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/class-archive',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          rawText: SAMPLE_CLASS_JSONL,
+          sourceName: 'timetables-2026-1.jsonl',
+        }),
+      },
+    )
+    expect(uploadArchiveRes.status).toBe(200)
+    const afterArchive = (await uploadArchiveRes.json()) as {
+      classArchive: { totalClasses: number; classesWithCourses: number; sourceName: string; filePath: string }
+      roomIndex: { loaded: boolean; totalRooms: number; buildings: string[]; sourceFilePath: string | null }
+      forecastReference: { loaded: boolean; sourceMode: string }
+      auditLogs: Array<{ action: string; datasetType: string; summary: string; sourceName: string | null }>
+    }
+    expect(afterArchive.classArchive.totalClasses).toBe(1)
+    expect(afterArchive.classArchive.classesWithCourses).toBe(1)
+    expect(afterArchive.classArchive.sourceName).toBe('timetables-2026-1.jsonl')
+    // 全校课表与教室反建索引同步更新
+    expect(afterArchive.roomIndex.loaded).toBe(true)
+    expect(afterArchive.roomIndex.totalRooms).toBe(1)
+    expect(afterArchive.roomIndex.buildings).toContain('笃行')
+    // 复用主档案作为前瞻数据源
+    expect(afterArchive.forecastReference.loaded).toBe(true)
+    expect(afterArchive.forecastReference.sourceMode).toBe('main_archive')
+    // 路径脱敏
+    expect(JSON.stringify(afterArchive)).not.toContain(dataDir)
+    expect(afterArchive.auditLogs).toHaveLength(1)
+    expect(afterArchive.auditLogs[0].action).toBe('upload')
+    expect(afterArchive.auditLogs[0].datasetType).toBe('class_archive')
+    expect(afterArchive.auditLogs[0].summary).toContain('1 个班级')
+    expect(afterArchive.auditLogs[0].summary).toContain('反建教室 1 间')
+
+    const uploadSnapshotRes = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/snapshot',
+      {
+        method: 'POST',
+        body: JSON.stringify({ rawJson: SAMPLE_SNAPSHOT_JSON, sourceName: 'campus-snapshot.json' }),
+      },
+    )
+    expect(uploadSnapshotRes.status).toBe(200)
+    const afterSnapshot = (await uploadSnapshotRes.json()) as {
+      snapshot: {
+        loaded: boolean
+        academicYear: string
+        term: number
+        roomCount: number
+        digest: string | null
+      }
+      auditLogs: Array<{ action: string; datasetType: string; summary: string }>
+    }
+    expect(afterSnapshot.snapshot.loaded).toBe(true)
+    expect(afterSnapshot.snapshot.academicYear).toBe('2026-2027')
+    expect(afterSnapshot.snapshot.term).toBe(1)
+    expect(afterSnapshot.snapshot.roomCount).toBe(2)
+    expect(afterSnapshot.snapshot.digest).toMatch(/^[a-f0-9]{16}$/)
+    expect(afterSnapshot.auditLogs[0].datasetType).toBe('campus_snapshot')
+    expect(afterSnapshot.auditLogs[0].summary).toContain('2 间教室')
+
+    const uploadForecastRes = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/forecast-reference',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          rawText: SAMPLE_CLASS_JSONL,
+          sourceName: 'timetables-2025-2.jsonl',
+        }),
+      },
+    )
+    expect(uploadForecastRes.status).toBe(200)
+    const afterForecast = (await uploadForecastRes.json()) as {
+      forecastReference: { loaded: boolean; isCustomReference: boolean; sourceMode: string; sourceName: string }
+      auditLogs: Array<{ datasetType: string; sourceName: string | null }>
+    }
+    expect(afterForecast.forecastReference.loaded).toBe(true)
+    expect(afterForecast.forecastReference.isCustomReference).toBe(true)
+    expect(afterForecast.forecastReference.sourceMode).toBe('custom_reference')
+    expect(afterForecast.forecastReference.sourceName).toBe('timetables-2025-2.jsonl')
+    expect(afterForecast.auditLogs[0].datasetType).toBe('forecast_reference')
+    expect(afterForecast.auditLogs[0].sourceName).toBe('timetables-2025-2.jsonl')
+
+    // ---- 4. 公开清单反映当前发布状态（无需登录） ----
+    const publishedManifest = (await (
+      await fetch(`${baseUrl}/api/v1/campus/manifest`)
+    ).json()) as {
+      updatedAt: number
+      classArchive: {
+        loaded: boolean
+        sourceName: string | null
+        totalClasses: number
+        classesWithCourses: number
+        collegeCount: number
+        totalRooms: number
+        totalBuildings: number
+      } | null
+      snapshot: { loaded: boolean; roomCount: number }
+      forecastReference: { loaded: boolean; sourceMode: string; availableGrades: number[] }
+    }
+    expect(publishedManifest.updatedAt).toBeGreaterThan(0)
+    expect(publishedManifest.classArchive).not.toBeNull()
+    expect(publishedManifest.classArchive!.loaded).toBe(true)
+    expect(publishedManifest.classArchive!.sourceName).toBe('timetables-2026-1.jsonl')
+    expect(publishedManifest.classArchive!.totalClasses).toBe(1)
+    expect(publishedManifest.classArchive!.classesWithCourses).toBe(1)
+    expect(publishedManifest.classArchive!.collegeCount).toBe(1)
+    expect(publishedManifest.classArchive!.totalRooms).toBe(1)
+    expect(publishedManifest.classArchive!.totalBuildings).toBe(1)
+    expect(publishedManifest.snapshot.loaded).toBe(true)
+    expect(publishedManifest.snapshot.roomCount).toBe(2)
+    expect(publishedManifest.forecastReference.sourceMode).toBe('custom_reference')
+    expect(publishedManifest.forecastReference.availableGrades).toEqual([2024])
+    expect(JSON.stringify(publishedManifest)).not.toContain(dataDir)
+
+    // ---- 5. 审计日志查询（倒序 + limit 边界） ----
+    const auditLogsRes = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/audit-logs?limit=2',
+    )
+    expect(auditLogsRes.status).toBe(200)
+    const auditLogs = (await auditLogsRes.json()) as Array<{
+      id: number
+      operatorNickname: string
+      action: string
+      datasetType: string
+      createdAt: number
+    }>
+    expect(auditLogs).toHaveLength(2)
+    expect(auditLogs[0].datasetType).toBe('forecast_reference')
+    expect(auditLogs[1].datasetType).toBe('campus_snapshot')
+    expect(auditLogs[0].operatorNickname).toBe('校园数据管理员')
+    expect(auditLogs[0].createdAt).toBeGreaterThanOrEqual(auditLogs[1].createdAt)
+
+    const invalidLimit = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/audit-logs?limit=500',
+    )
+    expect(invalidLimit.status).toBe(400)
+
+    // ---- 6. 逐项清除并确认全校课表 / 教室反建索引同步清空 ----
+    const clearForecastRes = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/forecast-reference',
+      { method: 'DELETE' },
+    )
+    expect(clearForecastRes.status).toBe(200)
+    const afterClearForecast = (await clearForecastRes.json()) as {
+      forecastReference: { loaded: boolean; isCustomReference: boolean; sourceMode: string }
+      classArchive: { totalClasses: number }
+      auditLogs: Array<{ action: string; datasetType: string }>
+    }
+    // 清除独立参考档案后回落到复用主档案
+    expect(afterClearForecast.forecastReference.isCustomReference).toBe(false)
+    expect(afterClearForecast.forecastReference.sourceMode).toBe('main_archive')
+    expect(afterClearForecast.classArchive.totalClasses).toBe(1)
+    expect(afterClearForecast.auditLogs[0].action).toBe('clear')
+    expect(afterClearForecast.auditLogs[0].datasetType).toBe('forecast_reference')
+
+    const clearSnapshotRes = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/snapshot',
+      { method: 'DELETE' },
+    )
+    expect(clearSnapshotRes.status).toBe(200)
+    const afterClearSnapshot = (await clearSnapshotRes.json()) as {
+      snapshot: { loaded: boolean; roomCount: number }
+    }
+    expect(afterClearSnapshot.snapshot.loaded).toBe(false)
+    expect(afterClearSnapshot.snapshot.roomCount).toBe(0)
+
+    const clearArchiveRes = await fetchWithJar(
+      baseUrl,
+      adminJar,
+      '/api/v1/admin/campus/class-archive',
+      { method: 'DELETE' },
+    )
+    expect(clearArchiveRes.status).toBe(200)
+    const afterClearArchive = (await clearArchiveRes.json()) as {
+      classArchive: unknown | null
+      roomIndex: { loaded: boolean; totalRooms: number; buildings: string[] }
+      forecastReference: { loaded: boolean; sourceMode: string }
+      snapshot: { loaded: boolean }
+      auditLogs: Array<{ action: string; datasetType: string; summary: string }>
+    }
+    expect(afterClearArchive.classArchive).toBeNull()
+    expect(afterClearArchive.roomIndex.loaded).toBe(false)
+    expect(afterClearArchive.roomIndex.totalRooms).toBe(0)
+    expect(afterClearArchive.roomIndex.buildings).toHaveLength(0)
+    expect(afterClearArchive.forecastReference.loaded).toBe(false)
+    expect(afterClearArchive.forecastReference.sourceMode).toBe('none')
+    expect(afterClearArchive.snapshot.loaded).toBe(false)
+    expect(afterClearArchive.auditLogs[0].action).toBe('clear')
+    expect(afterClearArchive.auditLogs[0].datasetType).toBe('class_archive')
+
+    // 公开查询接口同步反映已清空
+    const clearedRooms = (await (
+      await fetch(`${baseUrl}/api/v1/campus/rooms/overview`)
+    ).json()) as { loaded: boolean; totalRooms: number }
+    expect(clearedRooms.loaded).toBe(false)
+    expect(clearedRooms.totalRooms).toBe(0)
+    const clearedInfo = await fetch(`${baseUrl}/api/v1/campus/class-archive/info`)
+    expect(await clearedInfo.json()).toBeNull()
+
+    const clearedManifest = (await (
+      await fetch(`${baseUrl}/api/v1/campus/manifest`)
+    ).json()) as {
+      classArchive: unknown | null
+      snapshot: { loaded: boolean }
+      forecastReference: { loaded: boolean; sourceMode: string }
+    }
+    expect(clearedManifest.classArchive).toBeNull()
+    expect(clearedManifest.snapshot.loaded).toBe(false)
+    expect(clearedManifest.forecastReference.loaded).toBe(false)
+    expect(clearedManifest.forecastReference.sourceMode).toBe('none')
+
+    // 全部审计记录共 6 条（3 次上传 + 3 次清除），倒序返回
+    const finalAuditLogs = (await (
+      await fetchWithJar(baseUrl, adminJar, '/api/v1/admin/campus/audit-logs')
+    ).json()) as Array<{ id: number; action: string; datasetType: string; createdAt: number }>
+    expect(finalAuditLogs).toHaveLength(6)
+    expect(finalAuditLogs.filter((l) => l.action === 'upload')).toHaveLength(3)
+    expect(finalAuditLogs.filter((l) => l.action === 'clear')).toHaveLength(3)
+    const ids = finalAuditLogs.map((l) => l.id)
+    expect(ids).toEqual([...ids].sort((a, b) => b - a))
+  })
+
   it('supports mobile OIDC PKCE broker login and automatic Android <-> Web bidirectional cloud sync', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'fjnu-schedule-mobile-sync-test-'))
     const identity = {

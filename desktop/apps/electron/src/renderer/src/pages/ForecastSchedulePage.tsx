@@ -48,6 +48,11 @@ export function ForecastSchedulePage() {
   const [pendingPreview, setPendingPreview] = useState<ImportPreviewSummary | null>(null)
   const [committing, setCommitting] = useState<boolean>(false)
 
+  // 前瞻参考档案上传/清除仅在 Electron 离线桌面端可用；Web 端由管理端统一维护
+  const isWebRuntime = window.scheduleApi?.capabilities?.runtime === 'web'
+  const allowLocalCampusImport =
+    !isWebRuntime && (window.scheduleApi?.capabilities?.canManageCampusArchive ?? true)
+
   const hydrateSource = useCallback(async () => {
     const api = window.scheduleApi
     if (!api) return
@@ -152,7 +157,7 @@ export function ForecastSchedulePage() {
 
   const handlePickMainArchive = async () => {
     const api = window.scheduleApi
-    if (!api) return
+    if (!api || !allowLocalCampusImport) return
     setErrorMessage(null)
     setStatusMessage(null)
     try {
@@ -166,7 +171,7 @@ export function ForecastSchedulePage() {
 
   const handlePickReferenceArchive = async () => {
     const api = window.scheduleApi
-    if (!api) return
+    if (!api || !allowLocalCampusImport) return
     setErrorMessage(null)
     setStatusMessage(null)
     try {
@@ -183,7 +188,7 @@ export function ForecastSchedulePage() {
 
   const handleClearReferenceArchive = async () => {
     const api = window.scheduleApi
-    if (!api) return
+    if (!api || !allowLocalCampusImport) return
     setErrorMessage(null)
     setStatusMessage(null)
     try {
@@ -323,7 +328,7 @@ export function ForecastSchedulePage() {
           </div>
         </div>
 
-        {(window.scheduleApi?.capabilities?.canManageCampusArchive ?? true) && (
+        {allowLocalCampusImport && (
           <div className="flex flex-wrap items-center gap-2">
             {sourceInfo?.isCustomReference && (
               <button
@@ -347,6 +352,12 @@ export function ForecastSchedulePage() {
               </span>
             </button>
           </div>
+        )}
+        {isWebRuntime && (
+          <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+            <Compass className="h-3.5 w-3.5" />
+            数据源由管理员在管理端统一发布（只读）
+          </span>
         )}
       </div>
 
@@ -378,30 +389,43 @@ export function ForecastSchedulePage() {
             <Compass className="h-7 w-7" />
           </div>
           <h3 className="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">
-            请先加载一份历史学期全校课表 (.jsonl)
+            {isWebRuntime ? '管理员暂未发布前瞻课表数据源' : '请先加载一份历史学期全校课表 (.jsonl)'}
           </h3>
           <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            例如你是 <strong>2024 级</strong>，想提前查看下学期可能的课表，可加载一年前对应学期的{' '}
-            <code>timetables-*.jsonl</code>，系统将自动匹配 <strong>2023 级同专业</strong> 的历史排课并标注多班共修必修课。
+            {isWebRuntime ? (
+              '前瞻课表推算所选用的全校课表档案 / 独立历史参考档案均由管理员在管理端统一维护与发布。发布后你可以按学院、专业与年级只读查看推算结果。当前暂未发布，请稍后再来查看。'
+            ) : (
+              <>
+                例如你是 <strong>2024 级</strong>，想提前查看下学期可能的课表，可加载一年前对应学期的{' '}
+                <code>timetables-*.jsonl</code>，系统将自动匹配 <strong>2023 级同专业</strong> 的历史排课并标注多班共修必修课。
+              </>
+            )}
           </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => void handlePickMainArchive()}
-              className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-white shadow-xs"
-              style={{ backgroundColor: 'var(--brand-primary)' }}
-            >
-              <FileJson className="h-4 w-4" />
-              加载全校共享课表档案
-            </button>
-            <button
-              type="button"
-              onClick={() => void handlePickReferenceArchive()}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              仅作为前瞻参考档案加载
-            </button>
-          </div>
+          {allowLocalCampusImport ? (
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handlePickMainArchive()}
+                className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-white shadow-xs"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <FileJson className="h-4 w-4" />
+                加载全校共享课表档案
+              </button>
+              <button
+                type="button"
+                onClick={() => void handlePickReferenceArchive()}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                仅作为前瞻参考档案加载
+              </button>
+            </div>
+          ) : (
+            <p className="mt-5 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+              <Compass className="h-3.5 w-3.5" />
+              本页为只读推算，如需发布数据源请联系管理员
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">

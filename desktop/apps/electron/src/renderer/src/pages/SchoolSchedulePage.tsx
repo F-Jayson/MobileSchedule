@@ -41,6 +41,11 @@ export function SchoolSchedulePage() {
   const [pendingPreview, setPendingPreview] = useState<ImportPreviewSummary | null>(null)
   const [committing, setCommitting] = useState<boolean>(false)
 
+  // 校园档案上传/清除仅在 Electron 离线桌面端可用；Web 端由管理端统一维护
+  const isWebRuntime = window.scheduleApi?.capabilities?.runtime === 'web'
+  const allowLocalCampusImport =
+    !isWebRuntime && (window.scheduleApi?.capabilities?.canManageCampusArchive ?? true)
+
   const loadClasses = useCallback(
     async (opts?: { college?: string; grade?: string; keyword?: string }) => {
       const api = window.scheduleApi
@@ -124,7 +129,7 @@ export function SchoolSchedulePage() {
 
   const handlePickFile = async () => {
     const api = window.scheduleApi
-    if (!api) return
+    if (!api || !allowLocalCampusImport) return
     setErrorMessage(null)
     setStatusMessage(null)
     try {
@@ -228,13 +233,15 @@ export function SchoolSchedulePage() {
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {archiveInfo
-                ? `当前数据源：${archiveInfo.sourceName ?? archiveInfo.filePath}（已缓存，重启自动恢复）`
-                : '加载 timetables-*.jsonl 后可按学院、年级与专业检索并预览全校任意班级课表'}
+                ? `当前数据源：${archiveInfo.sourceName ?? archiveInfo.filePath}${isWebRuntime ? '（由管理员在管理端统一发布）' : '（已缓存，重启自动恢复）'}`
+                : isWebRuntime
+                  ? '全校课表档案由管理员在管理端统一维护与发布，当前暂未发布，请稍后重试'
+                  : '加载 timetables-*.jsonl 后可按学院、年级与专业检索并预览全校任意班级课表'}
             </p>
           </div>
         </div>
 
-        {(window.scheduleApi?.capabilities?.canManageCampusArchive ?? true) && (
+        {allowLocalCampusImport && (
           <button
             type="button"
             onClick={() => void handlePickFile()}
@@ -276,20 +283,29 @@ export function SchoolSchedulePage() {
             <BookOpen className="h-7 w-7" />
           </div>
           <h3 className="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">
-            尚未加载全校课表档案
+            {isWebRuntime ? '管理员暂未发布全校课表档案' : '尚未加载全校课表档案'}
           </h3>
           <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            点击上方「加载全校课表 (.jsonl)」选择抓取的 <code>timetables-*.jsonl</code> 文件。加载后将自动共享给「全校课表」「教室课表」「前瞻课表」及「教务导入」。
+            {isWebRuntime
+              ? '全校课表档案由管理员在管理端统一维护与发布，发布后本页面即可只读检索任意班级的完整周课表。当前暂未发布，请稍后再来查看。'
+              : '点击上方「加载全校课表 (.jsonl)」选择抓取的 timetables-*.jsonl 文件。加载后将自动共享给「全校课表」「教室课表」「前瞻课表」及「教务导入」。'}
           </p>
-          <button
-            type="button"
-            onClick={() => void handlePickFile()}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-white shadow-xs"
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-          >
-            <FileJson className="h-4 w-4" />
-            立即选择 timetables-*.jsonl
-          </button>
+          {allowLocalCampusImport ? (
+            <button
+              type="button"
+              onClick={() => void handlePickFile()}
+              className="mt-5 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-white shadow-xs"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              <FileJson className="h-4 w-4" />
+              立即选择 timetables-*.jsonl
+            </button>
+          ) : (
+            <p className="mt-5 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+              <BookOpen className="h-3.5 w-3.5" />
+              本页为只读浏览，如需发布档案请联系管理员
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">

@@ -1,13 +1,19 @@
+import { createHash } from 'node:crypto'
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import {
   FJNU_DEFAULT_TOTAL_SECTIONS,
   convertClassEntryToParsedSchedule,
   generateSemesterIcs,
   parseZhengfangKbListResponse,
+  type AdminCampusStatus,
   type AppBootstrapInfo,
   type AuthUser,
   type CalendarSubscriptionStatus,
+  type CampusAuditAction,
+  type CampusDatasetType,
+  type CampusManifest,
   type CampusSnapshot,
+  type CampusSnapshotSummary,
   type ClassArchiveLoadInfo,
   type DatabaseHealthReport,
   type ForecastSourceInfo,
@@ -130,6 +136,38 @@ function sanitizeForecastInfo(info: ForecastSourceInfo): ForecastSourceInfo {
   }
 }
 
+/** 生成对外可见的空教室快照概要（不含服务器本地路径） */
+function buildSnapshotSummary(snapshot: CampusSnapshot | null): CampusSnapshotSummary {
+  if (!snapshot) {
+    return {
+      loaded: false,
+      academicYear: '',
+      term: 0,
+      roomCount: 0,
+      sourceName: null,
+      generatedAt: null,
+      digest: null,
+    }
+  }
+  // 快照若自带 sourceDigest（Android CampusSnapshotCodec 生成的内容摘要），优先透传给客户端，
+  // 这样 Android 端可以直接与本地快照的 sourceDigest 精准比对，避免重复下载大文件。
+  const rawRecord = snapshot as unknown as Record<string, unknown>
+  const rawSourceDigest = typeof rawRecord.sourceDigest === 'string' ? rawRecord.sourceDigest.trim() : ''
+  const rawGeneratedAt = typeof rawRecord.generatedAt === 'string' ? rawRecord.generatedAt.trim() : ''
+  const digest = rawSourceDigest.length > 0
+    ? rawSourceDigest
+    : createHash('sha256').update(JSON.stringify(snapshot)).digest('hex').slice(0, 16)
+  return {
+    loaded: true,
+    academicYear: snapshot.academicYear ?? '',
+    term: Number(snapshot.term ?? 1),
+    roomCount: snapshot.rooms.length,
+    sourceName: 'campus-snapshot.json',
+    generatedAt: rawGeneratedAt.length > 0 ? rawGeneratedAt : null,
+    digest,
+  }
+}
+
 export class HttpError extends Error {
   constructor(
     public readonly status: number,
@@ -202,7 +240,73 @@ export function createApiRouter(options: {
     return workspaces.getForUser(req.authUser.id)
   }
 
+  // ==================== 管理端校园数据集状态与公开清单 ====================
+
+  const buildAdminCampusStatus = (): AdminCampusStatus => ({
+    classArchive: sanitizeClassArchiveInfo(classArchiveService.getInfo()),
+    roomIndex: sanitizeRoomOverview(classArchiveService.getRoomIndexOverview()),
+    snapshot: buildSnapshotSummary(campusSnapshotStore.load()),
+    forecastReference: sanitizeForecastInfo(classArchiveService.getForecastSourceInfo()),
+    auditLogs: authDb.listCampusAuditLogs(50),
+  })
+
+  const buildCampusManifest = (): CampusManifest => {
+    const archiveInfo = classArchiveService.getInfo()
+    const roomOverview = classArchiveService.getRoomIndexOverview()
+    const forecastInfo = classArchiveService.getForecastSourceInfo()
+    const snapshot = campusSnapshotStore.load()
+    const latestLog = authDb.listCampusAuditLogs(1)[0] ?? null
+    return {
+      updatedAt: latestLog ? latestLog.createdAt : 0,
+      classArchive: archiveInfo
+        ? {
+            loaded: true,
+            sourceName: archiveInfo.sourceName ?? null,
+            totalClasses: archiveInfo.totalClasses,
+            classesWithCourses: archiveInfo.classesWithCourses,
+            collegeCount: archiveInfo.colleges.length,
+            totalRooms: roomOverview.loaded ? roomOverview.totalRooms : 0,
+            totalBuildings: roomOverview.loaded ? roomOverview.buildings.length : 0,
+          }
+        : null,
+      snapshot: buildSnapshotSummary(snapshot),
+      forecastReference: {
+        loaded: forecastInfo.loaded,
+        sourceName: forecastInfo.sourceName ?? null,
+        sourceMode: forecastInfo.sourceMode,
+        totalClasses: forecastInfo.totalClasses,
+        classesWithCourses: forecastInfo.classesWithCourses,
+        availableGrades: forecastInfo.availableGrades,
+      },
+    }
+  }
+
+  const recordCampusAudit = (
+    req: Request,
+    input: {
+      action: CampusAuditAction
+      datasetType: CampusDatasetType
+      sourceName?: string | null
+      summary: string
+    },
+  ): void => {
+    const operator = req.authUser
+    if (!operator) return
+    authDb.appendCampusAuditLog({
+      operatorUserId: operator.id,
+      operatorNickname: operator.nickname,
+      action: input.action,
+      datasetType: input.datasetType,
+      sourceName: input.sourceName ?? null,
+      summary: input.summary,
+    })
+  }
+
   // ==================== 公共校园查询（访客与登录用户均可用） ====================
+
+  router.get('/campus/manifest', (_req, res) => {
+    res.json(buildCampusManifest())
+  })
 
   router.get('/campus/snapshot', (_req, res) => {
     res.json(campusSnapshotStore.load())
@@ -276,15 +380,29 @@ export function createApiRouter(options: {
   })
 
   // ==================== 管理员公共校园档案上传与清理 ====================
+  // 说明：以下 /campus/* 写接口为历史兼容入口，保留原响应格式，同时写入审计日志。
 
   router.post('/campus/snapshot', requireAdmin, (req, res) => {
-    const { rawJson } = z.object({ rawJson: z.string().min(2) }).parse(req.body)
-    const saved: CampusSnapshot = campusSnapshotStore.saveRawJson(rawJson)
+    const parsed = z
+      .object({ rawJson: z.string().min(2), sourceName: z.string().max(180).optional() })
+      .parse(req.body)
+    const saved: CampusSnapshot = campusSnapshotStore.saveRawJson(parsed.rawJson)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'campus_snapshot',
+      sourceName: parsed.sourceName ?? null,
+      summary: `上传空教室快照：${saved.academicYear || '未知学年'} 第 ${saved.term ?? 1} 学期，共 ${saved.rooms.length} 间教室`,
+    })
     res.json(saved)
   })
 
-  router.delete('/campus/snapshot', requireAdmin, (_req, res) => {
+  router.delete('/campus/snapshot', requireAdmin, (req, res) => {
     campusSnapshotStore.clear()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'campus_snapshot',
+      summary: '清空空教室快照',
+    })
     res.json({ ok: true })
   })
 
@@ -296,6 +414,14 @@ export function createApiRouter(options: {
       })
       .parse(req.body)
     const info = classArchiveService.loadFromRawText(rawText, sourceName)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'class_archive',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传全校课表档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课，反建教室 ${
+        classArchiveService.getRoomIndexOverview().totalRooms
+      } 间`,
+    })
     res.json(sanitizeClassArchiveInfo(info))
   })
 
@@ -307,11 +433,115 @@ export function createApiRouter(options: {
       })
       .parse(req.body)
     const info = classArchiveService.loadForecastArchiveFromRawText(rawText, sourceName)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'forecast_reference',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传前瞻参考档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课`,
+    })
     res.json(sanitizeForecastInfo(info))
   })
 
-  router.delete('/campus/forecast/reference', requireAdmin, (_req, res) => {
-    res.json(sanitizeForecastInfo(classArchiveService.clearForecastArchive()))
+  router.delete('/campus/forecast/reference', requireAdmin, (req, res) => {
+    const info = classArchiveService.clearForecastArchive()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'forecast_reference',
+      summary: '清除独立前瞻参考档案',
+    })
+    res.json(sanitizeForecastInfo(info))
+  })
+
+  // ==================== 管理端校园数据集（统一状态 + 审计） ====================
+
+  router.get('/admin/campus/status', requireAdmin, (_req, res) => {
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.post('/admin/campus/class-archive', requireAdmin, (req, res) => {
+    const { rawText, sourceName } = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+      })
+      .parse(req.body)
+    const info = classArchiveService.loadFromRawText(rawText, sourceName)
+    const roomOverview = classArchiveService.getRoomIndexOverview()
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'class_archive',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传全校课表档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课，反建教室 ${roomOverview.totalRooms} 间`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.delete('/admin/campus/class-archive', requireAdmin, (req, res) => {
+    classArchiveService.clearMainArchive()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'class_archive',
+      summary: '清除全校课表档案与教室反建索引',
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.post('/admin/campus/snapshot', requireAdmin, (req, res) => {
+    const parsed = z
+      .object({ rawJson: z.string().min(2), sourceName: z.string().max(180).optional() })
+      .parse(req.body)
+    const saved = campusSnapshotStore.saveRawJson(parsed.rawJson)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'campus_snapshot',
+      sourceName: parsed.sourceName ?? null,
+      summary: `上传空教室快照：${saved.academicYear || '未知学年'} 第 ${saved.term ?? 1} 学期，共 ${saved.rooms.length} 间教室`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.delete('/admin/campus/snapshot', requireAdmin, (req, res) => {
+    campusSnapshotStore.clear()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'campus_snapshot',
+      summary: '清空空教室快照',
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.post('/admin/campus/forecast-reference', requireAdmin, (req, res) => {
+    const { rawText, sourceName } = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+      })
+      .parse(req.body)
+    const info = classArchiveService.loadForecastArchiveFromRawText(rawText, sourceName)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'forecast_reference',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传前瞻参考档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.delete('/admin/campus/forecast-reference', requireAdmin, (req, res) => {
+    classArchiveService.clearForecastArchive()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'forecast_reference',
+      summary: '清除独立前瞻参考档案',
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.get('/admin/campus/audit-logs', requireAdmin, (req, res) => {
+    const { limit } = z
+      .object({ limit: z.coerce.number().int().min(1).max(200).optional() })
+      .parse(req.query)
+    res.json(authDb.listCampusAuditLogs(limit ?? 50))
   })
 
   // ==================== 个人工作区（按登录用户严格隔离） ====================

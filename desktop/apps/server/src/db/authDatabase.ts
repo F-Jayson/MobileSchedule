@@ -9,6 +9,9 @@ import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 import type {
   AuthUser,
+  CampusAuditAction,
+  CampusAuditLogEntry,
+  CampusDatasetType,
   ShareKeyPrivacyMode,
   ShareKeySummary,
   UserRole,
@@ -104,6 +107,18 @@ CREATE TABLE IF NOT EXISTS calendar_subscriptions (
   updated_at INTEGER NOT NULL,
   FOREIGN KEY(user_id) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS campus_audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  operator_user_id INTEGER NOT NULL,
+  operator_nickname TEXT NOT NULL,
+  action TEXT NOT NULL,
+  dataset_type TEXT NOT NULL,
+  source_name TEXT,
+  summary TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_campus_audit_logs_created ON campus_audit_logs(created_at DESC, id DESC);
 `
 
 function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
@@ -350,6 +365,40 @@ function hydrateUser(row: UserRow): AuthUser {
     role: row.role === 'admin' ? 'admin' : 'user',
     createdAt: Number(row.created_at),
     lastLoginAt: Number(row.last_login_at),
+  }
+}
+
+interface CampusAuditLogRow extends Record<string, unknown> {
+  id: number
+  operator_user_id: number
+  operator_nickname: string
+  action: string
+  dataset_type: string
+  source_name: string | null
+  summary: string
+  created_at: number
+}
+
+function hydrateAuditAction(value: string): CampusAuditAction {
+  return value === 'clear' ? 'clear' : 'upload'
+}
+
+function hydrateDatasetType(value: string): CampusDatasetType {
+  if (value === 'campus_snapshot') return 'campus_snapshot'
+  if (value === 'forecast_reference') return 'forecast_reference'
+  return 'class_archive'
+}
+
+function hydrateCampusAuditLog(row: CampusAuditLogRow): CampusAuditLogEntry {
+  return {
+    id: Number(row.id),
+    operatorUserId: Number(row.operator_user_id),
+    operatorNickname: String(row.operator_nickname),
+    action: hydrateAuditAction(String(row.action)),
+    datasetType: hydrateDatasetType(String(row.dataset_type)),
+    sourceName: row.source_name ? String(row.source_name) : null,
+    summary: String(row.summary),
+    createdAt: Number(row.created_at),
   }
 }
 
@@ -825,6 +874,49 @@ export class AuthDatabase {
     )
     if (!row || Number(row.enabled) !== 1) return null
     return Number(row.user_id)
+  }
+
+  // ==================== 管理端校园数据集操作审计 ====================
+
+  appendCampusAuditLog(input: {
+    operatorUserId: number
+    operatorNickname: string
+    action: CampusAuditAction
+    datasetType: CampusDatasetType
+    sourceName?: string | null
+    summary: string
+  }): CampusAuditLogEntry {
+    const now = Date.now()
+    const inserted = this.adapter.run(
+      `INSERT INTO campus_audit_logs
+         (operator_user_id, operator_nickname, action, dataset_type, source_name, summary, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.operatorUserId,
+        input.operatorNickname.slice(0, 120),
+        input.action,
+        input.datasetType,
+        input.sourceName ?? null,
+        input.summary.slice(0, 500),
+        now,
+      ],
+    )
+    const row = this.adapter.get<CampusAuditLogRow>(
+      'SELECT * FROM campus_audit_logs WHERE id = ?',
+      [inserted.lastInsertRowid],
+    )
+    return hydrateCampusAuditLog(row!)
+  }
+
+  listCampusAuditLogs(limit = 50): CampusAuditLogEntry[] {
+    const safeLimit = Math.min(200, Math.max(1, Math.trunc(limit) || 50))
+    const rows = this.adapter.all<CampusAuditLogRow>(
+      `SELECT * FROM campus_audit_logs
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?`,
+      [safeLimit],
+    )
+    return rows.map(hydrateCampusAuditLog)
   }
 
   close(): void {

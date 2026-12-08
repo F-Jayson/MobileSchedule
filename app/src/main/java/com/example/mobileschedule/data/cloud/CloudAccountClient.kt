@@ -60,6 +60,20 @@ data class RedeemedShareScheduleResult(
     val slots: List<RedeemedShareSlot>,
 )
 
+/**
+ * 服务端公开校园快照清单（`GET /api/v1/campus/manifest` 的 `snapshot` 字段）。
+ * 该接口公开只读，不需要 Authorization，未登录的离线用户也能同步管理员发布的最新空教室快照。
+ */
+data class RemoteCampusSnapshotManifest(
+    val loaded: Boolean,
+    val academicYear: String,
+    val term: Int,
+    val roomCount: Int,
+    val sourceName: String?,
+    val generatedAt: String?,
+    val digest: String?,
+)
+
 @Singleton
 class CloudAccountClient @Inject constructor() {
 
@@ -413,6 +427,50 @@ class CloudAccountClient @Inject constructor() {
         }
     }
 
+    /**
+     * 拉取公开的校园快照清单（无需登录）。
+     * 走 kb.fjayson.com 主域名优先、cdn-kb.fjayson.com 备用域名的自动故障转移。
+     */
+    suspend fun fetchCampusSnapshotManifest(rawOrigin: String): RemoteCampusSnapshotManifest =
+        withContext(Dispatchers.IO) {
+            val root = executeJsonWithFailover(rawOrigin) { origin ->
+                Request.Builder()
+                    .url("$origin/api/v1/campus/manifest")
+                    .header("Cache-Control", "no-store")
+                    .get()
+                    .build()
+            }
+            parseCampusSnapshotManifest(root["snapshot"] as? JsonObject)
+        }
+
+    /**
+     * 拉取公开的完整校园快照 JSON（无需登录）。服务端未发布时返回 `null` 字面量，这里统一转成 null。
+     * 同样走主域名优先、cdn 备用的故障转移。
+     */
+    suspend fun fetchCampusSnapshotRawJson(rawOrigin: String): String? = withContext(Dispatchers.IO) {
+        val raw = executeTextWithFailover(rawOrigin) { origin ->
+            Request.Builder()
+                .url("$origin/api/v1/campus/snapshot")
+                .header("Cache-Control", "no-store")
+                .get()
+                .build()
+        }.trim()
+        if (raw.isEmpty() || raw == "null") null else raw
+    }
+
+    private fun parseCampusSnapshotManifest(element: JsonObject?): RemoteCampusSnapshotManifest {
+        if (element == null) return EMPTY_CAMPUS_MANIFEST
+        return RemoteCampusSnapshotManifest(
+            loaded = element["loaded"]?.jsonPrimitive?.contentOrNull == "true",
+            academicYear = element["academicYear"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            term = element["term"]?.jsonPrimitive?.intOrNull ?: 0,
+            roomCount = element["roomCount"]?.jsonPrimitive?.intOrNull ?: 0,
+            sourceName = element["sourceName"]?.jsonPrimitive?.contentOrNull,
+            generatedAt = element["generatedAt"]?.jsonPrimitive?.contentOrNull,
+            digest = element["digest"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+        )
+    }
+
     private fun executeJsonWithFailover(
         rawOrigin: String,
         extraFallbacks: List<String> = emptyList(),
@@ -440,7 +498,41 @@ class CloudAccountClient @Inject constructor() {
         throw lastRetryableError ?: IOException("云端服务暂不可达，请检查网络后重试")
     }
 
+    /** 与 [executeJsonWithFailover] 相同的故障转移策略，但返回原始响应文本（用于快照等非对象 JSON）。 */
+    private fun executeTextWithFailover(
+        rawOrigin: String,
+        extraFallbacks: List<String> = emptyList(),
+        requestFactory: (origin: String) -> Request,
+    ): String {
+        val candidates = resolveCandidateOrigins(rawOrigin, extraFallbacks)
+        var lastRetryableError: Exception? = null
+        for ((index, origin) in candidates.withIndex()) {
+            try {
+                val result = executeRawRequest(requestFactory(origin))
+                if (index > 0) {
+                    rememberWorkingOrigin(origin)
+                } else if (origin == CloudAccountConfig.DEFAULT_SERVER_ORIGIN && stickyOrigin != null && stickyOrigin != origin) {
+                    clearStickyRoute()
+                }
+                return result
+            } catch (err: IOException) {
+                lastRetryableError = err
+                if (stickyOrigin == origin) {
+                    clearStickyRoute()
+                }
+            }
+        }
+        throw lastRetryableError ?: IOException("云端服务暂不可达，请检查网络后重试")
+    }
+
     private fun executeJsonRequest(request: Request): JsonObject {
+        val rawText = executeRawRequest(request)
+        val parsed = runCatching { jsonParser.parseToJsonElement(rawText).jsonObject }.getOrNull()
+        return parsed ?: throw IllegalStateException("服务器返回了无效的 JSON 响应")
+    }
+
+    /** 执行请求并按状态码抛出统一的异常语义，返回成功响应的原始文本。 */
+    private fun executeRawRequest(request: Request): String {
         httpClient.newCall(request).execute().use { response ->
             val rawText = response.body?.string().orEmpty()
             val parsed = runCatching { jsonParser.parseToJsonElement(rawText).jsonObject }.getOrNull()
@@ -458,7 +550,8 @@ class CloudAccountClient @Inject constructor() {
                     ?: "云端请求失败（HTTP ${response.code}）"
                 throw IllegalStateException(msg)
             }
-            return parsed ?: throw IllegalStateException("服务器返回了无效的 JSON 响应")
+            if (rawText.isBlank()) throw IllegalStateException("服务器返回了空响应")
+            return rawText
         }
     }
 
@@ -490,5 +583,15 @@ class CloudAccountClient @Inject constructor() {
     companion object {
         private const val STICKY_FALLBACK_TTL_MS = 15L * 60L * 1000L
         private val RETRYABLE_GATEWAY_CODES = setOf(502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
+
+        val EMPTY_CAMPUS_MANIFEST = RemoteCampusSnapshotManifest(
+            loaded = false,
+            academicYear = "",
+            term = 0,
+            roomCount = 0,
+            sourceName = null,
+            generatedAt = null,
+            digest = null,
+        )
     }
 }

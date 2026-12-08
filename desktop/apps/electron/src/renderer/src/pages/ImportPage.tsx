@@ -29,11 +29,16 @@ export function ImportPage() {
   const { setActiveTab } = useAppStore()
   const defaultTerm = currentZhengfangTerm()
 
+  const runtimeKind = window.scheduleApi?.capabilities?.runtime ?? 'electron'
+  const isWebRuntime = runtimeKind === 'web'
   const supportsZhengfangWindow =
     window.scheduleApi?.capabilities?.supportsZhengfangWindow ?? true
-  const canManageCampusArchive =
-    window.scheduleApi?.capabilities?.canManageCampusArchive ?? true
-  const [importMode, setImportMode] = useState<'class_jsonl' | 'zhengfang_online'>('class_jsonl')
+  // 校园档案上传/清除仅在 Electron 离线桌面端可用；Web 端统一由管理端维护
+  const allowLocalCampusImport =
+    runtimeKind !== 'web' && (window.scheduleApi?.capabilities?.canManageCampusArchive ?? true)
+  const [importMode, setImportMode] = useState<'class_jsonl' | 'zhengfang_online'>(
+    isWebRuntime ? 'zhengfang_online' : 'class_jsonl',
+  )
   const [targetSemesterId, setTargetSemesterId] = useState<number>(
     activeWeek?.semester.id ?? semesters[0]?.id ?? 0,
   )
@@ -58,11 +63,22 @@ export function ImportPage() {
     targetSemesterId || activeWeek?.semester.id || semesters[0]?.id || 0
 
   useEffect(() => {
+    let cancelled = false
     window.scheduleApi
       ?.getClassJsonlInfo()
-      .then((info) => setArchiveInfo(info))
-      .catch(() => undefined)
-  }, [])
+      .then((info) => {
+        if (cancelled) return
+        setArchiveInfo(info)
+        // Web 端：服务端尚未发布全校课表档案时，默认切换到正方课表 JSON 导入
+        if (isWebRuntime && !info) setImportMode('zhengfang_online')
+      })
+      .catch(() => {
+        if (!cancelled && isWebRuntime) setImportMode('zhengfang_online')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isWebRuntime])
 
   useEffect(() => {
     if (!archiveInfo) {
@@ -82,7 +98,7 @@ export function ImportPage() {
 
   const handlePickClassJsonl = async () => {
     const api = window.scheduleApi
-    if (!api) return
+    if (!api || !allowLocalCampusImport) return
     setBusy(true)
     setError(null)
     setReceipt(null)
@@ -213,7 +229,7 @@ export function ImportPage() {
             }
           >
             <GraduationCap className="h-4 w-4" />
-            全校班级课表 (.jsonl) 导入
+            {allowLocalCampusImport ? '全校班级课表 (.jsonl) 导入' : '全校班级课表（只读检索）'}
           </button>
           <button
             type="button"
@@ -280,16 +296,16 @@ export function ImportPage() {
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold">1. 加载抓取的全校班级课表（timetables-*.jsonl）</h2>
+              <h2 className="text-sm font-semibold">1. 选择全校班级课表（timetables-*.jsonl）</h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 {archiveInfo
                   ? `已加载 ${archiveInfo.totalClasses} 个班级（其中 ${archiveInfo.classesWithCourses} 个班级有排课）· ${archiveInfo.sourceName ?? archiveInfo.filePath}`
-                  : canManageCampusArchive
+                  : allowLocalCampusImport
                     ? '选择 zfn_api 生成的 timetables-2026-1.jsonl 后即可按学院/专业/班级搜索并一键导入'
-                    : '全校班级课表由站点管理员统一维护，当前尚未上传本学期档案，请稍后再试或切换至「正方课表 JSON 导入」'}
+                    : '全校班级课表由管理员在管理端统一维护，当前暂未发布，请使用「正方课表 JSON 导入」导入个人课表'}
               </p>
             </div>
-            {canManageCampusArchive && (
+            {allowLocalCampusImport && (
               <button
                 type="button"
                 disabled={busy}
@@ -302,6 +318,21 @@ export function ImportPage() {
               </button>
             )}
           </div>
+
+          {/* Web 端只读提示：发布状态由管理端决定，此处不提供任何上传/替换按钮 */}
+          {isWebRuntime && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                archiveInfo
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200'
+              }`}
+            >
+              {archiveInfo
+                ? '全校班级课表由管理员在管理端统一发布，本页仅提供只读检索与预览导入到个人学期。'
+                : '全校班级课表由管理员在管理端统一发布，当前暂未发布，请使用正方课表 JSON 导入个人课表。'}
+            </div>
+          )}
 
           {archiveInfo && (
             <>
@@ -380,7 +411,9 @@ export function ImportPage() {
               <p className="mt-0.5 leading-relaxed opacity-90">
                 {supportsZhengfangWindow
                   ? '登录窗口使用独立内存分区并强制 HTTPS 校验证书，仅在你本人完成正方教务登录后读取选定学期的课表 JSON；导入完成或关闭窗口即刻销毁全部 Cookie 与会话缓存。'
-                  : '受浏览器同源安全策略保护，网页版不会代登教务系统。你可以直接从上方「全校班级课表」一键导入，或在浏览器登录正方教务后复制课表接口 xskbcx_cxXsKb.html 返回的 JSON 粘贴到下方解析。'}
+                  : archiveInfo
+                    ? '受浏览器同源安全策略保护，网页版不会代登教务系统。你可以切换至「全校班级课表」只读检索并预览导入，或在浏览器登录正方教务后复制课表接口 xskbcx_cxXsKb.html 返回的 JSON 粘贴到下方解析。'
+                    : '受浏览器同源安全策略保护，网页版不会代登教务系统。请在浏览器登录正方教务后复制课表接口 xskbcx_cxXsKb.html 返回的 JSON，粘贴到下方解析生成个人课表。'}
               </p>
             </div>
           </div>

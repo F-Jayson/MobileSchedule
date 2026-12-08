@@ -1,7 +1,10 @@
 import type {
+  AdminCampusStatus,
   AuthSessionStatus,
   AuthUser,
   CalendarSubscriptionStatus,
+  CampusAuditLogEntry,
+  CampusManifest,
   CampusSnapshot,
   ClassArchiveLoadInfo,
   CloudHistorySnapshotItem,
@@ -215,6 +218,55 @@ export const webAuthApi = {
       method: 'POST',
       body: JSON.stringify({ global }),
     })
+  },
+}
+
+/**
+ * 管理端（/admin）校园共享数据集 API。
+ * 所有写接口均要求当前会话具备管理员角色，服务端同时写入审计日志。
+ */
+export const webAdminApi = {
+  getCampusStatus(): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/status')
+  },
+  uploadClassArchive(rawText: string, sourceName?: string): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/class-archive', {
+      method: 'POST',
+      body: JSON.stringify({ rawText, sourceName }),
+    })
+  },
+  clearClassArchive(): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/class-archive', {
+      method: 'DELETE',
+    })
+  },
+  uploadCampusSnapshot(rawJson: string, sourceName?: string): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/snapshot', {
+      method: 'POST',
+      body: JSON.stringify({ rawJson, sourceName }),
+    })
+  },
+  clearCampusSnapshot(): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/snapshot', { method: 'DELETE' })
+  },
+  uploadForecastReference(rawText: string, sourceName?: string): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/forecast-reference', {
+      method: 'POST',
+      body: JSON.stringify({ rawText, sourceName }),
+    })
+  },
+  clearForecastReference(): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/forecast-reference', {
+      method: 'DELETE',
+    })
+  },
+  listAuditLogs(limit?: number): Promise<CampusAuditLogEntry[]> {
+    return requestJson<CampusAuditLogEntry[]>(
+      `/api/v1/admin/campus/audit-logs${buildQuery({ limit })}`,
+    )
+  },
+  getCampusManifest(): Promise<CampusManifest> {
+    return requestJson<CampusManifest>('/api/v1/campus/manifest')
   },
 }
 

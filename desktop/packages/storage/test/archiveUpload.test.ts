@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -48,6 +48,60 @@ describe('ClassTimetableArchiveService raw-text upload persistence', () => {
       expect(reloaded.getInfo()?.sourceName).toBe('timetables-2026-1.jsonl')
       expect(reloaded.getForecastSourceInfo().isCustomReference).toBe(true)
       expect(reloaded.getRoomIndexOverview().totalRooms).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('clearMainArchive removes persisted files and empties memory indexes without touching custom reference', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fjnu-storage-clear-main-'))
+    try {
+      const svc = new ClassTimetableArchiveService(dir)
+      svc.loadFromRawText(SAMPLE_JSONL, 'timetables-2026-1.jsonl')
+      // 触发教室反建索引缓存
+      expect(svc.getRoomIndexOverview().loaded).toBe(true)
+      expect(svc.getForecastSourceInfo().sourceMode).toBe('main_archive')
+
+      svc.clearMainArchive()
+
+      expect(svc.getInfo()).toBeNull()
+      expect(svc.getRoomIndexOverview().loaded).toBe(false)
+      expect(svc.getRoomIndexOverview().totalRooms).toBe(0)
+      expect(svc.listIndexedRooms({})).toHaveLength(0)
+      expect(svc.getRoomScheduleDetail('笃行2-301')).toBeNull()
+      expect(svc.search({})).toHaveLength(0)
+      // 无独立参考档案时，前瞻数据源同步反映「无主档案」
+      expect(svc.getForecastSourceInfo().loaded).toBe(false)
+      expect(svc.getForecastSourceInfo().sourceMode).toBe('none')
+      expect(svc.getForecastOptions()).toHaveLength(0)
+
+      // 磁盘持久化文件已删除，重启后也不会再水合
+      expect(existsSync(join(dir, 'active-class-timetables.jsonl'))).toBe(false)
+      const restarted = new ClassTimetableArchiveService(dir)
+      expect(restarted.getInfo()).toBeNull()
+      expect(restarted.getRoomIndexOverview().loaded).toBe(false)
+      expect(restarted.getForecastSourceInfo().loaded).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('clearMainArchive keeps independently uploaded forecast reference usable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fjnu-storage-clear-main-forecast-'))
+    try {
+      const svc = new ClassTimetableArchiveService(dir)
+      svc.loadFromRawText(SAMPLE_JSONL, 'timetables-2026-1.jsonl')
+      svc.loadForecastArchiveFromRawText(SAMPLE_JSONL, 'timetables-2025-2.jsonl')
+
+      svc.clearMainArchive()
+
+      expect(svc.getInfo()).toBeNull()
+      expect(svc.getRoomIndexOverview().loaded).toBe(false)
+      const forecast = svc.getForecastSourceInfo()
+      expect(forecast.loaded).toBe(true)
+      expect(forecast.isCustomReference).toBe(true)
+      expect(forecast.sourceMode).toBe('custom_reference')
+      expect(forecast.sourceName).toBe('timetables-2025-2.jsonl')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

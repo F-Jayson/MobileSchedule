@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { ForecastSourceInfo } from '../campus/forecastSchedule.js'
+import type { RoomIndexOverview } from '../campus/roomSchedule.js'
 
 export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期必须为 YYYY-MM-DD 格式')
 export const TimeHmSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间必须为 HH:mm 格式')
@@ -458,6 +460,69 @@ export interface UserSessionSummary {
   ip: string | null
   createdAt: number
   expiresAt: number
+}
+
+// ==================== 管理端校园共享数据集状态 ====================
+
+/** 管理端可管理的三类校园共享数据集 */
+export type CampusDatasetType = 'class_archive' | 'campus_snapshot' | 'forecast_reference'
+
+/** 管理端数据集操作类型 */
+export type CampusAuditAction = 'upload' | 'clear'
+
+/** 管理端上传/清除共享数据集的审计日志条目 */
+export interface CampusAuditLogEntry {
+  id: number
+  operatorUserId: number
+  operatorNickname: string
+  action: CampusAuditAction
+  datasetType: CampusDatasetType
+  sourceName: string | null
+  summary: string
+  createdAt: number
+}
+
+/** 空教室快照（campus snapshot）概要，用于对外发布状态展示 */
+export interface CampusSnapshotSummary {
+  loaded: boolean
+  academicYear: string
+  term: number
+  roomCount: number
+  sourceName: string | null
+  generatedAt: string | null
+  digest: string | null
+}
+
+/** 管理端校园共享数据集总览状态 */
+export interface AdminCampusStatus {
+  classArchive: ClassArchiveLoadInfo | null
+  roomIndex: RoomIndexOverview
+  snapshot: CampusSnapshotSummary
+  forecastReference: ForecastSourceInfo
+  auditLogs: CampusAuditLogEntry[]
+}
+
+/** 对外公开的校园共享数据集发布清单（公开只读，不含服务器本地路径） */
+export interface CampusManifest {
+  updatedAt: number
+  classArchive: {
+    loaded: boolean
+    sourceName: string | null
+    totalClasses: number
+    classesWithCourses: number
+    collegeCount: number
+    totalRooms: number
+    totalBuildings: number
+  } | null
+  snapshot: CampusSnapshotSummary
+  forecastReference: {
+    loaded: boolean
+    sourceName: string | null
+    sourceMode: ForecastSourceInfo['sourceMode']
+    totalClasses: number
+    classesWithCourses: number
+    availableGrades: number[]
+  }
 }
 
 

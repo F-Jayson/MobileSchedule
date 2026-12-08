@@ -32,9 +32,13 @@ export interface ForecastScheduleResult {
   notice: string
 }
 
+/** 前瞻推算数据源模式：无数据源 / 复用全校课表档案 / 独立历史参考档案 */
+export type ForecastSourceMode = 'none' | 'main_archive' | 'custom_reference'
+
 export interface ForecastSourceInfo {
   loaded: boolean
   isCustomReference: boolean
+  sourceMode: ForecastSourceMode
   filePath: string | null
   sourceName: string | null
   totalClasses: number

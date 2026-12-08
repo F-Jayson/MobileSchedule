@@ -9,12 +9,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * 统一账号配置存储。
+ *
+ * 与 [WebDavConfigStore] 一致，这里额外提供一个无 Context 的构造入口，
+ * 便于宿主机 JVM 单元测试（local unit test）在没有 Android 运行时的情况下复用配置读写语义。
+ */
 @Singleton
-class CloudAccountStore @Inject constructor(
-    @param:ApplicationContext context: Context,
+open class CloudAccountStore private constructor(
+    private val prefs: SharedPreferences?,
 ) {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+    )
+
+    constructor() : this(null)
+
+    /** 仅在没有 SharedPreferences（宿主机测试）时使用的内存副本。 */
+    @Volatile
+    private var memoryConfig: CloudAccountConfig = CloudAccountConfig()
 
     private val mutableConfig = MutableStateFlow(readConfig())
     val configFlow: StateFlow<CloudAccountConfig> = mutableConfig.asStateFlow()
@@ -23,92 +37,96 @@ class CloudAccountStore @Inject constructor(
 
     fun saveServerOrigin(origin: String) {
         val cleaned = origin.trim().trimEnd('/').ifBlank { CloudAccountConfig.DEFAULT_SERVER_ORIGIN }
-        prefs.edit().putString(KEY_SERVER_ORIGIN, cleaned).apply()
+        prefs?.edit()?.putString(KEY_SERVER_ORIGIN, cleaned)?.apply()
+        if (prefs == null) {
+            memoryConfig = memoryConfig.copy(serverOrigin = cleaned)
+        }
         mutableConfig.value = readConfig()
     }
 
     fun saveSession(token: String, user: CloudAccountUser, serverOrigin: String? = null) {
-        val editor = prefs.edit()
-            .putString(KEY_SESSION_TOKEN, token)
-            .putLong(KEY_USER_ID, user.id)
-            .putString(KEY_USER_ISSUER, user.issuer)
-            .putString(KEY_USER_SUBJECT, user.subject)
-            .putString(KEY_USER_NICKNAME, user.nickname)
-            .putString(KEY_USER_EMAIL, user.email)
-            .putString(KEY_USER_ROLE, user.role)
-            .remove(KEY_PENDING_PKCE_VERIFIER)
+        val editor = prefs?.edit()
+            ?.putString(KEY_SESSION_TOKEN, token)
+            ?.putLong(KEY_USER_ID, user.id)
+            ?.putString(KEY_USER_ISSUER, user.issuer)
+            ?.putString(KEY_USER_SUBJECT, user.subject)
+            ?.putString(KEY_USER_NICKNAME, user.nickname)
+            ?.putString(KEY_USER_EMAIL, user.email)
+            ?.putString(KEY_USER_ROLE, user.role)
+            ?.remove(KEY_PENDING_PKCE_VERIFIER)
         if (!serverOrigin.isNullOrBlank()) {
-            editor.putString(KEY_SERVER_ORIGIN, serverOrigin.trim().trimEnd('/'))
+            editor?.putString(KEY_SERVER_ORIGIN, serverOrigin.trim().trimEnd('/'))
         }
-        editor.apply()
+        editor?.apply()
         mutableConfig.value = readConfig()
     }
 
     fun setAutoSyncEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_SYNC, enabled).apply()
+        prefs?.edit()?.putBoolean(KEY_AUTO_SYNC, enabled)?.apply()
         mutableConfig.value = readConfig()
     }
 
     fun updateSyncCursor(revision: Long, contentHash: String, updatedBy: String, syncedAt: Long = System.currentTimeMillis()) {
-        prefs.edit()
-            .putLong(KEY_LAST_SYNCED_REVISION, revision)
-            .putString(KEY_LAST_SYNCED_HASH, contentHash)
-            .putLong(KEY_LAST_SYNCED_AT, syncedAt)
-            .putString(KEY_LAST_SYNCED_BY, updatedBy)
-            .apply()
+        prefs?.edit()
+            ?.putLong(KEY_LAST_SYNCED_REVISION, revision)
+            ?.putString(KEY_LAST_SYNCED_HASH, contentHash)
+            ?.putLong(KEY_LAST_SYNCED_AT, syncedAt)
+            ?.putString(KEY_LAST_SYNCED_BY, updatedBy)
+            ?.apply()
         mutableConfig.value = readConfig()
     }
 
     fun savePendingPkceVerifier(verifier: String) {
-        prefs.edit().putString(KEY_PENDING_PKCE_VERIFIER, verifier).apply()
+        prefs?.edit()?.putString(KEY_PENDING_PKCE_VERIFIER, verifier)?.apply()
     }
 
     fun consumePendingPkceVerifier(): String? {
-        val existing = prefs.getString(KEY_PENDING_PKCE_VERIFIER, null)
-        prefs.edit().remove(KEY_PENDING_PKCE_VERIFIER).apply()
+        val existing = prefs?.getString(KEY_PENDING_PKCE_VERIFIER, null)
+        prefs?.edit()?.remove(KEY_PENDING_PKCE_VERIFIER)?.apply()
         return existing
     }
 
     fun clearSession() {
-        prefs.edit()
-            .remove(KEY_SESSION_TOKEN)
-            .remove(KEY_USER_ID)
-            .remove(KEY_USER_ISSUER)
-            .remove(KEY_USER_SUBJECT)
-            .remove(KEY_USER_NICKNAME)
-            .remove(KEY_USER_EMAIL)
-            .remove(KEY_USER_ROLE)
-            .remove(KEY_LAST_SYNCED_REVISION)
-            .remove(KEY_LAST_SYNCED_HASH)
-            .remove(KEY_LAST_SYNCED_AT)
-            .remove(KEY_LAST_SYNCED_BY)
-            .remove(KEY_PENDING_PKCE_VERIFIER)
-            .apply()
+        prefs?.edit()
+            ?.remove(KEY_SESSION_TOKEN)
+            ?.remove(KEY_USER_ID)
+            ?.remove(KEY_USER_ISSUER)
+            ?.remove(KEY_USER_SUBJECT)
+            ?.remove(KEY_USER_NICKNAME)
+            ?.remove(KEY_USER_EMAIL)
+            ?.remove(KEY_USER_ROLE)
+            ?.remove(KEY_LAST_SYNCED_REVISION)
+            ?.remove(KEY_LAST_SYNCED_HASH)
+            ?.remove(KEY_LAST_SYNCED_AT)
+            ?.remove(KEY_LAST_SYNCED_BY)
+            ?.remove(KEY_PENDING_PKCE_VERIFIER)
+            ?.apply()
         mutableConfig.value = readConfig()
     }
 
     private fun readConfig(): CloudAccountConfig {
-        val rawOrigin = prefs.getString(KEY_SERVER_ORIGIN, CloudAccountConfig.DEFAULT_SERVER_ORIGIN)
+        val p = prefs ?: return memoryConfig
+        val rawOrigin = p.getString(KEY_SERVER_ORIGIN, CloudAccountConfig.DEFAULT_SERVER_ORIGIN)
             ?.trim()
             ?.trimEnd('/')
             ?.ifBlank { CloudAccountConfig.DEFAULT_SERVER_ORIGIN }
             ?: CloudAccountConfig.DEFAULT_SERVER_ORIGIN
         val origin = if (rawOrigin.equals(LEGACY_PLACEHOLDER_ORIGIN, ignoreCase = true)) {
-            prefs.edit().putString(KEY_SERVER_ORIGIN, CloudAccountConfig.DEFAULT_SERVER_ORIGIN).apply()
+            p.edit().putString(KEY_SERVER_ORIGIN, CloudAccountConfig.DEFAULT_SERVER_ORIGIN).apply()
             CloudAccountConfig.DEFAULT_SERVER_ORIGIN
         } else {
             rawOrigin
         }
-        val token = prefs.getString(KEY_SESSION_TOKEN, "").orEmpty()
-        val userId = prefs.getLong(KEY_USER_ID, -1L)
+        val token = p.getString(KEY_SESSION_TOKEN, "").orEmpty()
+        val userId = p.getLong(KEY_USER_ID, -1L)
         val user = if (token.isNotBlank() && userId > 0L) {
             CloudAccountUser(
                 id = userId,
-                issuer = prefs.getString(KEY_USER_ISSUER, "").orEmpty(),
-                subject = prefs.getString(KEY_USER_SUBJECT, "").orEmpty(),
-                nickname = prefs.getString(KEY_USER_NICKNAME, "统一账号用户").orEmpty(),
-                email = prefs.getString(KEY_USER_EMAIL, null),
-                role = prefs.getString(KEY_USER_ROLE, "user").orEmpty(),
+                issuer = p.getString(KEY_USER_ISSUER, "").orEmpty(),
+                subject = p.getString(KEY_USER_SUBJECT, "").orEmpty(),
+                nickname = p.getString(KEY_USER_NICKNAME, "统一账号用户").orEmpty(),
+                email = p.getString(KEY_USER_EMAIL, null),
+                role = p.getString(KEY_USER_ROLE, "user").orEmpty(),
             )
         } else {
             null
@@ -117,11 +135,11 @@ class CloudAccountStore @Inject constructor(
             serverOrigin = origin,
             sessionToken = token,
             user = user,
-            autoSyncEnabled = prefs.getBoolean(KEY_AUTO_SYNC, true),
-            lastSyncedRevision = prefs.getLong(KEY_LAST_SYNCED_REVISION, 0L),
-            lastSyncedHash = prefs.getString(KEY_LAST_SYNCED_HASH, "").orEmpty(),
-            lastSyncedAt = prefs.getLong(KEY_LAST_SYNCED_AT, 0L),
-            lastSyncedBy = prefs.getString(KEY_LAST_SYNCED_BY, "").orEmpty(),
+            autoSyncEnabled = p.getBoolean(KEY_AUTO_SYNC, true),
+            lastSyncedRevision = p.getLong(KEY_LAST_SYNCED_REVISION, 0L),
+            lastSyncedHash = p.getString(KEY_LAST_SYNCED_HASH, "").orEmpty(),
+            lastSyncedAt = p.getLong(KEY_LAST_SYNCED_AT, 0L),
+            lastSyncedBy = p.getString(KEY_LAST_SYNCED_BY, "").orEmpty(),
         )
     }
 

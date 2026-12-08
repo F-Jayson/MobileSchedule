@@ -26,6 +26,7 @@ class CampusSnapshotStore(private val root: File) {
     private val activeFile = root.resolve("active.digest")
     private val importedAtFile = root.resolve("imported-at.txt")
     private val lastCampusFile = root.resolve("last-campus.txt")
+    private val remoteDigestFile = root.resolve("remote-digest.txt")
     private val state = MutableStateFlow<CampusSnapshotLoad>(CampusSnapshotLoad.Empty)
 
     val active: StateFlow<CampusSnapshotLoad> = state.asStateFlow()
@@ -81,6 +82,19 @@ class CampusSnapshotStore(private val root: File) {
 
     fun lastCampus(): String? = synchronized(lock) {
         lastCampusFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** 上一次从服务端同步成功时记下的远端摘要，用于与 manifest.digest 精准比对避免重复下载大文件。 */
+    fun lastRemoteDigest(): String? = synchronized(lock) {
+        remoteDigestFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun rememberRemoteDigest(digest: String) {
+        if (digest.isBlank()) return
+        synchronized(lock) {
+            root.mkdirs()
+            writeAtomic(remoteDigestFile, digest.trim())
+        }
     }
 
     private fun readActive(): CampusSnapshotLoad {

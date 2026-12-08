@@ -3,6 +3,7 @@ import {
   buildForecastSchedule,
   buildRoomScheduleIndex,
   collectForecastOptions,
+  parseCampusSnapshot,
   parseClassTimetablesJsonl,
 } from '../src/index.js'
 
@@ -104,5 +105,85 @@ describe('RoomScheduleIndex & ForecastSchedule engines', () => {
     const lab = forecast.courses.find((c) => c.arrangement.name === '软件测试实验')
     expect(lab?.matchedClassCount).toBe(1)
     expect(lab?.isCommonRequired).toBe(false)
+  })
+})
+
+describe('parseCampusSnapshot lossless passthrough', () => {
+  it('keeps Android CampusSnapshotCodec fields untouched instead of stripping them', () => {
+    const raw = {
+      formatVersion: 1,
+      academicYear: '2026-2027',
+      term: 1,
+      xnm: '2026',
+      xqm: '1',
+      sourceDigest: 'A1B2C3D4E5F60718',
+      sourceFingerprints: { classDirectory: 'fp-1', timetable: 'fp-2' },
+      verifiedWeeks: [1, 2, 3],
+      retainedUnverifiedWeeks: [20, 21],
+      verifiedSections: [1, 2, 3, 4],
+      generatedAt: '2026-11-30T12:00:00.000Z',
+      rooms: [
+        {
+          id: 'r1',
+          name: '笃行1-101',
+          campus: '旗山校区',
+          building: '笃行楼',
+          category: '多媒体教室',
+          capacity: 80,
+          coverage: 'CONFIRMED',
+          extraAndroidField: 'keep-me',
+        },
+      ],
+      occupancy: { r1: '1:2:3,1:2:4' },
+      diagnostics: {
+        classDirectoryCount: 2,
+        uniqueDirectoryKeys: 2,
+        timetableCount: 2,
+        timetablesWithCourses: 1,
+        timetablesWithoutCourses: 1,
+        courseRows: 1,
+        skippedCourseRows: 0,
+        uniqueTimetableKeys: 2,
+        duplicateKeys: [],
+        timetableExportsTjkbzxsdm: false,
+        recordsAwaitingClassVerification: 0,
+        placeCombinations: 1,
+        uniquePlaceMatches: 1,
+        ambiguousPlaces: [],
+        unmatchedPlaces: [],
+        normalizationAssists: [],
+        rawCellsOnlyInTimetable: 0,
+        rawCellsOnlyInUsage: 0,
+        normalizedCellCount: 1,
+        normalizedCellsMatch: true,
+        roomIndexedCellCount: 1,
+        observedWeeks: [1, 2, 3],
+        observedSections: [1, 2, 3, 4],
+        commonTeachingWeekMax: 20,
+        sourceTermConsistent: true,
+        emptyTimetableImpact: '有 1 条班级课表未返回课程。',
+        calendarNote: '来源未附带校历。',
+      },
+    }
+
+    const snapshot = parseCampusSnapshot(JSON.stringify(raw)) as typeof raw
+
+    expect(snapshot.xnm).toBe('2026')
+    expect(snapshot.xqm).toBe('1')
+    expect(snapshot.sourceDigest).toBe('A1B2C3D4E5F60718')
+    expect(snapshot.sourceFingerprints).toEqual({ classDirectory: 'fp-1', timetable: 'fp-2' })
+    expect(snapshot.retainedUnverifiedWeeks).toEqual([20, 21])
+    expect(snapshot.generatedAt).toBe('2026-11-30T12:00:00.000Z')
+    expect(snapshot.diagnostics).toMatchObject({
+      classDirectoryCount: 2,
+      calendarNote: '来源未附带校历。',
+      observedWeeks: [1, 2, 3],
+    })
+    // 房间级别的未知字段也不应被剥掉
+    expect((snapshot.rooms[0] as Record<string, unknown>).extraAndroidField).toBe('keep-me')
+    // 落盘再读回仍然无损（apiRouter / storage 中会做一次 JSON 序列化）
+    const roundTripped = parseCampusSnapshot(JSON.stringify(snapshot)) as typeof raw
+    expect(roundTripped.sourceDigest).toBe('A1B2C3D4E5F60718')
+    expect(roundTripped.retainedUnverifiedWeeks).toEqual([20, 21])
   })
 })

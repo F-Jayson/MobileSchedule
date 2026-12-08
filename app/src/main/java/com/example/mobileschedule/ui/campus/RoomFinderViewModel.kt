@@ -1,12 +1,10 @@
 package com.example.mobileschedule.ui.campus
 
-import android.content.Context
-import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mobileschedule.data.campus.CampusCloudSyncResult
 import com.example.mobileschedule.data.campus.CampusDiagnostics
-import com.example.mobileschedule.data.campus.CampusImportResult
 import com.example.mobileschedule.data.campus.CampusQueryOutcome
 import com.example.mobileschedule.data.campus.CampusQueryResult
 import com.example.mobileschedule.data.campus.CampusRoomQuery
@@ -14,6 +12,7 @@ import com.example.mobileschedule.data.campus.CampusRoomQueryRules
 import com.example.mobileschedule.data.campus.CampusSnapshot
 import com.example.mobileschedule.data.campus.CampusSnapshotLoad
 import com.example.mobileschedule.data.campus.CampusSnapshotStore
+import com.example.mobileschedule.data.campus.CampusSnapshotSyncManager
 import com.example.mobileschedule.data.campus.PersonalStudyGapRules
 import com.example.mobileschedule.data.campus.RoomFinderOpening
 import com.example.mobileschedule.data.model.RepoResult
@@ -25,7 +24,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.LocalTime
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +32,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class RoomFinderStatus { Loading, Empty, Damaged, Ready }
 
@@ -45,8 +42,8 @@ data class RoomFinderUiState(
     val importedAt: String? = null,
     val prompt: String? = null,
     val scopeNote: String? = null,
-    val importMessage: String? = null,
-    val importing: Boolean = false,
+    val syncMessage: String? = null,
+    val syncing: Boolean = false,
     val campuses: List<String> = emptyList(),
     val buildings: List<String> = emptyList(),
     val categoryChoices: List<String> = emptyList(),
@@ -70,6 +67,7 @@ data class RoomFinderUiState(
 @HiltViewModel
 class RoomFinderViewModel @Inject constructor(
     private val store: CampusSnapshotStore,
+    private val syncManager: CampusSnapshotSyncManager,
     private val repository: ScheduleRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -93,8 +91,8 @@ class RoomFinderViewModel @Inject constructor(
     )
     private var prompt: String? = null
     private var scopeNote: String? = null
-    private var importMessage: String? = null
-    private var importing = false
+    private var syncMessage: String? = null
+    private var syncing = false
     private var result: CampusQueryResult? = null
     private var showDiagnostics = false
     private var showOccupied = false
@@ -129,39 +127,73 @@ class RoomFinderViewModel @Inject constructor(
                 publish()
             }
         }
+        // 进入页面即静默同步一次：联网且服务端有更新时自动拉取并刷新界面；
+        // 离线且本地已有缓存则保持原样，不打断用户的离线查询体验。
+        viewModelScope.launch {
+            val hadSnapshot = store.active.value is CampusSnapshotLoad.Ready
+            syncing = true
+            publish()
+            val syncResult = runCatching { syncManager.syncFromCloud(force = false) }
+                .getOrElse { CampusCloudSyncResult.Failed(it.message ?: "校园数据同步失败") }
+            syncing = false
+            applySyncResult(syncResult, manual = false, hadSnapshot = hadSnapshot)
+            publish()
+        }
     }
 
-    fun import(context: Context, uri: Uri) {
+    /** 手动触发云端同步；服务端未发布或网络异常时保留本地离线缓存。 */
+    fun syncFromCloud(manual: Boolean = true) {
         viewModelScope.launch {
-            importing = true
+            val hadSnapshot = load is CampusSnapshotLoad.Ready
+            syncing = true
             publish()
-            val text = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                }.getOrNull()
-            }
-            if (text.isNullOrBlank()) {
-                importing = false
-                importMessage = "无法读取所选文件"
-                publish()
-                return@launch
-            }
-            val imported = withContext(Dispatchers.IO) { store.import(text) }
-            importing = false
-            importMessage = when (imported) {
-                is CampusImportResult.Activated -> if (imported.reused) {
-                    "这份快照已经导入，继续使用现有结果"
+            val syncResult = runCatching { syncManager.syncFromCloud(force = manual) }
+                .getOrElse { CampusCloudSyncResult.Failed(it.message ?: "校园数据同步失败") }
+            syncing = false
+            applySyncResult(syncResult, manual, hadSnapshot)
+            publish()
+        }
+    }
+
+    private fun applySyncResult(
+        syncResult: CampusCloudSyncResult,
+        manual: Boolean,
+        hadSnapshot: Boolean,
+    ) {
+        val hasSnapshot = store.active.value is CampusSnapshotLoad.Ready
+        when (syncResult) {
+            is CampusCloudSyncResult.Updated -> {
+                syncMessage = if (syncResult.reused) {
+                    "已是最新校园数据（${syncResult.snapshot.label}）"
                 } else {
-                    "已切换到${imported.snapshot.label}"
+                    "已同步最新校园数据：${syncResult.snapshot.label}"
                 }
-                is CampusImportResult.Rejected -> imported.reason
-            }
-            if (imported is CampusImportResult.Activated) {
+                if (!hadSnapshot) {
+                    load = store.active.value
+                    prefillApplied = false
+                    applyPrefill(LocalDate.now())
+                }
                 categoriesTouched = false
                 campusTouched = false
                 result = null
             }
-            publish()
+            is CampusCloudSyncResult.AlreadyUpToDate -> {
+                syncMessage = if (manual) "已是最新校园数据：${syncResult.label}" else null
+            }
+            CampusCloudSyncResult.NotPublished -> {
+                syncMessage = when {
+                    hasSnapshot && manual -> "管理员还没有发布新的校园数据，继续使用本地缓存"
+                    hasSnapshot -> null
+                    else -> "管理员还没有发布空教室数据，联网后点「同步校园数据」再试"
+                }
+            }
+            is CampusCloudSyncResult.Failed -> {
+                syncMessage = when {
+                    hasSnapshot && manual -> "${syncResult.reason}，已继续使用本地离线缓存"
+                    hasSnapshot -> null
+                    else -> "暂时连不上校园数据服务，联网后点「同步校园数据」重试"
+                }
+            }
         }
     }
 
@@ -228,7 +260,11 @@ class RoomFinderViewModel @Inject constructor(
     fun query() {
         val snapshot = (load as? CampusSnapshotLoad.Ready)?.snapshot
         if (snapshot == null) {
-            prompt = if (load is CampusSnapshotLoad.Damaged) "当前快照已损坏，请重新导入" else "尚未导入校园快照"
+            prompt = if (load is CampusSnapshotLoad.Damaged) {
+                "本地缓存已损坏，请点「同步校园数据」重新获取"
+            } else {
+                "还没有校园数据，请点「同步校园数据」获取"
+            }
             result = null
             publish()
             return
@@ -333,8 +369,8 @@ class RoomFinderViewModel @Inject constructor(
             importedAt = (load as? CampusSnapshotLoad.Ready)?.importedAt,
             prompt = prompt,
             scopeNote = scopeNote,
-            importMessage = importMessage,
-            importing = importing,
+            syncMessage = syncMessage,
+            syncing = syncing,
             campuses = campuses,
             buildings = buildings,
             categoryChoices = categories,

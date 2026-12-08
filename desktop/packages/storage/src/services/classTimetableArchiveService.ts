@@ -233,6 +233,25 @@ export class ClassTimetableArchiveService {
     )
   }
 
+  /**
+   * 清除全校课表主档案：删除磁盘持久化文件并清空内存索引（含教室反建索引缓存）。
+   * 独立前瞻参考档案（forecast reference）不受影响，但若其未被单独加载，
+   * 前瞻数据源将同步回落为「无数据源」状态。
+   */
+  clearMainArchive(): void {
+    this.archive = null
+    this.currentFilePath = null
+    this.currentSourceName = null
+    this.byKey.clear()
+    this.roomIndex = null
+    this.roomByName.clear()
+    for (const path of [this.mainDataPath, this.mainMetaPath]) {
+      if (path && existsSync(path)) {
+        unlinkSync(path)
+      }
+    }
+  }
+
   search(options: {
     keyword?: string
     college?: string
@@ -413,6 +432,7 @@ export class ClassTimetableArchiveService {
       return {
         loaded: false,
         isCustomReference: false,
+        sourceMode: 'none',
         filePath: null,
         sourceName: null,
         totalClasses: 0,
@@ -426,6 +446,7 @@ export class ClassTimetableArchiveService {
     return {
       loaded: true,
       isCustomReference: isCustom,
+      sourceMode: isCustom ? 'custom_reference' : 'main_archive',
       filePath,
       sourceName: sourceName ?? (filePath ? basename(filePath) : null),
       totalClasses: active.totalClasses,
