@@ -1,4 +1,13 @@
-export const LATEST_SCHEMA_VERSION = 2
+export const LATEST_SCHEMA_VERSION = 3
+
+/** 迁移前必须先能读到版本号，因此单独抽出 schema_meta 的最小 DDL。 */
+export const SCHEMA_META_DDL = `
+CREATE TABLE IF NOT EXISTS schema_meta (
+  key TEXT PRIMARY KEY NOT NULL,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`
 
 /**
  * 12 张核心业务表 + 元数据表，完整对应移动端 Room v4 关系模型并扩展桌面统一偏好字段。
@@ -161,3 +170,119 @@ CREATE TABLE IF NOT EXISTS campus_tasks (
 CREATE INDEX IF NOT EXISTS idx_campus_tasks_semester_id ON campus_tasks(semester_id);
 CREATE INDEX IF NOT EXISTS idx_campus_tasks_deadline ON campus_tasks(deadline_epoch_millis);
 `
+
+/**
+ * v3：为历史库补齐引用完整性。
+ *
+ * `schedule_overrides.target_course_id` 早期没有外键，删课或重导后残留悬空规则；
+ * SQLite 无法给已有表追加外键，因此用触发器在删除课程时清理，并在升级时清一次存量。
+ */
+export const SCHEMA_V3_DDL = `
+DELETE FROM schedule_overrides
+WHERE target_course_id IS NOT NULL
+  AND target_course_id NOT IN (SELECT id FROM courses);
+
+CREATE TRIGGER IF NOT EXISTS trg_courses_prune_overrides
+AFTER DELETE ON courses
+BEGIN
+  DELETE FROM schedule_overrides WHERE target_course_id = OLD.id;
+END;
+`
+
+/**
+ * 每张表的期望列（不含主键列），用于升级时对历史库做结构对账。
+ *
+ * `ddl` 为可直接拼进 `ALTER TABLE ... ADD COLUMN` 的定义片段。该清单与
+ * `SCHEMA_V2_DDL` 的一致性由 `test/migrations.test.ts` 断言，避免两处漂移。
+ */
+export interface SchemaColumnSpec {
+  name: string
+  ddl: string
+}
+
+export const SCHEMA_COLUMN_SPECS: Record<string, SchemaColumnSpec[]> = {
+  schema_meta: [
+    { name: 'value', ddl: 'TEXT NOT NULL' },
+    { name: 'updated_at', ddl: 'INTEGER NOT NULL' },
+  ],
+  semesters: [{ name: 'display_name', ddl: 'TEXT NOT NULL' }],
+  semester_configs: [
+    { name: 'first_week_monday', ddl: 'TEXT NOT NULL' },
+    { name: 'total_weeks', ddl: 'INTEGER NOT NULL' },
+    { name: 'total_sections', ddl: 'INTEGER NOT NULL' },
+    { name: 'revision', ddl: 'INTEGER NOT NULL DEFAULT 1' },
+  ],
+  section_times: [
+    { name: 'start_minute', ddl: 'INTEGER NOT NULL' },
+    { name: 'end_minute', ddl: 'INTEGER NOT NULL' },
+  ],
+  source_bindings: [
+    { name: 'semester_id', ddl: 'INTEGER NOT NULL' },
+    { name: 'source_term_label', ddl: 'TEXT' },
+  ],
+  import_batches: [
+    { name: 'semester_id', ddl: 'INTEGER NOT NULL' },
+    { name: 'school_id', ddl: 'TEXT NOT NULL' },
+    { name: 'source_id', ddl: 'TEXT NOT NULL' },
+    { name: 'source_term_id', ddl: 'TEXT NOT NULL' },
+    { name: 'committed_at', ddl: 'INTEGER NOT NULL' },
+    { name: 'saved_count', ddl: 'INTEGER NOT NULL' },
+    { name: 'removed_count', ddl: 'INTEGER NOT NULL' },
+  ],
+  app_settings: [
+    { name: 'active_semester_id', ddl: 'INTEGER' },
+    { name: 'preferences_json', ddl: "TEXT NOT NULL DEFAULT '{}'" },
+  ],
+  courses: [
+    { name: 'name', ddl: 'TEXT NOT NULL' },
+    { name: 'teacher', ddl: 'TEXT' },
+    { name: 'location', ddl: 'TEXT' },
+    { name: 'day_of_week', ddl: 'INTEGER NOT NULL' },
+    { name: 'start_section', ddl: 'INTEGER NOT NULL' },
+    { name: 'end_section', ddl: 'INTEGER NOT NULL' },
+    { name: 'semester_id', ddl: 'INTEGER NOT NULL' },
+    { name: 'origin_type', ddl: "TEXT NOT NULL DEFAULT 'MANUAL'" },
+    { name: 'import_batch_id', ddl: 'TEXT' },
+    { name: 'source_entry_id', ddl: 'TEXT' },
+  ],
+  // course_weeks 的全部列都属于复合主键，建表时必然存在，无需对账
+  course_weeks: [],
+  course_tasks: [
+    { name: 'course_id', ddl: 'INTEGER NOT NULL' },
+    { name: 'title', ddl: 'TEXT NOT NULL' },
+    { name: 'content', ddl: 'TEXT' },
+    { name: 'deadline_epoch_millis', ddl: 'INTEGER NOT NULL' },
+    { name: 'type', ddl: "TEXT NOT NULL DEFAULT 'HOMEWORK'" },
+    { name: 'is_completed', ddl: 'INTEGER NOT NULL DEFAULT 0' },
+    { name: 'created_at', ddl: 'INTEGER NOT NULL' },
+  ],
+  course_notes: [
+    { name: 'semester_id', ddl: 'INTEGER NOT NULL' },
+    { name: 'course_name', ddl: 'TEXT NOT NULL' },
+    { name: 'note_text', ddl: "TEXT NOT NULL DEFAULT ''" },
+    { name: 'custom_color_index', ddl: 'INTEGER' },
+    { name: 'updated_at', ddl: 'INTEGER NOT NULL' },
+  ],
+  schedule_overrides: [
+    { name: 'semester_id', ddl: 'INTEGER NOT NULL' },
+    { name: 'override_type', ddl: 'TEXT NOT NULL' },
+    { name: 'target_course_id', ddl: 'INTEGER' },
+    { name: 'target_week', ddl: 'INTEGER' },
+    { name: 'source_date', ddl: 'TEXT' },
+    { name: 'mapped_date', ddl: 'TEXT' },
+    { name: 'override_location', ddl: 'TEXT' },
+    { name: 'override_start_section', ddl: 'INTEGER' },
+    { name: 'override_end_section', ddl: 'INTEGER' },
+    { name: 'reason', ddl: 'TEXT' },
+    { name: 'created_at', ddl: 'INTEGER NOT NULL' },
+  ],
+  campus_tasks: [
+    { name: 'semester_id', ddl: 'INTEGER NOT NULL' },
+    { name: 'title', ddl: 'TEXT NOT NULL' },
+    { name: 'content', ddl: 'TEXT' },
+    { name: 'deadline_epoch_millis', ddl: 'INTEGER NOT NULL' },
+    { name: 'type', ddl: "TEXT NOT NULL DEFAULT 'CUSTOM'" },
+    { name: 'is_completed', ddl: 'INTEGER NOT NULL DEFAULT 0' },
+    { name: 'created_at', ddl: 'INTEGER NOT NULL' },
+  ],
+}

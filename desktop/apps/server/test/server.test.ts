@@ -1951,6 +1951,131 @@ describe('Schedule Fullstack Server', () => {
     expect(guestList.status).toBe(401)
   })
 
+  it('rejects stale cloud snapshot pushes with 409 and accepts a matching baseRevision', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'fjnu-schedule-sync-revision-test-'))
+
+    const fakeOidc: OidcProviderAdapter = {
+      async buildAuthorizationUrl({ redirectUri, state, nonce, codeChallenge }) {
+        const url = new URL('https://auth.fjayson.com/realms/jayson/protocol/openid-connect/auth')
+        url.searchParams.set('redirect_uri', redirectUri)
+        url.searchParams.set('state', state)
+        url.searchParams.set('nonce', nonce)
+        url.searchParams.set('code_challenge', codeChallenge)
+        return url
+      },
+      async exchangeCode({ callbackUrl, expectedState }) {
+        expect(callbackUrl.searchParams.get('state')).toBe(expectedState)
+        return {
+          issuer: 'https://auth.fjayson.com/realms/jayson',
+          subject: 'sub-sync-revision',
+          nickname: '同步测试用户',
+          email: 'sync@fjayson.com',
+          emailVerified: true,
+        }
+      },
+    }
+
+    const config = loadServerConfig({
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      DATA_DIR: dataDir,
+      CLIENT_ORIGIN: 'http://127.0.0.1:5175',
+      SCHEDULE_OIDC_ISSUER: 'https://auth.fjayson.com/realms/jayson',
+      SCHEDULE_OIDC_CLIENT_ID: 'fjnu-schedule',
+      SCHEDULE_OIDC_CLIENT_SECRET: 'super-secret-value',
+      SCHEDULE_OIDC_PUBLIC_ORIGIN: 'http://127.0.0.1:5175',
+      DEV_AUTH_ENABLED: 'false',
+    })
+
+    const ctx: ScheduleServerContext = await createScheduleServer(config, { oidcAdapter: fakeOidc })
+    const httpServer = await new Promise<ReturnType<typeof ctx.app.listen>>((resolve) => {
+      const s = ctx.app.listen(0, '127.0.0.1', () => resolve(s))
+    })
+    const { port } = httpServer.address() as AddressInfo
+    const baseUrl = `http://127.0.0.1:${port}`
+
+    cleanups.push(async () => {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()))
+      ctx.close()
+      await removeDirWithRetry(dataDir)
+    })
+
+    const jar = new CookieJar()
+    const startRes = await fetchWithJar(baseUrl, jar, '/api/auth/oidc/start?returnTo=/')
+    const state = new URL(startRes.headers.get('location')!).searchParams.get('state')!
+    const cbRes = await fetchWithJar(
+      baseUrl,
+      jar,
+      `/api/auth/oidc/callback?code=auth-code-ok&state=${encodeURIComponent(state)}`,
+    )
+    expect(cbRes.status).toBe(303)
+
+    const snapshotBody = (courseName: string, baseRevision?: number) => ({
+      formatVersion: 1 as const,
+      updatedBy: 'android',
+      ...(baseRevision === undefined ? {} : { baseRevision }),
+      semesters: [
+        {
+          displayName: '2026-2027 学年第 1 学期',
+          isActive: true,
+          firstWeekMonday: '2026-09-07',
+          totalWeeks: 20,
+          totalSections: 12,
+          sectionTimes: FJNU_DEFAULT_SECTION_TIMES,
+          arrangements: [
+            { name: courseName, dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1, 2] },
+          ],
+        },
+      ],
+    })
+
+    const putSnapshot = (body: unknown): Promise<Response> =>
+      fetchWithJar(baseUrl, jar, '/api/v1/sync/snapshot', {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+
+    // 首次推送：云端 revision 为 0，不强制携带 baseRevision
+    const firstRes = await putSnapshot(snapshotBody('数据结构'))
+    expect(firstRes.status).toBe(200)
+    const firstMeta = (await firstRes.json()) as { revision: number; totalCourses: number }
+    expect(firstMeta.revision).toBeGreaterThan(0)
+    expect(firstMeta.totalCourses).toBe(1)
+
+    // 云端已有数据但推送未携带 baseRevision → 409，并回传当前 meta 供客户端重新拉取
+    const missingRes = await putSnapshot(snapshotBody('误覆盖'))
+    expect(missingRes.status).toBe(409)
+    const missingBody = (await missingRes.json()) as {
+      error: string
+      meta: { revision: number; totalCourses: number }
+    }
+    expect(missingBody.error).toContain('baseRevision')
+    expect(missingBody.meta.revision).toBe(firstMeta.revision)
+    expect(missingBody.meta.totalCourses).toBe(1)
+
+    // 基于过期 revision 推送 → 同样 409，且不覆盖既有数据
+    const staleRes = await putSnapshot(snapshotBody('过期覆盖', firstMeta.revision - 1))
+    expect(staleRes.status).toBe(409)
+
+    const unchanged = (await (
+      await fetchWithJar(baseUrl, jar, '/api/v1/sync/snapshot')
+    ).json()) as { semesters: Array<{ arrangements: Array<{ name: string }> }> }
+    expect(unchanged.semesters[0].arrangements.map((item) => item.name)).toEqual(['数据结构'])
+
+    // 携带正确 baseRevision → 接受覆盖并递增 revision
+    const acceptedRes = await putSnapshot(snapshotBody('操作系统', firstMeta.revision))
+    expect(acceptedRes.status).toBe(200)
+    const acceptedMeta = (await acceptedRes.json()) as { revision: number; totalCourses: number }
+    expect(acceptedMeta.revision).toBeGreaterThan(firstMeta.revision)
+    expect(acceptedMeta.totalCourses).toBe(1)
+
+    const applied = (await (
+      await fetchWithJar(baseUrl, jar, '/api/v1/sync/snapshot')
+    ).json()) as { semesters: Array<{ arrangements: Array<{ name: string }> }> }
+    expect(applied.semesters[0].arrangements.map((item) => item.name)).toEqual(['操作系统'])
+  })
+
   it('normalizes fallback cdn-auth issuer to canonical primary issuer and emits shared __Secure cookie domain', () => {
     const config = loadServerConfig({
       NODE_ENV: 'production',

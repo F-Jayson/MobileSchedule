@@ -62,6 +62,10 @@ export interface ImportCommitReceipt {
   savedCount: number
   removedCount: number
   committedAt: number
+  /** 同一教务学期被改绑到新本地学期时，原学期被清理的绑定来源（用于提示用户）。 */
+  reboundFromSemesterId?: number
+  /** 换绑时从原学期清掉的课程条数（这些课程随旧批次一并删除）。 */
+  reboundClearedCourseCount?: number
 }
 
 export function zhengfangXqm(term: 1 | 2): number {

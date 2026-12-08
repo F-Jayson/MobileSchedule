@@ -90,6 +90,8 @@ export class ImportCoordinator {
 
     const batchId = randomUUID()
     const committedAt = Date.now()
+    let reboundFromSemesterId: number | null = null
+    let reboundClearedCourseCount = 0
 
     const receipt = this.db.transaction((): ImportCommitReceipt => {
       // 1. 维护 source_bindings 绑定
@@ -101,7 +103,42 @@ export class ImportCoordinator {
         [parsed.scope.schoolId, parsed.scope.sourceId, parsed.scope.sourceTermId],
       )
       if (existingBinding) {
-        if (Number(existingBinding.semester_id) !== semesterId) {
+        const boundSemesterId = Number(existingBinding.semester_id)
+        if (boundSemesterId !== semesterId) {
+          // 换绑：同一教务学期改绑到另一个本地学期。import_batches 以复合外键
+          // ON DELETE RESTRICT 引用 source_bindings，直接 DELETE 绑定会被外键拒绝，
+          // 因此必须按「课程 → 批次 → 绑定」的顺序先清掉旧学期的同源数据。
+          const staleBatches = this.db.all<{ id: string }>(
+            `
+            SELECT id FROM import_batches
+            WHERE semester_id = ? AND school_id = ? AND source_id = ? AND source_term_id = ?
+            `,
+            [
+              boundSemesterId,
+              parsed.scope.schoolId,
+              parsed.scope.sourceId,
+              parsed.scope.sourceTermId,
+            ],
+          )
+          for (const stale of staleBatches) {
+            const deleted = this.db.run(
+              'DELETE FROM courses WHERE semester_id = ? AND import_batch_id = ?',
+              [boundSemesterId, stale.id],
+            )
+            reboundClearedCourseCount += deleted.changes
+          }
+          this.db.run(
+            `
+            DELETE FROM import_batches
+            WHERE semester_id = ? AND school_id = ? AND source_id = ? AND source_term_id = ?
+            `,
+            [
+              boundSemesterId,
+              parsed.scope.schoolId,
+              parsed.scope.sourceId,
+              parsed.scope.sourceTermId,
+            ],
+          )
           this.db.run(
             `
             DELETE FROM source_bindings
@@ -109,6 +146,7 @@ export class ImportCoordinator {
             `,
             [parsed.scope.schoolId, parsed.scope.sourceId, parsed.scope.sourceTermId],
           )
+          reboundFromSemesterId = boundSemesterId
           this.db.run(
             `
             INSERT INTO source_bindings (school_id, source_id, source_term_id, semester_id, source_term_label)
@@ -224,13 +262,18 @@ export class ImportCoordinator {
         savedCount += 1
       }
 
-      return {
+      const receipt: ImportCommitReceipt = {
         batchId,
         semesterId,
         savedCount,
         removedCount,
         committedAt,
       }
+      if (reboundFromSemesterId !== null) {
+        receipt.reboundFromSemesterId = reboundFromSemesterId
+        receipt.reboundClearedCourseCount = reboundClearedCourseCount
+      }
+      return receipt
     })
 
     this.pending.delete(previewId)

@@ -38,6 +38,7 @@ import { extractRequestToken, resolveAuthCookieNames, resolveRequestOrigin } fro
 import type { ServerConfig } from '../config.js'
 import type { AuthDatabase } from '../db/authDatabase.js'
 import type { CloudSyncService } from '../services/cloudSyncService.js'
+import { CloudSyncConflictError } from '../services/cloudSyncService.js'
 import type { UserWorkspace, UserWorkspaceManager } from '../services/userWorkspaceManager.js'
 
 declare global {
@@ -718,7 +719,15 @@ export function createApiRouter(options: {
 
   router.put('/sync/snapshot', requireAuth, async (req, res) => {
     const ws = await getUserWorkspace(req)
-    res.json(cloudSync.applySnapshot(ws, req.body))
+    try {
+      res.json(cloudSync.applySnapshot(ws, req.body))
+    } catch (error) {
+      if (error instanceof CloudSyncConflictError) {
+        res.status(409).json({ error: error.message, meta: error.currentMeta })
+        return
+      }
+      throw error
+    }
   })
 
   // 云端同步方向设置：MOBILE_TO_WEB（默认）/ WEB_TO_MOBILE / BIDIRECTIONAL

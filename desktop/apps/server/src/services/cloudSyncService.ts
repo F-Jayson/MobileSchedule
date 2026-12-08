@@ -91,8 +91,24 @@ const SyncSemesterSchema = z.object({
 export const CloudSyncPutBodySchema = z.object({
   formatVersion: z.literal(1).default(1),
   updatedBy: z.string().trim().min(1).max(40).default('android'),
+  /**
+   * 客户端推送所基于的云端版本号。云端已有数据（revision > 0）时必须提供且与当前一致，
+   * 否则说明客户端基于旧快照推送，继续覆盖会静默丢失其他设备的改动。
+   */
+  baseRevision: z.number().int().min(0).optional(),
   semesters: z.array(SyncSemesterSchema).max(50),
 })
+
+/** 云同步版本冲突：请求所基于的 revision 与云端不一致。 */
+export class CloudSyncConflictError extends Error {
+  constructor(
+    message: string,
+    public readonly currentMeta: CloudSyncMeta,
+  ) {
+    super(message)
+    this.name = 'CloudSyncConflictError'
+  }
+}
 
 export type SyncSemesterPayload = z.infer<typeof SyncSemesterSchema>
 
@@ -333,7 +349,8 @@ export class CloudSyncService {
     return this.applySnapshot(
       ws,
       { ...parsedPayload, updatedBy: 'web-restore' },
-      { recordBeforeOverwrite: false },
+      // 回滚是用户显式选择的破坏性操作，跳过版本校验，但覆盖前已自动备份当前数据。
+      { recordBeforeOverwrite: false, skipRevisionCheck: true },
     )
   }
 
@@ -500,7 +517,10 @@ export class CloudSyncService {
   }
 
   getMeta(ws: UserWorkspace): CloudSyncMeta {
-    const snap = this.exportSnapshot(ws)
+    return this.metaFromSnapshot(ws, this.exportSnapshot(ws))
+  }
+
+  private metaFromSnapshot(ws: UserWorkspace, snap: CloudScheduleSnapshot): CloudSyncMeta {
     const totalCourses = snap.semesters.reduce((acc, s) => acc + s.arrangements.length, 0)
     return {
       revision: snap.revision,
@@ -516,13 +536,30 @@ export class CloudSyncService {
   applySnapshot(
     ws: UserWorkspace,
     rawBody: unknown,
-    options: { recordBeforeOverwrite?: boolean } = {},
+    options: { recordBeforeOverwrite?: boolean; skipRevisionCheck?: boolean } = {},
   ): CloudSyncMeta {
     const parsed = CloudSyncPutBodySchema.parse(rawBody)
     const incomingHash = computeCanonicalHash(parsed.semesters)
     const currentSnap = this.exportSnapshot(ws)
+    const currentMeta = this.metaFromSnapshot(ws, currentSnap)
     if (incomingHash === currentSnap.contentHash && currentSnap.revision > 0) {
-      return this.getMeta(ws)
+      return currentMeta
+    }
+
+    // 云端已有数据时，推送必须声明所基于的版本，避免旧客户端用旧快照整体覆盖新数据。
+    if (!options.skipRevisionCheck && currentSnap.revision > 0) {
+      if (parsed.baseRevision === undefined) {
+        throw new CloudSyncConflictError(
+          '云端已存在课表数据，推送必须携带 baseRevision。请先拉取最新快照后重试。',
+          currentMeta,
+        )
+      }
+      if (parsed.baseRevision !== currentSnap.revision) {
+        throw new CloudSyncConflictError(
+          `云端数据已被更新（当前 revision ${currentSnap.revision}，本次推送基于 ${parsed.baseRevision}），请先拉取最新快照后重试。`,
+          currentMeta,
+        )
+      }
     }
 
     if (options.recordBeforeOverwrite !== false && currentSnap.semesters.length > 0) {

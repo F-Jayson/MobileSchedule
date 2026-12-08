@@ -10,7 +10,13 @@ import {
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import type { DatabaseHealthReport } from '@fjnu-schedule/core'
-import { LATEST_SCHEMA_VERSION, SCHEMA_V2_DDL } from './schema.js'
+import {
+  LATEST_SCHEMA_VERSION,
+  SCHEMA_COLUMN_SPECS,
+  SCHEMA_META_DDL,
+  SCHEMA_V2_DDL,
+  SCHEMA_V3_DDL,
+} from './schema.js'
 
 export type SqliteEngine = 'better-sqlite3' | 'sql.js'
 export type SqlParam = string | number | null | Uint8Array
@@ -20,6 +26,13 @@ const SQLJS_PERSIST_DEBOUNCE_MS = 150
 
 /** SQLite WAL 模式的附属文件后缀。 */
 const WAL_SIDECAR_SUFFIXES = ['-wal', '-shm'] as const
+
+/** 一次结构迁移：`up` 在独立事务内执行，成功后才写入版本号。 */
+interface MigrationStep {
+  version: number
+  description: string
+  up: () => void
+}
 
 interface SqliteAdapter {
   readonly engine: SqliteEngine
@@ -364,37 +377,93 @@ export class DesktopDatabase {
     return this.adapter.engine
   }
 
+  private migrationSteps(): MigrationStep[] {
+    return [
+      {
+        version: 2,
+        description: '基线：12 张业务表与索引',
+        up: () => {
+          this.adapter.exec(SCHEMA_V2_DDL)
+          const existingSettings = this.adapter.get<{ id: number }>(
+            'SELECT id FROM app_settings WHERE id = 0',
+          )
+          if (!existingSettings) {
+            this.adapter.run(
+              'INSERT INTO app_settings (id, active_semester_id, preferences_json) VALUES (0, NULL, ?)',
+              ['{}'],
+            )
+          }
+        },
+      },
+      {
+        version: 3,
+        description: '结构对账：补齐缺失列、清理悬空覆盖规则并安装级联触发器',
+        up: () => {
+          this.reconcileColumns()
+          this.adapter.exec(SCHEMA_V3_DDL)
+        },
+      },
+    ]
+  }
+
+  /**
+   * 按版本号逐步执行迁移。
+   *
+   * 旧实现只在 DDL（全部 `IF NOT EXISTS`）后抬高 `schema_version`，历史库缺少的列与约束永远不会被补上。
+   * 现在每一步在自己的事务里执行，成功后才写版本号；失败则整步回滚，版本号保持不变，下次启动可重试。
+   */
   private runMigrations(): void {
-    this.transaction(() => {
-      this.adapter.exec(SCHEMA_V2_DDL)
-
-      const existingSettings = this.adapter.get<{ id: number }>(
-        'SELECT id FROM app_settings WHERE id = 0',
+    this.adapter.exec(SCHEMA_META_DDL)
+    const currentVersion = this.getSchemaVersion()
+    if (currentVersion > LATEST_SCHEMA_VERSION) {
+      throw new Error(
+        `数据库结构版本（v${currentVersion}）高于当前应用支持的 v${LATEST_SCHEMA_VERSION}，请升级应用后再打开。`,
       )
-      if (!existingSettings) {
-        this.adapter.run(
-          'INSERT INTO app_settings (id, active_semester_id, preferences_json) VALUES (0, NULL, ?)',
-          ['{}'],
-        )
-      }
+    }
 
-      const now = Date.now()
-      const existingVersion = this.adapter.get<{ value: string }>(
-        'SELECT value FROM schema_meta WHERE key = ?',
-        ['schema_version'],
+    for (const step of this.migrationSteps()) {
+      if (step.version <= currentVersion) continue
+      this.transaction(() => {
+        step.up()
+        this.writeSchemaVersion(step.version)
+      })
+    }
+  }
+
+  private writeSchemaVersion(version: number): void {
+    this.adapter.run(
+      `INSERT INTO schema_meta (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ['schema_version', String(version), Date.now()],
+    )
+  }
+
+  /**
+   * 结构对账：把历史库中缺失的列按当前 schema 补齐。
+   *
+   * 只做可安全追加的列（`ALTER TABLE ADD COLUMN` 的限制由 SQLite 判定）；若某列无法追加，
+   * 抛出带表名/列名的错误而不是静默跳过，避免应用在结构不完整的库上继续写入。
+   */
+  private reconcileColumns(): void {
+    for (const [table, specs] of Object.entries(SCHEMA_COLUMN_SPECS)) {
+      const exists = this.adapter.get<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        [table],
       )
-      if (!existingVersion) {
-        this.adapter.run(
-          'INSERT INTO schema_meta (key, value, updated_at) VALUES (?, ?, ?)',
-          ['schema_version', String(LATEST_SCHEMA_VERSION), now],
-        )
-      } else if (Number(existingVersion.value) < LATEST_SCHEMA_VERSION) {
-        this.adapter.run(
-          'UPDATE schema_meta SET value = ?, updated_at = ? WHERE key = ?',
-          [String(LATEST_SCHEMA_VERSION), now, 'schema_version'],
-        )
+      if (!exists) continue
+      const columns = new Set(
+        this.adapter.all<{ name: string }>(`PRAGMA table_info(${table})`).map((row) => String(row.name)),
+      )
+      for (const spec of specs) {
+        if (columns.has(spec.name)) continue
+        try {
+          this.adapter.exec(`ALTER TABLE ${table} ADD COLUMN ${spec.name} ${spec.ddl}`)
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error)
+          throw new Error(`结构对账失败：无法为 ${table} 补齐列 ${spec.name}（${detail}）`)
+        }
       }
-    })
+    }
   }
 
   getSchemaVersion(): number {

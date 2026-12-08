@@ -219,4 +219,53 @@ class CloudAccountClientTest {
             fallbackServer.shutdown()
         }
     }
+    @Test
+    fun `pushSnapshot injects baseRevision into payload`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """{"revision":5,"updatedAt":1,"updatedBy":"android","contentHash":"h","semesterCount":1,"totalCourses":1}""",
+                ),
+        )
+
+        val origin = server.url("/").toString().trimEnd('/')
+        val payload = """{"formatVersion":1,"updatedBy":"android","semesters":[]}"""
+        val res = client.pushSnapshot(
+            rawOrigin = origin,
+            token = "tok_abcdefghijklmnopqrstuvwxyz123456",
+            payloadJson = payload,
+            baseRevision = 4L,
+        )
+        assertTrue(res.isSuccess)
+        assertEquals(5L, res.getOrThrow().revision)
+
+        val recorded = server.takeRequest()
+        assertEquals("PUT", recorded.method)
+        val body = recorded.body.readUtf8()
+        assertTrue(body.contains("\"baseRevision\":4"))
+        assertTrue(body.contains("\"semesters\":[]"))
+    }
+
+    @Test
+    fun `pushSnapshot surfaces version conflict with remote revision`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(409)
+                .setBody("""{"error":"云端数据已被更新","meta":{"revision":9}}"""),
+        )
+
+        val origin = server.url("/").toString().trimEnd('/')
+        val res = client.pushSnapshot(
+            rawOrigin = origin,
+            token = "tok_abcdefghijklmnopqrstuvwxyz123456",
+            payloadJson = "{}",
+            baseRevision = 3L,
+        )
+        assertTrue(res.isFailure)
+        val error = res.exceptionOrNull()
+        assertTrue(error is CloudSyncConflictException)
+        assertEquals(9L, (error as CloudSyncConflictException).remoteRevision)
+    }
+
 }

@@ -48,6 +48,7 @@ class CloudAccountSyncManager @Inject constructor(
     private var lastLocalMutationAt: Long = 0L
 
     private var debounceUploadJob: Job? = null
+    private var conflictRecoveryJob: Job? = null
 
     private val mutableSyncStatus = MutableStateFlow<CloudSyncStatus>(CloudSyncStatus.Idle)
     val syncStatus: StateFlow<CloudSyncStatus> = mutableSyncStatus.asStateFlow()
@@ -207,6 +208,20 @@ class CloudAccountSyncManager @Inject constructor(
         }
     }
 
+    /**
+     * 版本冲突后自动重新同步一次。
+     *
+     * 冲突说明云端 revision 已前进，下一次 plan 会据此选择拉取，把其它设备的改动合并进本地，
+     * 而不是再次强行覆盖；只允许一个恢复任务在跑，避免反复冲突时打转。
+     */
+    private fun scheduleConflictRecovery() {
+        if (conflictRecoveryJob?.isActive == true) return
+        conflictRecoveryJob = scope.launch {
+            delay(CONFLICT_RECOVERY_DELAY_MS)
+            syncNow(CloudSyncDirection.AUTO)
+        }
+    }
+
     suspend fun syncNow(direction: CloudSyncDirection = CloudSyncDirection.AUTO): Result<CloudSyncMeta> {
         val cfg = accountStore.getConfig()
         if (!cfg.isLoggedIn) {
@@ -268,7 +283,13 @@ class CloudAccountSyncManager @Inject constructor(
                     }
 
                     SyncAction.PUSH -> {
-                        val pushed = client.pushSnapshot(origin, token, local.payloadJson).getOrThrow()
+                        // 带上云端当前 revision 作为乐观锁基线：若期间其它设备写过，服务端返回 409 而不是静默覆盖
+                        val pushed = client.pushSnapshot(
+                            origin,
+                            token,
+                            local.payloadJson,
+                            baseRevision = remoteMeta.revision,
+                        ).getOrThrow()
                         accountStore.updateSyncCursor(
                             revision = pushed.revision,
                             contentHash = local.contentHash,
@@ -306,6 +327,11 @@ class CloudAccountSyncManager @Inject constructor(
                     }
                 }
                 Result.success(finalMeta)
+            } catch (conflict: CloudSyncConflictException) {
+                val msg = conflict.message ?: "云端课表已被其它设备更新，正在重新同步"
+                mutableSyncStatus.value = CloudSyncStatus.Error(msg)
+                scheduleConflictRecovery()
+                Result.failure(conflict)
             } catch (unauthorized: CloudAuthUnauthorizedException) {
                 accountStore.clearSession()
                 mutableSyncStatus.value = CloudSyncStatus.Error(
@@ -465,6 +491,7 @@ class CloudAccountSyncManager @Inject constructor(
 
     companion object {
         private const val LOCAL_CHANGE_DEBOUNCE_MS = 2_500L
+        private const val CONFLICT_RECOVERY_DELAY_MS = 1_500L
         private const val FOREGROUND_THROTTLE_MS = 30_000L
     }
 }

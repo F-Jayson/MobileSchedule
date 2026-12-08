@@ -26,6 +26,17 @@ import javax.inject.Singleton
 
 class CloudAuthUnauthorizedException(message: String) : Exception(message)
 
+/**
+ * 云端快照版本冲突（HTTP 409）。
+ *
+ * 服务端要求推送携带 `baseRevision`，与云端当前 revision 不一致时拒绝覆盖，
+ * 避免把其它设备的改动静默抹掉；调用方应重新拉取后再决定如何合并。
+ */
+class CloudSyncConflictException(
+    message: String,
+    val remoteRevision: Long,
+) : Exception(message)
+
 private class RetryableCloudGatewayException(
     val statusCode: Int,
     message: String,
@@ -361,14 +372,16 @@ class CloudAccountClient @Inject constructor() {
         rawOrigin: String,
         token: String,
         payloadJson: String,
+        baseRevision: Long? = null,
         extraFallbacks: List<String> = emptyList(),
     ): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
         runCatching {
+            val body = withBaseRevision(payloadJson, baseRevision)
             val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
                 Request.Builder()
                     .url("$origin/api/v1/sync/snapshot")
                     .header("Authorization", "Bearer $token")
-                    .put(payloadJson.toRequestBody(jsonMediaType))
+                    .put(body.toRequestBody(jsonMediaType))
                     .build()
             }
             parseSyncMeta(root)
@@ -748,6 +761,20 @@ class CloudAccountClient @Inject constructor() {
         throw lastRetryableError ?: IOException("云端服务暂不可达，请检查网络后重试")
     }
 
+    /** 把 `baseRevision` 注入快照载荷；显式参数优先于载荷里已有的同名字段。 */
+    private fun withBaseRevision(payloadJson: String, baseRevision: Long?): String {
+        if (baseRevision == null) return payloadJson
+        val obj = runCatching { jsonParser.parseToJsonElement(payloadJson).jsonObject }.getOrNull()
+            ?: return payloadJson
+        val merged = buildJsonObject {
+            obj.forEach { (key, value) ->
+                if (key != "baseRevision") put(key, value)
+            }
+            put("baseRevision", baseRevision)
+        }
+        return merged.toString()
+    }
+
     private fun executeJsonRequest(request: Request): JsonObject {
         val rawText = executeRawRequest(request)
         val parsed = runCatching { jsonParser.parseToJsonElement(rawText).jsonObject }.getOrNull()
@@ -762,6 +789,16 @@ class CloudAccountClient @Inject constructor() {
             if (response.code == 401) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull ?: "登录状态已失效，请重新登录"
                 throw CloudAuthUnauthorizedException(msg)
+            }
+            if (response.code == 409) {
+                val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
+                    ?: "云端课表已被其它设备更新，请重新同步"
+                val remoteRevision = parsed?.get("meta")
+                    ?.jsonObject
+                    ?.get("revision")
+                    ?.jsonPrimitive
+                    ?.longOrNull ?: 0L
+                throw CloudSyncConflictException(msg, remoteRevision)
             }
             if (response.code in RETRYABLE_GATEWAY_CODES) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
