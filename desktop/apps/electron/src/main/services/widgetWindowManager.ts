@@ -56,6 +56,9 @@ export class WidgetWindowManager {
       },
     })
 
+    // 拖动/缩放期间 moved/resized 会连续触发，若逐次落盘，在 sql.js 回退引擎上每次都要整库导出，
+    // 会造成明显卡顿。这里合并为尾随去抖，并在窗口关闭前补一次最终写入。
+    let boundsTimer: NodeJS.Timeout | null = null
     const persistBounds = () => {
       if (win.isDestroyed()) return
       const b = win.getBounds()
@@ -63,9 +66,31 @@ export class WidgetWindowManager {
         widgetBounds: { x: b.x, y: b.y, width: b.width, height: b.height },
       })
     }
-    win.on('moved', persistBounds)
-    win.on('resized', persistBounds)
+    const flushBounds = () => {
+      if (boundsTimer) {
+        clearTimeout(boundsTimer)
+        boundsTimer = null
+      }
+      persistBounds()
+    }
+    const schedulePersistBounds = () => {
+      if (boundsTimer) {
+        clearTimeout(boundsTimer)
+      }
+      boundsTimer = setTimeout(() => {
+        boundsTimer = null
+        persistBounds()
+      }, 300)
+      boundsTimer.unref?.()
+    }
+    win.on('moved', schedulePersistBounds)
+    win.on('resized', schedulePersistBounds)
+    win.on('close', flushBounds)
     win.on('closed', () => {
+      if (boundsTimer) {
+        clearTimeout(boundsTimer)
+        boundsTimer = null
+      }
       if (this.widgetWindow === win) {
         this.widgetWindow = null
       }

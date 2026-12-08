@@ -330,6 +330,10 @@ export interface DatabaseHealthReport {
   schemaVersion: number
   latencyMs: number
   checkedAt: number
+  /** 当前 journal 模式（`wal` / `delete` / `unknown`），用于判断回退引擎是否处于安全状态。 */
+  journalMode?: string
+  /** 回退到 sql.js 的原因；使用原生驱动时为 null。 */
+  fallbackReason?: string | null
   error?: string
 }
 

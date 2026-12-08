@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import type { DatabaseHealthReport } from '@fjnu-schedule/core'
@@ -7,6 +15,12 @@ import { LATEST_SCHEMA_VERSION, SCHEMA_V2_DDL } from './schema.js'
 export type SqliteEngine = 'better-sqlite3' | 'sql.js'
 export type SqlParam = string | number | null | Uint8Array
 
+/** sql.js 为纯内存引擎，落盘以整库导出方式实现，因此合并写入以避免逐语句全库重写。 */
+const SQLJS_PERSIST_DEBOUNCE_MS = 150
+
+/** SQLite WAL 模式的附属文件后缀。 */
+const WAL_SIDECAR_SUFFIXES = ['-wal', '-shm'] as const
+
 interface SqliteAdapter {
   readonly engine: SqliteEngine
   exec(sql: string): void
@@ -14,7 +28,43 @@ interface SqliteAdapter {
   get<T extends Record<string, unknown>>(sql: string, params?: SqlParam[]): T | undefined
   all<T extends Record<string, unknown>>(sql: string, params?: SqlParam[]): T[]
   transaction<T>(fn: () => T): T
+  /** 立即把内存中的改动写入磁盘；better-sqlite3 无需实现。 */
+  flush(): void
+  journalMode(): string
   close(): void
+}
+
+/**
+ * 回退到 sql.js 之前必须确认没有未合并的 WAL。
+ *
+ * sql.js 只能读取主库文件，看不到 `-wal` 中已提交的事务；若此时以内存镜像整库覆盖主库，
+ * 会同时把 WAL 里的新数据抹掉，并留下与主库不匹配的 `-wal`，下次以 better-sqlite3 打开时
+ * 会重放旧帧导致数据损坏。因此这里选择拒绝打开并给出可执行的修复提示，绝不改写原库。
+ */
+function assertNoPendingWal(dbPath: string): void {
+  const walPath = `${dbPath}-wal`
+  if (!existsSync(walPath)) {
+    removeWalSidecars(dbPath)
+    return
+  }
+  const size = statSync(walPath).size
+  if (size > 0) {
+    throw new Error(
+      `检测到未合并的 WAL 日志（${walPath}，${size} 字节），sql.js 回退引擎无法读取其中已提交的数据。` +
+        '请先在 desktop 目录执行 `pnpm rebuild better-sqlite3` 恢复原生驱动后重开应用；' +
+        '或用 sqlite3 命令行执行 `PRAGMA wal_checkpoint(TRUNCATE);` 合并日志后重试。',
+    )
+  }
+  removeWalSidecars(dbPath)
+}
+
+function removeWalSidecars(dbPath: string): void {
+  for (const suffix of WAL_SIDECAR_SUFFIXES) {
+    const sidecar = `${dbPath}${suffix}`
+    if (existsSync(sidecar)) {
+      rmSync(sidecar, { force: true })
+    }
+  }
 }
 
 function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
@@ -23,14 +73,25 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
   const db = new BetterSqlite3(dbPath)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
+  db.pragma('busy_timeout = 5000')
   db.prepare('SELECT 1 AS ok').get()
+
+  let fatalError: string | null = null
+
+  const assertUsable = (): void => {
+    if (fatalError) {
+      throw new Error(`数据库连接已损坏：${fatalError}。请重启应用以重新打开数据库。`)
+    }
+  }
 
   return {
     engine: 'better-sqlite3',
     exec(sql: string) {
+      assertUsable()
       db.exec(sql)
     },
     run(sql: string, params: SqlParam[] = []) {
+      assertUsable()
       const info = db.prepare(sql).run(...params)
       return {
         changes: info.changes,
@@ -44,8 +105,29 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
       return db.prepare(sql).all(...params) as T[]
     },
     transaction<T>(fn: () => T): T {
+      assertUsable()
       const tx = db.transaction(fn)
-      return tx()
+      try {
+        return tx()
+      } catch (error) {
+        // better-sqlite3 会自行回滚；若事务仍未结束，说明回滚失败，连接不可继续使用。
+        if (db.inTransaction) {
+          try {
+            db.exec('ROLLBACK')
+          } catch (rollbackError) {
+            fatalError =
+              rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
+          }
+        }
+        throw error
+      }
+    },
+    flush() {
+      // better-sqlite3 每次语句即落盘，无需额外刷新。
+    },
+    journalMode() {
+      const row = db.pragma('journal_mode', { simple: true })
+      return String(row)
     },
     close() {
       db.close()
@@ -89,33 +171,76 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
     wasmBinary,
   })
 
+  // 回退引擎无法读取 WAL 中已提交的事务，必须在此之前确认没有未合并日志。
+  assertNoPendingWal(dbPath)
+
   const initialBuffer = existsSync(dbPath) ? readFileSync(dbPath) : undefined
   const db = initialBuffer ? new SQL.Database(initialBuffer) : new SQL.Database()
   db.run('PRAGMA foreign_keys = ON;')
+  // 导出的镜像固定为 rollback journal 模式，避免后续以 better-sqlite3 打开时重放陈旧 WAL 帧。
+  db.run('PRAGMA journal_mode = DELETE;')
 
   let txDepth = 0
+  let dirty = false
+  let flushTimer: NodeJS.Timeout | null = null
+  let fatalError: string | null = null
 
   const persist = (): void => {
     const data = db.export()
     const tempPath = `${dbPath}.tmp`
     writeFileSync(tempPath, Buffer.from(data))
     renameSync(tempPath, dbPath)
+    // 整库覆盖后，任何残留的 WAL 附属文件都会与主库不一致，必须一并清除。
+    removeWalSidecars(dbPath)
+    dirty = false
+  }
+
+  const flush = (): void => {
+    if (flushTimer) {
+      clearTimeout(flushTimer)
+      flushTimer = null
+    }
+    if (dirty) {
+      persist()
+    }
+  }
+
+  const schedulePersist = (): void => {
+    dirty = true
+    if (flushTimer) {
+      return
+    }
+    flushTimer = setTimeout(() => {
+      flushTimer = null
+      if (dirty) {
+        persist()
+      }
+    }, SQLJS_PERSIST_DEBOUNCE_MS)
+    flushTimer.unref?.()
+  }
+
+  const assertUsable = (): void => {
+    if (fatalError) {
+      throw new Error(`数据库连接已损坏：${fatalError}。请重启应用以重新打开数据库。`)
+    }
   }
 
   return {
     engine: 'sql.js',
     exec(sql: string) {
+      assertUsable()
       db.exec(sql)
       if (txDepth === 0) {
-        persist()
+        schedulePersist()
       }
     },
     run(sql: string, params: SqlParam[] = []) {
+      assertUsable()
       db.run(sql, params)
       const changesRow = db.exec('SELECT changes() AS changes, last_insert_rowid() AS lastId')
       const values = changesRow[0]?.values[0]
       if (txDepth === 0) {
-        persist()
+        schedulePersist()
       }
       return {
         changes: Number(values?.[0] ?? 0),
@@ -148,6 +273,7 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
       }
     },
     transaction<T>(fn: () => T): T {
+      assertUsable()
       const isOuter = txDepth === 0
       if (isOuter) {
         db.run('BEGIN')
@@ -158,7 +284,8 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
         txDepth -= 1
         if (isOuter) {
           db.run('COMMIT')
-          persist()
+          // 事务提交是持久化边界：立即落盘，避免崩溃时丢失已提交的整批改动。
+          flush()
         }
         return result
       } catch (error) {
@@ -166,15 +293,27 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
         if (isOuter) {
           try {
             db.run('ROLLBACK')
-          } catch {
-            // 忽略回滚次生错误，保留原始异常
+          } catch (rollbackError) {
+            // 回滚失败意味着内存库状态不可信，标记为不可用，避免后续写入污染磁盘镜像。
+            fatalError =
+              rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
           }
         }
         throw error
       }
     },
+    flush() {
+      flush()
+    },
+    journalMode() {
+      const result = db.exec('PRAGMA journal_mode')
+      const value = result[0]?.values[0]?.[0]
+      return value === undefined ? 'unknown' : String(value)
+    },
     close() {
-      persist()
+      if (dirty) {
+        flush()
+      }
       db.close()
     },
   }
@@ -283,6 +422,8 @@ export class DesktopDatabase {
         schemaVersion: this.getSchemaVersion(),
         latencyMs,
         checkedAt: Date.now(),
+        journalMode: this.adapter.journalMode(),
+        fallbackReason: this.fallbackReason,
       }
     } catch (error) {
       return {
@@ -292,9 +433,20 @@ export class DesktopDatabase {
         schemaVersion: 0,
         latencyMs: Number((performance.now() - started).toFixed(2)),
         checkedAt: Date.now(),
+        journalMode: 'unknown',
+        fallbackReason: this.fallbackReason,
         error: error instanceof Error ? error.message : String(error),
       }
     }
+  }
+
+  /** 立即把内存中的改动落盘；better-sqlite3 为空实现。 */
+  flush(): void {
+    this.adapter.flush()
+  }
+
+  journalMode(): string {
+    return this.adapter.journalMode()
   }
 
   transaction<T>(fn: () => T): T {
