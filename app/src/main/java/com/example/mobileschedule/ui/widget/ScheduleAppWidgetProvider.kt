@@ -45,7 +45,10 @@ class ScheduleAppWidgetProvider : AppWidgetProvider() {
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        ScheduleWidgetWorker.cancelWork(context)
+        // 仅当三种小组件都被移除后才停止刷新任务；提醒/免打扰由常驻维护任务负责。
+        if (!ScheduleWidgetUpdater.hasAnyWidget(context)) {
+            ScheduleWidgetWorker.cancelWork(context)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {

@@ -273,48 +273,94 @@ object ScheduleRules {
                 val dayOfWeek = today.dayOfWeek.value
                 val todayArrangements = arrangements.asSequence()
                     .filter { it.semesterId == semester.id && currentWeek in it.weeks && it.dayOfWeek == dayOfWeek }
-                    .sortedWith(
-                        compareBy(
-                            CourseArrangement::startSection,
-                            CourseArrangement::endSection,
-                            CourseArrangement::id,
-                        )
-                    )
+                    .sortedWith(todayCourseOrder)
                     .toList()
-
-                val rawItems = todayArrangements.map { arrangement ->
-                    val startTime = sectionStartTime(config, arrangement.startSection)
-                    val endTime = sectionEndTime(config, arrangement.endSection)
-                    val status = when {
-                        startTime != null && endTime != null -> {
-                            if (now.isBefore(startTime)) CourseStatus.UPCOMING
-                            else if (!now.isAfter(endTime)) CourseStatus.CURRENT
-                            else CourseStatus.PAST
-                        }
-                        else -> CourseStatus.UPCOMING
-                    }
-                    TodayCourseItem(
-                        arrangement = arrangement,
-                        startTime = startTime,
-                        endTime = endTime,
-                        status = status,
-                    )
-                }
-
-                val nextUpcoming = rawItems.firstOrNull { it.status == CourseStatus.UPCOMING }
-                val finalizedItems = rawItems.map { item ->
-                    if (item == nextUpcoming) item.copy(isNext = true) else item
-                }
-
-                TodaySchedule.Ready(
-                    semester = semester,
-                    currentWeek = currentWeek,
-                    date = today,
-                    dayOfWeek = dayOfWeek,
-                    courses = finalizedItems,
-                )
+                buildInSemesterToday(semester, config, currentWeek, today, dayOfWeek, now, todayArrangements)
             }
         }
+    }
+
+    /**
+     * 已按日期解析完成的今日课表。
+     *
+     * 调休/补课解析（[ScheduleOverrideRules.applyToDay]）返回的条目已经属于「今天」，
+     * 不应再用 `weeks` / `dayOfWeek` 二次过滤；此入口让调用方直接传入解析结果，
+     * 不必为绕过过滤而伪造领域字段（P2-36）。
+     */
+    fun todayScheduleResolved(
+        semester: Semester,
+        resolvedArrangements: List<CourseArrangement>,
+        today: LocalDate = LocalDate.now(),
+        now: LocalTime = LocalTime.now(),
+    ): TodaySchedule {
+        val config = semester.config ?: return TodaySchedule.ConfigRequired(semester)
+        val position = weekPosition(config, today)
+        return when (position) {
+            is WeekPosition.BeforeSemester -> {
+                val days = ChronoUnit.DAYS.between(today, config.firstWeekMonday)
+                TodaySchedule.BeforeSemester(semester, today, maxOf(1L, days))
+            }
+            is WeekPosition.AfterSemester -> TodaySchedule.AfterSemester(semester, today)
+            is WeekPosition.InSemester -> buildInSemesterToday(
+                semester = semester,
+                config = config,
+                currentWeek = position.week,
+                today = today,
+                dayOfWeek = today.dayOfWeek.value,
+                now = now,
+                todayArrangements = resolvedArrangements
+                    .filter { it.semesterId == semester.id }
+                    .sortedWith(todayCourseOrder),
+            )
+        }
+    }
+
+    private val todayCourseOrder = compareBy<CourseArrangement>(
+        CourseArrangement::startSection,
+        CourseArrangement::endSection,
+        CourseArrangement::id,
+    )
+
+    private fun buildInSemesterToday(
+        semester: Semester,
+        config: SemesterConfig,
+        currentWeek: Int,
+        today: LocalDate,
+        dayOfWeek: Int,
+        now: LocalTime,
+        todayArrangements: List<CourseArrangement>,
+    ): TodaySchedule {
+        val rawItems = todayArrangements.map { arrangement ->
+            val startTime = sectionStartTime(config, arrangement.startSection)
+            val endTime = sectionEndTime(config, arrangement.endSection)
+            val status = when {
+                startTime != null && endTime != null -> {
+                    if (now.isBefore(startTime)) CourseStatus.UPCOMING
+                    else if (!now.isAfter(endTime)) CourseStatus.CURRENT
+                    else CourseStatus.PAST
+                }
+                else -> CourseStatus.UPCOMING
+            }
+            TodayCourseItem(
+                arrangement = arrangement,
+                startTime = startTime,
+                endTime = endTime,
+                status = status,
+            )
+        }
+
+        val nextUpcoming = rawItems.firstOrNull { it.status == CourseStatus.UPCOMING }
+        val finalizedItems = rawItems.map { item ->
+            if (item == nextUpcoming) item.copy(isNext = true) else item
+        }
+
+        return TodaySchedule.Ready(
+            semester = semester,
+            currentWeek = currentWeek,
+            date = today,
+            dayOfWeek = dayOfWeek,
+            courses = finalizedItems,
+        )
     }
 
     /**

@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -589,7 +590,16 @@ fun WeekScheduleGrid(
             )
         }
 
-        val displayedWeekSchedule = getWeekSchedule(displayedWeek)
+        // 相邻周数据按「显示周 + 课表」缓存，避免每次重组都重新 filter 出整周课表（P2-38）
+        val displayedWeekSchedule = remember(displayedWeek, schedule, arrangementCache.size) {
+            getWeekSchedule(displayedWeek)
+        }
+        val nextWeekSchedule = remember(displayedWeek, schedule, arrangementCache.size) {
+            if (displayedWeek < config.totalWeeks) getWeekSchedule(displayedWeek + 1) else null
+        }
+        val previousWeekSchedule = remember(displayedWeek, schedule, arrangementCache.size) {
+            if (displayedWeek > 1) getWeekSchedule(displayedWeek - 1) else null
+        }
         val hasWeekendCourses = displayedWeekSchedule.arrangements.any { it.dayOfWeek in 6..7 }
         val effectiveShowWeekend = displayOptions.shouldShowWeekendFor(hasWeekendCourses)
         val effectiveDisplayOptions = remember(displayOptions, effectiveShowWeekend) {
@@ -746,7 +756,16 @@ fun WeekScheduleGrid(
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
-                    val offset = dragOffset.value
+                    // 位移只在绘制阶段读取；这里只跟随「拖动方向」重组（P2-38）
+                    val dragDirection by remember {
+                        derivedStateOf {
+                            when {
+                                dragOffset.value < 0f -> -1
+                                dragOffset.value > 0f -> 1
+                                else -> 0
+                            }
+                        }
+                    }
                     // 当前周日期
                     WeekHeaderRow(
                         schedule = displayedWeekSchedule,
@@ -756,33 +775,35 @@ fun WeekScheduleGrid(
                         compactHeader = compactHeader,
                         displayOptions = effectiveDisplayOptions,
                         isCurrentPage = true,
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { translationX = offset }
+                        modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { translationX = dragOffset.value }
                             .testTag("week_header"),
                     )
                     // 向左拖动时右侧滑入的下一周日期
-                    if (offset < 0f && displayedWeek < config.totalWeeks) {
+                    if (dragDirection < 0 && nextWeekSchedule != null) {
                         WeekHeaderRow(
-                            schedule = getWeekSchedule(displayedWeek + 1),
+                            schedule = nextWeekSchedule ?: displayedWeekSchedule,
                             firstWeekMonday = config.firstWeekMonday,
                             today = today,
                             dayWidth = dayWidth,
                             compactHeader = compactHeader,
                             displayOptions = effectiveDisplayOptions,
                             isCurrentPage = false,
-                            modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { translationX = offset + gridWidthPx },
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight()
+                                .graphicsLayer { translationX = dragOffset.value + gridWidthPx },
                         )
                     }
                     // 向右拖动时左侧滑入的上一周日期
-                    if (offset > 0f && displayedWeek > 1) {
+                    if (dragDirection > 0 && previousWeekSchedule != null) {
                         WeekHeaderRow(
-                            schedule = getWeekSchedule(displayedWeek - 1),
+                            schedule = previousWeekSchedule ?: displayedWeekSchedule,
                             firstWeekMonday = config.firstWeekMonday,
                             today = today,
                             dayWidth = dayWidth,
                             compactHeader = compactHeader,
                             displayOptions = effectiveDisplayOptions,
                             isCurrentPage = false,
-                            modifier = Modifier.fillMaxWidth().fillMaxHeight().graphicsLayer { translationX = offset - gridWidthPx },
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight()
+                                .graphicsLayer { translationX = dragOffset.value - gridWidthPx },
                         )
                     }
                 }
@@ -845,10 +866,19 @@ fun WeekScheduleGrid(
                 Box(
                     Modifier.weight(1f).height(gridHeight).clipToBounds()
                 ) {
-                    val offset = dragOffset.value
+                    // 位移只在绘制阶段读取，避免拖拽每帧触发整周重组（P2-38）
+                    val dragDirection by remember {
+                        derivedStateOf {
+                            when {
+                                dragOffset.value < 0f -> -1
+                                dragOffset.value > 0f -> 1
+                                else -> 0
+                            }
+                        }
+                    }
 
                     // 当前周网格及课程
-                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset }) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = dragOffset.value }) {
                         WeekScheduleContent(
                             schedule = displayedWeekSchedule,
                             today = today,
@@ -868,10 +898,10 @@ fun WeekScheduleGrid(
                     }
 
                     // 向左拖动时右侧滑入的下一周网格及课程
-                    if (offset < 0f && displayedWeek < config.totalWeeks) {
-                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset + gridWidthPx }) {
+                    if (dragDirection < 0 && nextWeekSchedule != null) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = dragOffset.value + gridWidthPx }) {
                             WeekScheduleContent(
-                                schedule = getWeekSchedule(displayedWeek + 1),
+                                schedule = nextWeekSchedule ?: displayedWeekSchedule,
                                 today = today,
                                 config = config,
                                 dayWidth = dayWidth,
@@ -890,10 +920,10 @@ fun WeekScheduleGrid(
                     }
 
                     // 向右拖动时左侧滑入的上一周网格及课程
-                    if (offset > 0f && displayedWeek > 1) {
-                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = offset - gridWidthPx }) {
+                    if (dragDirection > 0 && previousWeekSchedule != null) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = dragOffset.value - gridWidthPx }) {
                             WeekScheduleContent(
-                                schedule = getWeekSchedule(displayedWeek - 1),
+                                schedule = previousWeekSchedule ?: displayedWeekSchedule,
                                 today = today,
                                 config = config,
                                 dayWidth = dayWidth,

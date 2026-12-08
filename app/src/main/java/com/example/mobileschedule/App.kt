@@ -7,6 +7,8 @@ import com.example.mobileschedule.data.reminder.CourseReminderNotifier
 import com.example.mobileschedule.data.reminder.CourseReminderReceiver
 import com.example.mobileschedule.ui.theme.CourseColorStore
 import com.example.mobileschedule.ui.widget.ScheduleAutoRefreshScheduler
+import com.example.mobileschedule.ui.widget.ScheduleMaintenanceWorker
+import com.example.mobileschedule.ui.widget.ScheduleWidgetUpdater
 import com.example.mobileschedule.ui.widget.ScheduleWidgetNotifier
 import com.example.mobileschedule.ui.widget.ScheduleWidgetWorker
 import dagger.hilt.android.HiltAndroidApp
@@ -21,7 +23,10 @@ class App : Application() {
         super.onCreate()
         CourseColorStore.init(this)
         ScheduleWidgetNotifier.init(this)
-        ScheduleWidgetWorker.enqueuePeriodicWork(this)
+        ScheduleMaintenanceWorker.enqueuePeriodicWork(this)
+        if (ScheduleWidgetUpdater.hasAnyWidget(this)) {
+            ScheduleWidgetWorker.enqueuePeriodicWork(this)
+        }
         CourseReminderReceiver.ensureChannel(this)
         CourseReminderNotifier.init(this)
         OngoingScheduleNotificationManager.init(this)

@@ -44,9 +44,6 @@ class CloudAccountSyncManager @Inject constructor(
     @Volatile
     private var lastForegroundCheckAt: Long = 0L
 
-    @Volatile
-    private var lastLocalMutationAt: Long = 0L
-
     private var debounceUploadJob: Job? = null
     private var conflictRecoveryJob: Job? = null
 
@@ -71,7 +68,6 @@ class CloudAccountSyncManager @Inject constructor(
         ) {
             override fun onInvalidated(tables: Set<String>) {
                 if (isApplyingRemotePull.get()) return
-                lastLocalMutationAt = System.currentTimeMillis()
                 val cfg = accountStore.getConfig()
                 if (!cfg.isLoggedIn || !cfg.autoSyncEnabled) return
                 // 「仅网页 → 手机」单向模式下手机本地改动绝不推送，避免覆盖网页课表
@@ -118,9 +114,19 @@ class CloudAccountSyncManager @Inject constructor(
 
     suspend fun completeOidcLogin(ticket: String): Result<CloudAccountUser> {
         mutableSyncStatus.value = CloudSyncStatus.Syncing("正在验证统一账号登录...")
-        val verifier = accountStore.consumePendingPkceVerifier()
+        // 先读取但不删除：换票失败时保留 verifier，用户可重试而不必重新走浏览器登录。
+        val verifier = accountStore.peekPendingPkceVerifier()
         if (verifier.isNullOrBlank()) {
             val msg = "登录校验信息已失效，请在设置页重新点击登录"
+            mutableSyncStatus.value = CloudSyncStatus.Error(msg)
+            return Result.failure(IllegalStateException(msg))
+        }
+        // 深链可被任意应用构造，因此只有「刚刚发起过登录」的这段窗口内才接受回调。
+        val startedAt = accountStore.pendingLoginStartedAt()
+        val elapsed = System.currentTimeMillis() - startedAt
+        if (startedAt <= 0L || elapsed > PENDING_LOGIN_TTL_MS) {
+            accountStore.clearPendingPkceVerifier()
+            val msg = "登录请求已过期，请在设置页重新点击登录"
             mutableSyncStatus.value = CloudSyncStatus.Error(msg)
             return Result.failure(IllegalStateException(msg))
         }
@@ -264,7 +270,6 @@ class CloudAccountSyncManager @Inject constructor(
                     remote = remoteMeta,
                     lastSyncedRevision = latestCfg.lastSyncedRevision,
                     lastSyncedHash = latestCfg.lastSyncedHash,
-                    lastLocalMutationAt = lastLocalMutationAt,
                 )
 
                 if (plan is ModeSyncPlan.Blocked) {
@@ -390,7 +395,6 @@ class CloudAccountSyncManager @Inject constructor(
         remote: CloudSyncMeta,
         lastSyncedRevision: Long,
         lastSyncedHash: String,
-        lastLocalMutationAt: Long,
     ): ModeSyncPlan = when (syncMode) {
         // 仅手机 → 网页：只允许推送，绝不拉取覆盖手机本地课表
         CloudSyncMode.MOBILE_TO_WEB -> when (direction) {
@@ -419,7 +423,6 @@ class CloudAccountSyncManager @Inject constructor(
                 remote = remote,
                 lastSyncedRevision = lastSyncedRevision,
                 lastSyncedHash = lastSyncedHash,
-                lastLocalMutationAt = lastLocalMutationAt,
             ),
         )
     }
@@ -470,7 +473,6 @@ class CloudAccountSyncManager @Inject constructor(
         remote: CloudSyncMeta,
         lastSyncedRevision: Long,
         lastSyncedHash: String,
-        lastLocalMutationAt: Long,
     ): SyncAction {
         if (direction == CloudSyncDirection.FORCE_PUSH) return SyncAction.PUSH
         if (direction == CloudSyncDirection.FORCE_PULL) return SyncAction.PULL
@@ -487,18 +489,20 @@ class CloudAccountSyncManager @Inject constructor(
         if (localChanged && !remoteChanged) return SyncAction.PUSH
         if (!localChanged && remoteChanged) return SyncAction.PULL
 
-        // 双方均有变化或首次关联时均非空
+        // 双方均有变化或首次关联时均非空。
+        // 这里不再比较设备时钟：手机时间可被手动修改或长期漂移，
+        // 一旦时钟快于服务器就会把网页端刚改的课表整体覆盖掉。
+        // 统一以云端为准（拉取），确有需要时用户可切换「仅手机 → 网页」或显式强制推送。
         if (direction == CloudSyncDirection.PUSH_LOCAL_PREFERRED) return SyncAction.PUSH
-        return if (remote.updatedAt > lastLocalMutationAt && remote.updatedAt > 0L) {
-            SyncAction.PULL
-        } else {
-            SyncAction.PUSH
-        }
+        return SyncAction.PULL
     }
 
     companion object {
         private const val LOCAL_CHANGE_DEBOUNCE_MS = 2_500L
         private const val CONFLICT_RECOVERY_DELAY_MS = 1_500L
         private const val FOREGROUND_THROTTLE_MS = 30_000L
+
+        /** 从点击登录到浏览器回跳的允许时长；超时视为过期请求，避免旧深链被反复触发。 */
+        private const val PENDING_LOGIN_TTL_MS = 10 * 60 * 1000L
     }
 }

@@ -23,7 +23,10 @@ import com.example.mobileschedule.data.preferences.WidgetSettingsStore
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.theme.CourseColorStore
 import com.example.mobileschedule.ui.today.LunarCalendarHelper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
@@ -38,6 +41,35 @@ object ScheduleWidgetUpdater {
 
     @Volatile
     var cachedData: WidgetScheduleData? = null
+
+    /**
+     * Widget 刷新用的进程级作用域。
+     *
+     * RemoteViewsService 的 onCreate/onDataSetChanged 运行在主线程，不能在这里查询数据库；
+     * 缓存缺失时改为投递一次后台刷新，刷新完成后再由 AppWidgetManager 通知列表重取数据。
+     */
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 当前是否还存在任意一种桌面小组件实例（4x2 / 2x2 / 4x4）。 */
+    fun hasAnyWidget(context: Context): Boolean {
+        val manager = AppWidgetManager.getInstance(context) ?: return false
+        return listOf(
+            ScheduleAppWidgetProvider::class.java,
+            ScheduleAppWidget2x2Provider::class.java,
+            ScheduleAppWidget4x4Provider::class.java,
+        ).any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+    }
+
+    /**
+     * 缓存缺失时异步填充 [cachedData]。
+     *
+     * 只读内存缓存 + 后台回填，避免桌面刷新 Widget 时在主线程上打开数据库（P1-8）。
+     */
+    fun requestAsyncRefresh(context: Context) {
+        refreshScope.launch {
+            runCatching { updateAllWidgets(context.applicationContext) }
+        }
+    }
 
     suspend fun updateAllWidgets(
         context: Context,

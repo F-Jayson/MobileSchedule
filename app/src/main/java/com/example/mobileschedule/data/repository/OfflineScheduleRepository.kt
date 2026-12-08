@@ -176,21 +176,20 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
                     val semester = active.toModel()
                     val allArrangements = courseRows.map { it.toArrangement() }
                     val config = semester.config
-                    val adjustedArrangements = if (config != null && overrideRows.isNotEmpty()) {
-                        val effective = ScheduleOverrideRules.applyToDay(
+                    if (config != null && overrideRows.isNotEmpty()) {
+                        // 调休/补课解析后的条目已经属于「今天」，交给 todayScheduleResolved 直接渲染，
+                        // 不再伪造 weeks/dayOfWeek 去绕过 todaySchedule 的过滤条件（P2-36）。
+                        val resolved = ScheduleOverrideRules.applyToDay(
                             semesterId = semester.id,
                             config = config,
                             date = today,
                             allArrangements = allArrangements,
                             overrides = overrideRows.map { it.toModel() },
                         )
-                        val position = ScheduleRules.weekPosition(config, today)
-                        val weekNum = (position as? WeekPosition.InSemester)?.week
-                        if (weekNum != null) {
-                            effective.map { it.copy(weeks = it.weeks + weekNum, dayOfWeek = today.dayOfWeek.value) }
-                        } else allArrangements
-                    } else allArrangements
-                    RepoResult.Ok(ScheduleRules.todaySchedule(semester, adjustedArrangements, today, now))
+                        RepoResult.Ok(ScheduleRules.todayScheduleResolved(semester, resolved, today, now))
+                    } else {
+                        RepoResult.Ok(ScheduleRules.todaySchedule(semester, allArrangements, today, now))
+                    }
                 }
             }
         }.asReadResult()

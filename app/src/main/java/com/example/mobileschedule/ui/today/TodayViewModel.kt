@@ -47,93 +47,131 @@ class TodayViewModel @Inject constructor(
     private val _isCountdownSheetVisible = MutableStateFlow(false)
     val isCountdownSheetVisible: StateFlow<Boolean> = _isCountdownSheetVisible.asStateFlow()
 
-    // Periodically tick every 15s to update countdowns and current/upcoming states
-    private val tickerFlow = flow {
+    // 日期只在跨天时变化，时钟单独驱动「当前时间/状态」刷新：
+    // 避免每 15 秒取消并重新订阅 4–5 条 Room 查询（P2-37）。
+    private val dateFlow = flow {
+        while (true) {
+            emit(LocalDate.now())
+            delay(60_000)
+        }
+    }.distinctUntilChanged()
+
+    private val clockFlow = flow {
         while (true) {
             emit(LocalTime.now())
             delay(15_000)
         }
     }
 
-    val uiState: StateFlow<TodayUiState> = tickerFlow
-        .flatMapLatest { now ->
-            val today = LocalDate.now()
-            combine(
-                repository.observeTodaySchedule(today, now),
-                repository.observeTodaySchedule(today.plusDays(1), LocalTime.MIN),
-                repository.observeTasksForActiveSemester(unfinishedOnly = true),
-                countdownStore.customCountdowns,
-                countdownStore.pinnedId,
-            ) { scheduleResult, tomorrowResult, tasksResult, customCountdowns, pinnedId ->
-                val unfinishedTasks = (tasksResult as? RepoResult.Ok)?.value.orEmpty()
-                val taskMap = unfinishedTasks.groupBy { it.courseId }
-                val schedule = (scheduleResult as? RepoResult.Ok)?.value
-                val tomorrowCourses = ((tomorrowResult as? RepoResult.Ok)?.value as? TodaySchedule.Ready)
-                    ?.courses?.map { it.arrangement }.orEmpty()
-                if (schedule != null) {
-                    val (config, semesterName) = when (schedule) {
-                        is TodaySchedule.Ready -> schedule.semester.config to schedule.semester.displayName
-                        is TodaySchedule.BeforeSemester -> schedule.semester.config to schedule.semester.displayName
-                        is TodaySchedule.AfterSemester -> schedule.semester.config to schedule.semester.displayName
-                        is TodaySchedule.ConfigRequired -> schedule.semester.config to schedule.semester.displayName
-                        else -> null to null
-                    }
-                    val allCountdowns = CountdownCalculator.buildAllCountdowns(
-                        today = today,
-                        config = config,
-                        semesterName = semesterName,
-                        customList = customCountdowns,
-                        pinnedId = pinnedId,
-                    )
-                    val primary = allCountdowns.firstOrNull { it.isPinned }
-                        ?: allCountdowns.firstOrNull { !it.isPast }
-                        ?: allCountdowns.firstOrNull()
+    private val scheduleFlow: Flow<TodayUiState> = dateFlow.flatMapLatest { today ->
+        combine(
+            repository.observeTodaySchedule(today, LocalTime.MIN),
+            repository.observeTodaySchedule(today.plusDays(1), LocalTime.MIN),
+            repository.observeTasksForActiveSemester(unfinishedOnly = true),
+            countdownStore.customCountdowns,
+            countdownStore.pinnedId,
+        ) { scheduleResult, tomorrowResult, tasksResult, customCountdowns, pinnedId ->
+            val unfinishedTasks = (tasksResult as? RepoResult.Ok)?.value.orEmpty()
+            val taskMap = unfinishedTasks.groupBy { it.courseId }
+            val schedule = (scheduleResult as? RepoResult.Ok)?.value
+            val tomorrowCourses = ((tomorrowResult as? RepoResult.Ok)?.value as? TodaySchedule.Ready)
+                ?.courses?.map { it.arrangement }.orEmpty()
+            if (schedule != null) {
+                val (config, semesterName) = when (schedule) {
+                    is TodaySchedule.Ready -> schedule.semester.config to schedule.semester.displayName
+                    is TodaySchedule.BeforeSemester -> schedule.semester.config to schedule.semester.displayName
+                    is TodaySchedule.AfterSemester -> schedule.semester.config to schedule.semester.displayName
+                    is TodaySchedule.ConfigRequired -> schedule.semester.config to schedule.semester.displayName
+                    else -> null to null
+                }
+                val allCountdowns = CountdownCalculator.buildAllCountdowns(
+                    today = today,
+                    config = config,
+                    semesterName = semesterName,
+                    customList = customCountdowns,
+                    pinnedId = pinnedId,
+                )
+                val primary = allCountdowns.firstOrNull { it.isPinned }
+                    ?: allCountdowns.firstOrNull { !it.isPast }
+                    ?: allCountdowns.firstOrNull()
 
-                    val knownNames = buildMap<Long, String> {
-                        if (schedule is TodaySchedule.Ready) {
-                            schedule.courses.forEach { put(it.arrangement.id, it.arrangement.name) }
-                        }
-                        tomorrowCourses.forEach { putIfAbsent(it.id, it.name) }
+                val knownNames = buildMap<Long, String> {
+                    if (schedule is TodaySchedule.Ready) {
+                        schedule.courses.forEach { put(it.arrangement.id, it.arrangement.name) }
                     }
-                    val baseReady = TodayUiState.Ready(
-                        schedule = schedule,
-                        currentTime = now,
-                        unfinishedTasksByCourse = taskMap,
-                        countdowns = allCountdowns,
-                        primaryCountdown = primary,
+                    tomorrowCourses.forEach { putIfAbsent(it.id, it.name) }
+                }
+                val baseReady = TodayUiState.Ready(
+                    schedule = schedule,
+                    currentTime = LocalTime.MIN,
+                    unfinishedTasksByCourse = taskMap,
+                    countdowns = allCountdowns,
+                    primaryCountdown = primary,
+                    allUpcomingTasks = unfinishedTasks
+                        .sortedBy { it.deadlineEpochMillis }
+                        .map { TodayTaskPreview(it, knownNames[it.courseId] ?: "课程待办") },
+                    tomorrowCourses = tomorrowCourses,
+                )
+                Triple(baseReady, schedule, unfinishedTasks)
+            } else {
+                Triple(TodayUiState.Error("未能读取今日课程"), null, emptyList())
+            }
+        }.flatMapLatest { (state, schedule, unfinishedTasks) ->
+            if (state is TodayUiState.Ready && schedule is TodaySchedule.Ready && unfinishedTasks.isNotEmpty()) {
+                repository.observeWeek(schedule.semester.id, schedule.currentWeek).map { weekRes ->
+                    val allArrangements = (weekRes as? RepoResult.Ok)?.value?.let { ws ->
+                        ws.allArrangements.ifEmpty { ws.arrangements }
+                    }.orEmpty()
+                    val fullNames = buildMap<Long, String> {
+                        allArrangements.forEach { put(it.id, it.name) }
+                        schedule.courses.forEach { putIfAbsent(it.arrangement.id, it.arrangement.name) }
+                        state.tomorrowCourses.forEach { putIfAbsent(it.id, it.name) }
+                    }
+                    state.copy(
                         allUpcomingTasks = unfinishedTasks
                             .sortedBy { it.deadlineEpochMillis }
-                            .map { TodayTaskPreview(it, knownNames[it.courseId] ?: "课程待办") },
-                        tomorrowCourses = tomorrowCourses,
+                            .map { TodayTaskPreview(it, fullNames[it.courseId] ?: "课程待办") }
                     )
-                    Triple(baseReady, schedule, unfinishedTasks)
-                } else {
-                    Triple(TodayUiState.Error("未能读取今日课程"), null, emptyList())
                 }
-            }.flatMapLatest { (state, schedule, unfinishedTasks) ->
-                if (state is TodayUiState.Ready && schedule is TodaySchedule.Ready && unfinishedTasks.isNotEmpty()) {
-                    repository.observeWeek(schedule.semester.id, schedule.currentWeek).map { weekRes ->
-                        val allArrangements = (weekRes as? RepoResult.Ok)?.value?.let { ws ->
-                            ws.allArrangements.ifEmpty { ws.arrangements }
-                        }.orEmpty()
-                        val fullNames = buildMap<Long, String> {
-                            allArrangements.forEach { put(it.id, it.name) }
-                            schedule.courses.forEach { putIfAbsent(it.arrangement.id, it.arrangement.name) }
-                            state.tomorrowCourses.forEach { putIfAbsent(it.id, it.name) }
-                        }
-                        state.copy(
-                            allUpcomingTasks = unfinishedTasks
-                                .sortedBy { it.deadlineEpochMillis }
-                                .map { TodayTaskPreview(it, fullNames[it.courseId] ?: "课程待办") }
-                        )
-                    }
-                } else {
-                    flowOf(state)
-                }
+            } else {
+                flowOf(state)
             }
         }
+        }
+    val uiState: StateFlow<TodayUiState> = combine(scheduleFlow, clockFlow) { state, now ->
+        if (state is TodayUiState.Ready) {
+            state.copy(
+                currentTime = now,
+                schedule = refreshStatuses(state.schedule, now),
+            )
+        } else {
+            state
+        }
+    }
         .catch { emit(TodayUiState.Error("加载今日课程失败")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState.Loading)
+
+    /** 用最新时钟重算「已上课/正在上课/下一节」，避免为每次 tick 重查数据库。 */
+    private fun refreshStatuses(schedule: TodaySchedule, now: LocalTime): TodaySchedule {
+        if (schedule !is TodaySchedule.Ready) return schedule
+        val recalculated = schedule.courses.map { item ->
+            val start = item.startTime
+            val end = item.endTime
+            val status = when {
+                start != null && end != null -> when {
+                    now.isBefore(start) -> CourseStatus.UPCOMING
+                    !now.isAfter(end) -> CourseStatus.CURRENT
+                    else -> CourseStatus.PAST
+                }
+                else -> CourseStatus.UPCOMING
+            }
+            item.copy(status = status, isNext = false)
+        }
+        val next = recalculated.firstOrNull { it.status == CourseStatus.UPCOMING }
+        return schedule.copy(
+            courses = recalculated.map { item -> if (item == next) item.copy(isNext = true) else item },
+        )
+    }
 
     val detailState: StateFlow<CourseDetailUiState> = selectedCourseId.flatMapLatest { id ->
         if (id == null) flowOf(CourseDetailUiState.Closed)

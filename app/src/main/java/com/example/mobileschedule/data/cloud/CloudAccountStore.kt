@@ -68,6 +68,7 @@ open class CloudAccountStore private constructor(
             ?.putString(KEY_USER_EMAIL, user.email)
             ?.putString(KEY_USER_ROLE, user.role)
             ?.remove(KEY_PENDING_PKCE_VERIFIER)
+            ?.remove(KEY_PENDING_PKCE_STARTED_AT)
         if (!serverOrigin.isNullOrBlank()) {
             editor?.putString(KEY_SERVER_ORIGIN, serverOrigin.trim().trimEnd('/'))
         }
@@ -100,13 +101,23 @@ open class CloudAccountStore private constructor(
     }
 
     fun savePendingPkceVerifier(verifier: String) {
-        prefs?.edit()?.putString(KEY_PENDING_PKCE_VERIFIER, verifier)?.apply()
+        prefs?.edit()
+            ?.putString(KEY_PENDING_PKCE_VERIFIER, verifier)
+            ?.putLong(KEY_PENDING_PKCE_STARTED_AT, System.currentTimeMillis())
+            ?.apply()
     }
 
-    fun consumePendingPkceVerifier(): String? {
-        val existing = prefs?.getString(KEY_PENDING_PKCE_VERIFIER, null)
-        prefs?.edit()?.remove(KEY_PENDING_PKCE_VERIFIER)?.apply()
-        return existing
+    /** 读取待用的 PKCE verifier，但**不**清除：换票成功后才允许丢弃，失败可重试。 */
+    fun peekPendingPkceVerifier(): String? = prefs?.getString(KEY_PENDING_PKCE_VERIFIER, null)
+
+    /** 本次登录流程的发起时间；没有进行中的登录时返回 0。 */
+    fun pendingLoginStartedAt(): Long = prefs?.getLong(KEY_PENDING_PKCE_STARTED_AT, 0L) ?: 0L
+
+    fun clearPendingPkceVerifier() {
+        prefs?.edit()
+            ?.remove(KEY_PENDING_PKCE_VERIFIER)
+            ?.remove(KEY_PENDING_PKCE_STARTED_AT)
+            ?.apply()
     }
 
     fun clearSession() {
@@ -123,6 +134,7 @@ open class CloudAccountStore private constructor(
             ?.remove(KEY_LAST_SYNCED_AT)
             ?.remove(KEY_LAST_SYNCED_BY)
             ?.remove(KEY_PENDING_PKCE_VERIFIER)
+            ?.remove(KEY_PENDING_PKCE_STARTED_AT)
             ?.apply()
         mutableConfig.value = readConfig()
     }
@@ -198,5 +210,6 @@ open class CloudAccountStore private constructor(
         private const val KEY_LAST_SYNCED_AT = "last_synced_at"
         private const val KEY_LAST_SYNCED_BY = "last_synced_by"
         private const val KEY_PENDING_PKCE_VERIFIER = "pending_pkce_verifier"
+        private const val KEY_PENDING_PKCE_STARTED_AT = "pending_pkce_started_at"
     }
 }

@@ -9,7 +9,6 @@ import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.WidgetCourseItem
 import com.example.mobileschedule.data.model.WidgetScheduleData
 import com.example.mobileschedule.data.preferences.WidgetSettingsStore
-import kotlinx.coroutines.runBlocking
 
 /**
  * RemoteViewsService providing the scrollable list of courses for the 4x2 desktop widget.
@@ -37,8 +36,14 @@ class ScheduleRemoteViewsFactory(
 
     private fun loadData() {
         val options = WidgetSettingsStore(context).read()
+        // 只读内存缓存：缓存缺失时先渲染空列表并投递后台刷新，
+        // 刷新完成后由 ScheduleWidgetUpdater 触发 notifyAppWidgetViewDataChanged 再次回调这里。
         val data = ScheduleWidgetUpdater.cachedData
-            ?: runBlocking { ScheduleWidgetUpdater.loadWidgetData(context, showAllCourses = options.showAllCourses) }
+        if (data == null) {
+            courses = emptyList()
+            ScheduleWidgetUpdater.requestAsyncRefresh(context)
+            return
+        }
 
         val effectiveData = if (data is WidgetScheduleData.TomorrowPreview && !options.showTomorrowPreview) {
             null

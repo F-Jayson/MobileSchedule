@@ -12,8 +12,10 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * Periodic WorkManager worker ensuring App Widgets stay refreshed across days
- * without high-frequency wakeups (15-minute interval).
+ * 小组件刷新任务：仅在存在小组件实例时入队，随小组件的增删启停。
+ *
+ * 上课提醒、常驻通知与免打扰的续排已拆分到 [ScheduleMaintenanceWorker]，
+ * 因此删掉最后一个小组件不会再连带停掉这些能力。
  */
 class ScheduleWidgetWorker(
     context: Context,
@@ -23,8 +25,6 @@ class ScheduleWidgetWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
             ScheduleWidgetUpdater.updateAllWidgets(applicationContext)
-            com.example.mobileschedule.data.notification.OngoingScheduleNotificationManager.notifyDataChanged()
-            com.example.mobileschedule.data.dnd.ClassDndManager.notifyDataChanged()
             Result.success()
         } catch (_: Exception) {
             Result.retry()
