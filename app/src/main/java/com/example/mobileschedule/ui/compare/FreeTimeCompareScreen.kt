@@ -1,5 +1,9 @@
 package com.example.mobileschedule.ui.compare
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -19,14 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,9 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,18 +50,30 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.example.mobileschedule.R
+import com.example.mobileschedule.data.cloud.CloudAccountClient
+import com.example.mobileschedule.data.cloud.CloudAccountConfig
+import com.example.mobileschedule.data.cloud.CloudAccountStore
+import com.example.mobileschedule.data.cloud.CloudAccountSyncManager
+import com.example.mobileschedule.data.cloud.CloudSyncDirection
+import com.example.mobileschedule.data.cloud.CreatedShareKeyResult
 import com.example.mobileschedule.data.model.RepoResult
 import com.example.mobileschedule.data.repository.ScheduleRepository
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppIcon
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class FreeTimeCompareSelfState(
     val selfSchedule: PeerSchedule? = null,
@@ -69,7 +85,24 @@ data class FreeTimeCompareSelfState(
 @HiltViewModel
 class FreeTimeCompareViewModel @Inject constructor(
     repository: ScheduleRepository,
+    private val accountStore: CloudAccountStore,
+    private val accountClient: CloudAccountClient,
+    private val syncManager: CloudAccountSyncManager,
 ) : ViewModel() {
+    val accountConfig: StateFlow<CloudAccountConfig> = accountStore.configFlow
+
+    private val mutableCreatedKey = MutableStateFlow<CreatedShareKeyResult?>(null)
+    val createdShareKey: StateFlow<CreatedShareKeyResult?> = mutableCreatedKey.asStateFlow()
+
+    private val mutableKeyBusy = MutableStateFlow(false)
+    val keyBusy: StateFlow<Boolean> = mutableKeyBusy.asStateFlow()
+
+    private val mutableKeyStatus = MutableStateFlow<String?>(null)
+    val keyStatus: StateFlow<String?> = mutableKeyStatus.asStateFlow()
+
+    private val mutableKeyError = MutableStateFlow<String?>(null)
+    val keyError: StateFlow<String?> = mutableKeyError.asStateFlow()
+
     val selfState: StateFlow<FreeTimeCompareSelfState> = repository.observeActiveSemester()
         .flatMapLatest { semResult ->
             val sem = (semResult as? RepoResult.Ok)?.value
@@ -89,6 +122,81 @@ class FreeTimeCompareViewModel @Inject constructor(
                 }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FreeTimeCompareSelfState())
+
+    fun createMyShareKey(ttlMinutes: Int, privacyMode: String) {
+        val cfg = accountStore.getConfig()
+        if (!cfg.isLoggedIn) {
+            mutableKeyError.value = "请先在「设置 → 统一账号登录」登录后再生成比对密钥"
+            return
+        }
+        viewModelScope.launch {
+            mutableKeyBusy.value = true
+            mutableKeyError.value = null
+            mutableKeyStatus.value = null
+            // 先确保手机最新课表已上传云端
+            syncManager.syncNow(CloudSyncDirection.PUSH_LOCAL_PREFERRED)
+            accountClient.createShareKey(
+                rawOrigin = cfg.normalizedOrigin,
+                token = cfg.sessionToken,
+                ttlMinutes = ttlMinutes,
+                privacyMode = privacyMode,
+                maxUses = 5,
+            ).onSuccess { created ->
+                mutableCreatedKey.value = created
+                mutableKeyStatus.value = "限时比对密钥已生成，请复制发给同学（可随时作废）"
+            }.onFailure { err ->
+                mutableKeyError.value = err.localizedMessage ?: "生成限时密钥失败，请检查网络"
+            }
+            mutableKeyBusy.value = false
+        }
+    }
+
+    fun revokeMyShareKey() {
+        val cfg = accountStore.getConfig()
+        val existing = mutableCreatedKey.value ?: return
+        if (!cfg.isLoggedIn) return
+        viewModelScope.launch {
+            mutableKeyBusy.value = true
+            mutableKeyError.value = null
+            accountClient.revokeShareKey(cfg.normalizedOrigin, cfg.sessionToken, existing.id)
+                .onSuccess {
+                    mutableCreatedKey.value = null
+                    mutableKeyStatus.value = "已立即作废该限时比对密钥"
+                }
+                .onFailure { err ->
+                    mutableKeyError.value = err.localizedMessage ?: "作废密钥失败"
+                }
+            mutableKeyBusy.value = false
+        }
+    }
+
+    fun redeemPeerKey(rawKey: String, onPeerAdded: (PeerSchedule) -> Unit) {
+        val trimmed = rawKey.trim()
+        if (trimmed.isBlank()) return
+        val origin = accountStore.getConfig().normalizedOrigin
+        viewModelScope.launch {
+            mutableKeyBusy.value = true
+            mutableKeyError.value = null
+            mutableKeyStatus.value = null
+            accountClient.redeemShareKey(origin, trimmed)
+                .onSuccess { redeemed ->
+                    val tag = if (redeemed.privacyMode == "BUSY_ONLY") "仅忙闲" else "完整课表"
+                    val peer = PeerSchedule(
+                        id = "key_${System.currentTimeMillis()}",
+                        ownerName = "${redeemed.ownerLabel}（$tag）",
+                        arrangements = redeemed.slots.map {
+                            PeerSlot(it.courseName, it.dayOfWeek, it.startSection, it.endSection, it.weeks)
+                        },
+                    )
+                    onPeerAdded(peer)
+                    mutableKeyStatus.value = "已加入「${redeemed.ownerLabel}」的课表参与比对"
+                }
+                .onFailure { err ->
+                    mutableKeyError.value = err.localizedMessage ?: "密钥无效、已过期或已被作废"
+                }
+            mutableKeyBusy.value = false
+        }
+    }
 }
 
 @Composable
@@ -97,6 +205,11 @@ fun FreeTimeCompareRoute(
     viewModel: FreeTimeCompareViewModel = hiltViewModel(),
 ) {
     val selfState by viewModel.selfState.collectAsStateWithLifecycle()
+    val accountConfig by viewModel.accountConfig.collectAsStateWithLifecycle()
+    val createdKey by viewModel.createdShareKey.collectAsStateWithLifecycle()
+    val keyBusy by viewModel.keyBusy.collectAsStateWithLifecycle()
+    val keyStatus by viewModel.keyStatus.collectAsStateWithLifecycle()
+    val keyError by viewModel.keyError.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var peers by remember { mutableStateOf<List<PeerSchedule>>(emptyList()) }
     var importError by remember { mutableStateOf<String?>(null) }
@@ -124,8 +237,21 @@ fun FreeTimeCompareRoute(
     FreeTimeCompareScreen(
         selfState = selfState,
         peers = peers,
-        importError = importError,
+        importError = importError ?: keyError,
+        keyStatus = keyStatus,
+        isAccountLoggedIn = accountConfig.isLoggedIn,
+        createdShareKey = createdKey,
+        keyBusy = keyBusy,
         onBack = onBack,
+        onRedeemPeerKey = { rawKey, onCleared ->
+            viewModel.redeemPeerKey(rawKey) { peer ->
+                peers = peers + peer
+                importError = null
+                onCleared()
+            }
+        },
+        onCreateMyShareKey = viewModel::createMyShareKey,
+        onRevokeMyShareKey = viewModel::revokeMyShareKey,
         onImportPeerJson = { jsonPicker.launch(arrayOf("application/json", "*/*")) },
         onRemovePeer = { id -> peers = peers.filterNot { it.id == id } },
     )
@@ -137,11 +263,22 @@ fun FreeTimeCompareScreen(
     selfState: FreeTimeCompareSelfState,
     peers: List<PeerSchedule>,
     importError: String? = null,
+    keyStatus: String? = null,
+    isAccountLoggedIn: Boolean = false,
+    createdShareKey: CreatedShareKeyResult? = null,
+    keyBusy: Boolean = false,
     onBack: () -> Unit,
+    onRedeemPeerKey: (String, () -> Unit) -> Unit = { _, _ -> },
+    onCreateMyShareKey: (Int, String) -> Unit = { _, _ -> },
+    onRevokeMyShareKey: () -> Unit = {},
     onImportPeerJson: () -> Unit = {},
     onRemovePeer: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var selectedWeek by remember { mutableIntStateOf(1) }
+    var peerKeyInput by remember { mutableStateOf("") }
+    var ttlMinutes by remember { mutableIntStateOf(60) }
+    var privacyMode by remember { mutableStateOf("BUSY_ONLY") }
     val participants = remember(selfState.selfSchedule, peers) {
         listOfNotNull(selfState.selfSchedule) + peers
     }
@@ -162,13 +299,8 @@ fun FreeTimeCompareScreen(
         modifier = Modifier.fillMaxSize().testTag("compare_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("共同空闲时段对比", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = { AppBackIconButton(onClick = onBack, testTag = "compare_back") },
             )
         },
@@ -188,10 +320,30 @@ fun FreeTimeCompareScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("参与对比成员（${participants.size} 人）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            "导入舍友、对象或小组同学导出的课表 JSON 备份（只读对比，不写入你的本地课表），快速找出全员共同空闲时段。",
+                            "直接输入同学生成的限时比对密钥即可快速计算共同空闲（系统不支持输入账号查他人课表，默认仅共享忙闲时段以保护隐私）；也兼容离线 JSON 课表导入。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = peerKeyInput,
+                                onValueChange = { peerKeyInput = it.uppercase() },
+                                placeholder = { Text("输入同学密钥 KB-XXXX-XXXX-XXXX", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = { onRedeemPeerKey(peerKeyInput) { peerKeyInput = "" } },
+                                enabled = !keyBusy && peerKeyInput.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text(if (keyBusy) "校验中" else "加入")
+                            }
+                        }
                         participants.forEach { p ->
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -210,23 +362,114 @@ fun FreeTimeCompareScreen(
                                 }
                             }
                         }
+                        if (keyStatus != null) {
+                            Text(keyStatus, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                        }
                         if (importError != null) {
                             Text(importError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
+                            OutlinedButton(
                                 onClick = onImportPeerJson,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).testTag("compare_import_peer"),
                             ) {
-                                Text("+ 导入同学课表 JSON")
+                                Text("离线 JSON 导入")
                             }
                             FilledTonalButton(
                                 onClick = { selectedWeek = (selectedWeek % selfState.totalWeeks) + 1 },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.testTag("compare_next_week"),
                             ) {
-                                Text("第 $selectedWeek 周 ▸")
+                                Text("第 $selectedWeek 周")
+                                AppIcon(R.drawable.ic_chevron_right, description = "下一周", size = 16.dp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 生成我的限时隐私比对密钥
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("生成我的限时比对密钥", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        if (!isAccountLoggedIn) {
+                            Text(
+                                "在「设置 → 统一账号登录（可选）」登录后，可一键生成限时密钥发给同学比对；未登录时仍可直接输入同学密钥或导入离线 JSON。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = privacyMode == "BUSY_ONLY",
+                                    onClick = { privacyMode = "BUSY_ONLY" },
+                                    label = { Text("仅共享忙闲（推荐）", fontSize = 12.sp) },
+                                )
+                                FilterChip(
+                                    selected = privacyMode == "FULL_SCHEDULE",
+                                    onClick = { privacyMode = "FULL_SCHEDULE" },
+                                    label = { Text("完整课表", fontSize = 12.sp) },
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(15 to "15分钟", 60 to "1小时", 1440 to "24小时").forEach { (mins, text) ->
+                                    FilterChip(
+                                        selected = ttlMinutes == mins,
+                                        onClick = { ttlMinutes = mins },
+                                        label = { Text(text, fontSize = 12.sp) },
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { onCreateMyShareKey(ttlMinutes, privacyMode) },
+                                enabled = !keyBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (keyBusy) "正在同步并生成..." else "生成限时比对密钥")
+                            }
+                            if (createdShareKey != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = createdShareKey.key,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("比对密钥", createdShareKey.key))
+                                                    Toast.makeText(context, "已复制限时密钥", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text("复制密钥")
+                                            }
+                                            OutlinedButton(
+                                                onClick = onRevokeMyShareKey,
+                                                enabled = !keyBusy,
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text("立即作废", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -288,9 +531,9 @@ fun FreeTimeCompareScreen(
                                 for (day in 1..5) {
                                     val cell = matrix.firstOrNull { it.dayOfWeek == day && it.section == section }
                                     val (bg, fg, label) = when (cell?.status) {
-                                        SlotOccupancyStatus.ALL_FREE -> Triple(Color(0xFFD1FAE5), Color(0xFF065F46), "共空")
-                                        SlotOccupancyStatus.ALL_BUSY -> Triple(Color(0xFFFEE2E2), Color(0xFF991B1B), "全忙")
-                                        else -> Triple(Color(0xFFFEF3C7), Color(0xFF92400E), "${cell?.busyOwners?.size ?: 0}人忙")
+                                        SlotOccupancyStatus.ALL_FREE -> Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, "共空")
+                                        SlotOccupancyStatus.ALL_BUSY -> Triple(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface, "全忙")
+                                        else -> Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, "${cell?.busyOwners?.size ?: 0}人忙")
                                     }
                                     Box(
                                         modifier = Modifier

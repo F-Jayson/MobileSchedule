@@ -14,6 +14,9 @@ interface ImportBatchDao {
     @Query("SELECT * FROM import_batches WHERE id = :batchId")
     suspend fun getBatch(batchId: String): ImportBatchEntity?
 
+    @Query("SELECT * FROM import_batches WHERE semesterId = :semesterId")
+    suspend fun getBatchesForSemester(semesterId: Long): List<ImportBatchEntity>
+
     @Query("DELETE FROM import_batches WHERE semesterId = :semesterId")
     suspend fun deleteSemesterBatches(semesterId: Long)
 

@@ -191,10 +191,11 @@ class Phase2ScheduleTodayUxTest {
             isPinned = true,
         )
 
+        var palette by mutableStateOf(AppThemeColor.FJNU_CRIMSON)
         compose.setContent {
             MobileScheduleTheme(
                 themeMode = AppThemeMode.LIGHT,
-                themeColor = AppThemeColor.FJNU_CRIMSON,
+                themeColor = palette,
             ) {
                 TodayScreen(
                     state = TodayUiState.Ready(
@@ -217,6 +218,13 @@ class Phase2ScheduleTodayUxTest {
         compose.onNodeWithText("午间休息 · 4小时", substring = true).assertIsDisplayed()
         saveSyntheticScreenshot(
             "phase2-today-timeline-hero.png",
+            compose.onNodeWithTag("today_page").captureToImage().asAndroidBitmap(),
+        )
+
+        compose.runOnIdle { palette = AppThemeColor.SKY_BLUE }
+        compose.onNodeWithTag("today_current_progress").assertIsDisplayed()
+        saveSyntheticScreenshot(
+            "today-sky-blue.png",
             compose.onNodeWithTag("today_page").captureToImage().asAndroidBitmap(),
         )
 

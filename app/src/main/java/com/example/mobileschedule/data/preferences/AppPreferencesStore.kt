@@ -20,7 +20,7 @@ enum class AppThemeColor(
 ) {
     SKY_BLUE("晴空蓝", "经典清爽校园蓝", 0xFF2563EB),
     FJNU_CRIMSON("师大绛红", "福建师大校园典雅红", 0xFFBE123C),
-    STAR_TEAL("星雨青绿", "清新通透湖畔青", 0xFF0D9488),
+    STAR_TEAL("星雨青绿", "清新通透湖畔青", 0xFF08796F),
     DUSK_VIOLET("暮山紫", "沉静雅致书卷紫", 0xFF7C3AED),
 }
 

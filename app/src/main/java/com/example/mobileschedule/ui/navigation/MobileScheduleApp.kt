@@ -21,8 +21,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -182,6 +184,11 @@ internal fun AdaptiveNavigationScaffold(
                         Destination.entries.forEach { destination ->
                             val isSelected = currentRoute == destination.route
                             NavigationRailItem(
+                                colors = NavigationRailItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                ),
                                 selected = isSelected,
                                 onClick = { onNavigate(destination.route) },
                                 icon = {
@@ -238,6 +245,11 @@ internal fun AdaptiveNavigationScaffold(
                                 Destination.entries.forEach { destination ->
                                     val isSelected = currentRoute == destination.route
                                     NavigationBarItem(
+                                        colors = NavigationBarItemDefaults.colors(
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        ),
                                         selected = isSelected,
                                         onClick = { onNavigate(destination.route) },
                                         icon = {

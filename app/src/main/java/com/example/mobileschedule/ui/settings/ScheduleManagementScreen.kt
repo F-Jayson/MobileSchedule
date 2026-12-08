@@ -26,6 +26,7 @@ import com.example.mobileschedule.data.cloud.WebDavConfig
 import com.example.mobileschedule.data.model.Semester
 import com.example.mobileschedule.data.model.SemesterImportPreview
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppPageTopBar
 
 @Composable
 fun ScheduleManagementRoute(
@@ -231,7 +232,7 @@ fun ScheduleManagementScreen(
                     if (preview.existingSemesterId != null) {
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         Text(
-                            "⚠️ 检测到已存在同名学期“${preview.displayName}”",
+                            "检测到已存在同名学期“${preview.displayName}”",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
@@ -319,13 +320,8 @@ fun ScheduleManagementScreen(
         )
     }
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = {
-        TopAppBar(
+        AppPageTopBar(
             title = { Text("课表管理", fontWeight = FontWeight.Bold) },
-            windowInsets = WindowInsets(0),
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
-                scrolledContainerColor = MaterialTheme.colorScheme.background,
-            ),
             navigationIcon = { AppBackIconButton(onClick = onBack) },
         )
     }) { padding ->

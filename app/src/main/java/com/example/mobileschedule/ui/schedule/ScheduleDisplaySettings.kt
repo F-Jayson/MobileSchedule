@@ -29,8 +29,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
 import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.common.AppChevronIcon
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import com.example.mobileschedule.ui.schedule.wallpaper.ScheduleWallpaperManager
 import java.time.DayOfWeek
 import kotlinx.coroutines.Dispatchers
@@ -257,13 +256,8 @@ fun ScheduleDisplaySettingsScreen(
         modifier = Modifier.fillMaxSize().testTag("display_settings_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("课表显示设置", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "display_settings_back")
                 },

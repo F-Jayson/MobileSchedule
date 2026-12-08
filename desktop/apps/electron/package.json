@@ -1,0 +1,45 @@
+{
+  "name": "@fjnu-schedule/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "author": "FJNU MobileSchedule Team",
+  "description": "福建师范大学课程表 Electron 桌面端应用",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "node ./scripts/run-electron-vite.mjs dev",
+    "build": "electron-vite build",
+    "preview": "node ./scripts/run-electron-vite.mjs preview",
+    "generate:icon": "node ./scripts/generate-app-icon.mjs",
+    "package:win": "node ./scripts/package-win.mjs",
+    "package:win:nsis": "node ./scripts/package-win.mjs --win nsis",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fjnu-schedule/core": "workspace:*",
+    "@fjnu-schedule/storage": "workspace:*",
+    "better-sqlite3": "^11.9.1",
+    "lucide-react": "^0.487.0",
+    "sql.js": "^1.13.0",
+    "zod": "^3.24.2",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.3",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/sql.js": "^1.4.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "44.10.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^3.1.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.5",
+    "vitest": "^3.1.1"
+  }
+}

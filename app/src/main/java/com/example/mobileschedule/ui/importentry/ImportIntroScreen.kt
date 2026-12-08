@@ -26,8 +26,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import com.example.mobileschedule.ui.settings.SettingsHomeUiState
 import com.example.mobileschedule.ui.settings.SettingsHomeViewModel
 
@@ -79,13 +78,8 @@ fun ImportIntroScreen(
         modifier = Modifier.fillMaxSize().testTag("import_intro"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("导入课程表", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "import_back")
                 },

@@ -119,7 +119,7 @@ class ScheduleWidgetTest {
         val course2Title = inflated.findViewById<TextView>(R.id.widget_course_title_2)
 
         assertEquals("高等数学", course1Title.text.toString())
-        assertEquals("● 正在上课", course1Badge.text.toString())
+        assertEquals("正在上课", course1Badge.text.toString())
         assertEquals("大学物理", course2Title.text.toString())
 
         assertEquals(View.GONE, inflated.findViewById<View>(R.id.widget_courses_list).visibility)

@@ -39,8 +39,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +66,7 @@ import com.example.mobileschedule.data.importer.ZhengfangParseErrorCode
 import com.example.mobileschedule.data.importer.ZhengfangParseException
 import com.example.mobileschedule.data.importer.ZhengfangSourceTerm
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import java.net.URI
 import kotlinx.coroutines.delay
 
@@ -333,7 +332,7 @@ fun ZhengfangOnlineReadScreen(
     Scaffold(modifier = Modifier.fillMaxSize().testTag("online_read_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = {
                     Column {
                         Text("福建师大课表读取", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -346,11 +345,6 @@ fun ZhengfangOnlineReadScreen(
                         )
                     }
                 },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     TextButton(onClick = ::exit, modifier = Modifier.testTag("online_back")) {
                         Text("退出")

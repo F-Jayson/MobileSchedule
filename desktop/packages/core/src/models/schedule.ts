@@ -1,0 +1,464 @@
+import { z } from 'zod'
+
+export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期必须为 YYYY-MM-DD 格式')
+export const TimeHmSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间必须为 HH:mm 格式')
+
+export type FirstDayOfWeek = 'MONDAY' | 'SUNDAY'
+
+export interface SectionTime {
+  section: number
+  start: string // HH:mm
+  end: string // HH:mm
+}
+
+export interface SemesterConfig {
+  firstWeekMonday: string // YYYY-MM-DD
+  totalWeeks: number
+  totalSections: number
+  sectionTimes: SectionTime[]
+  revision: number
+}
+
+export interface SemesterConfigDraft {
+  displayName: string
+  firstWeekMonday: string // YYYY-MM-DD
+  totalWeeks: number
+  totalSections: number
+  sectionTimes: SectionTime[]
+}
+
+export interface Semester {
+  id: number
+  displayName: string
+  config: SemesterConfig | null
+}
+
+export type CourseOriginType = 'MANUAL' | 'SCHOOL_IMPORT' | 'LEGACY'
+
+export interface SourceScope {
+  schoolId: string
+  sourceId: string
+  sourceTermId: string
+}
+
+export interface CourseArrangement {
+  id: number
+  semesterId: number
+  name: string
+  teacher: string | null
+  location: string | null
+  dayOfWeek: number // 1 (Mon) .. 7 (Sun)
+  startSection: number
+  endSection: number
+  weeks: number[]
+  originType: CourseOriginType
+  importBatchId?: string | null
+  sourceEntryId?: string | null
+  sourceScope?: SourceScope | null
+}
+
+export interface ArrangementDraft {
+  name: string
+  teacher?: string | null
+  location?: string | null
+  dayOfWeek: number
+  startSection: number
+  endSection: number
+  weeks: number[]
+}
+
+export type RuleField =
+  | 'DISPLAY_NAME'
+  | 'FIRST_WEEK_MONDAY'
+  | 'TOTAL_WEEKS'
+  | 'TOTAL_SECTIONS'
+  | 'SECTION_TIMES'
+  | 'NAME'
+  | 'DAY_OF_WEEK'
+  | 'SECTION_RANGE'
+  | 'WEEKS'
+
+export type RuleIssueCode =
+  | 'DISPLAY_NAME_REQUIRED'
+  | 'FIRST_DAY_NOT_MONDAY'
+  | 'TOTAL_WEEKS_OUT_OF_RANGE'
+  | 'TOTAL_SECTIONS_OUT_OF_RANGE'
+  | 'TIMES_INCOMPLETE'
+  | 'SECTION_ORDER_INVALID'
+  | 'TIME_FORMAT_INVALID'
+  | 'TIME_RANGE_INVALID'
+  | 'TIME_OVERLAP'
+  | 'ARRANGEMENT_NAME_REQUIRED'
+  | 'DAY_OUT_OF_RANGE'
+  | 'SECTION_RANGE_INVALID'
+  | 'WEEKS_REQUIRED'
+  | 'WEEK_OUT_OF_RANGE'
+
+export interface RuleIssue {
+  field: RuleField
+  code: RuleIssueCode
+  section?: number
+}
+
+export type CourseSlotState =
+  | { kind: 'active'; isActive: true }
+  | { kind: 'inactive'; isActive: false; weekDescription: string; weeks: number[]; notice: string }
+
+export interface CourseSlotItem {
+  arrangement: CourseArrangement
+  state: CourseSlotState
+  isActive: boolean
+  isNonCurrentWeek: boolean
+}
+
+export interface WeekSchedule {
+  semesterId: number
+  week: number
+  monday: string // YYYY-MM-DD
+  sunday: string // YYYY-MM-DD
+  arrangements: CourseArrangement[]
+  allArrangements: CourseArrangement[]
+}
+
+export type CourseStatus = 'UPCOMING' | 'CURRENT' | 'PAST'
+
+export interface TodayCourseItem {
+  arrangement: CourseArrangement
+  startTime: string | null
+  endTime: string | null
+  status: CourseStatus
+  isNext: boolean
+}
+
+export type TodaySchedule =
+  | { kind: 'no_active_semester' }
+  | { kind: 'config_required'; semester: Semester }
+  | { kind: 'before_semester'; semester: Semester; date: string; daysUntilStart: number }
+  | { kind: 'after_semester'; semester: Semester; date: string }
+  | {
+      kind: 'ready'
+      semester: Semester
+      currentWeek: number
+      date: string
+      dayOfWeek: number
+      courses: TodayCourseItem[]
+    }
+
+export interface WidgetCourseItem {
+  id: number
+  title: string
+  sectionText: string
+  timeText: string
+  location: string
+  teacher: string | null
+  isOngoing: boolean
+  isTomorrow: boolean
+  isFinished: boolean
+}
+
+export type WidgetScheduleData =
+  | { kind: 'no_semester'; dateText: string; weekText: string; message: string }
+  | {
+      kind: 'before_semester'
+      dateText: string
+      weekText: string
+      daysUntilStart: number
+      message: string
+    }
+  | { kind: 'after_semester'; dateText: string; weekText: string; message: string }
+  | {
+      kind: 'today_courses'
+      dateText: string
+      weekText: string
+      subtitle: string
+      courses: WidgetCourseItem[]
+      totalRemainingCount: number
+    }
+  | {
+      kind: 'tomorrow_preview'
+      dateText: string
+      weekText: string
+      statusNotice: string
+      subtitle: string
+      tomorrowCourses: WidgetCourseItem[]
+    }
+  | { kind: 'all_completed'; dateText: string; weekText: string; message: string; hint: string }
+
+export type ScheduleOverrideType =
+  | 'HOLIDAY_OFF'
+  | 'MAKEUP_DAY'
+  | 'CANCEL_COURSE'
+  | 'RESCHEDULE_COURSE'
+
+export interface ScheduleOverride {
+  id: number
+  semesterId: number
+  type: ScheduleOverrideType
+  targetCourseId: number | null
+  targetWeek: number | null
+  sourceDate: string | null
+  mappedDate: string | null
+  overrideLocation: string | null
+  overrideStartSection: number | null
+  overrideEndSection: number | null
+  reason: string | null
+  createdAt: number
+}
+
+export interface ScheduleOverrideDraft {
+  semesterId: number
+  type: ScheduleOverrideType
+  targetCourseId?: number | null
+  targetWeek?: number | null
+  sourceDate?: string | null
+  mappedDate?: string | null
+  overrideLocation?: string | null
+  overrideStartSection?: number | null
+  overrideEndSection?: number | null
+  reason?: string | null
+}
+
+export type CourseTaskType = 'HOMEWORK' | 'EXAM' | 'EXPERIMENT' | 'CUSTOM'
+
+export interface CourseTask {
+  id: number
+  courseId: number
+  title: string
+  content: string | null
+  deadlineEpochMillis: number
+  type: CourseTaskType
+  isCompleted: boolean
+  createdAt: number
+}
+
+export interface CourseTaskDraft {
+  courseId: number
+  title: string
+  content?: string | null
+  deadlineEpochMillis: number
+  type: CourseTaskType
+}
+
+export interface CampusTask {
+  id: number
+  semesterId: number
+  title: string
+  content: string | null
+  deadlineEpochMillis: number
+  type: CourseTaskType
+  isCompleted: boolean
+  createdAt: number
+}
+
+export interface CampusTaskDraft {
+  semesterId: number
+  title: string
+  content?: string | null
+  deadlineEpochMillis: number
+  type: CourseTaskType
+}
+
+export interface CourseNote {
+  id: number
+  semesterId: number
+  courseName: string
+  noteText: string
+  customColorIndex: number | null
+  updatedAt: number
+}
+
+export type WeekPosition =
+  | { kind: 'before_semester' }
+  | { kind: 'in_semester'; week: number }
+  | { kind: 'after_semester' }
+
+export interface ActiveWeekBundle {
+  semester: Semester
+  schedule: WeekSchedule
+  currentPosition: WeekPosition
+  today: string
+  unfinishedTaskCounts: Record<number, number>
+  overrides: ScheduleOverride[]
+  courseNotes: CourseNote[]
+}
+
+export type ScheduleChangeTopic =
+  | 'semester'
+  | 'course'
+  | 'override'
+  | 'task'
+  | 'note'
+  | 'settings'
+  | 'import'
+
+export interface ScheduleChangeEvent {
+  topic: ScheduleChangeTopic
+  semesterId?: number | null
+  timestamp: number
+}
+
+export interface AppBootstrapInfo {
+  appName: string
+  appVersion: string
+  platform: string
+  electronVersion: string
+  nodeVersion: string
+  chromeVersion: string
+  sqliteEngine: 'better-sqlite3' | 'sql.js'
+  databasePath: string
+  schemaVersion: number
+  activeSemesterCount: number
+  defaultSectionCount: number
+}
+
+export interface DatabaseHealthReport {
+  ok: boolean
+  engine: 'better-sqlite3' | 'sql.js'
+  databasePath: string
+  schemaVersion: number
+  latencyMs: number
+  checkedAt: number
+  error?: string
+}
+
+export interface DesktopWidgetBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface DesktopPreferences {
+  reminderEnabled: boolean
+  reminderAdvanceMinutes: number
+  minimizeToTrayOnClose: boolean
+  autoLaunch: boolean
+  widgetEnabled: boolean
+  widgetAlwaysOnTop: boolean
+  widgetOpacity: number
+  widgetShowAllCourses: boolean
+  widgetBounds?: DesktopWidgetBounds
+}
+
+export interface WebDavConfig {
+  serverUrl: string
+  username: string
+  password: string
+  remoteDir: string
+}
+
+export interface WebDavBackupItem {
+  fileName: string
+  href: string
+  contentLength: number
+  lastModified: string | null
+}
+
+export interface ClassArchiveLoadInfo {
+  filePath: string
+  totalClasses: number
+  classesWithCourses: number
+  colleges: string[]
+  grades?: string[]
+  sourceName?: string
+  persisted?: boolean
+}
+
+export type UserRole = 'user' | 'admin'
+
+export interface AuthUser {
+  id: number
+  issuer: string
+  subject: string
+  nickname: string
+  email: string | null
+  role: UserRole
+  createdAt: number
+  lastLoginAt: number
+}
+
+export interface AuthSessionStatus {
+  authenticated: boolean
+  user: AuthUser | null
+  oidcConfigured: boolean
+  oidcIssuer: string | null
+  accountCenterUrl: string | null
+  devLoginEnabled: boolean
+  primaryOrigin?: string | null
+  fallbackOrigin?: string | null
+  fallbackOidcIssuer?: string | null
+  fallbackAccountCenterUrl?: string | null
+}
+
+export interface RuntimeCapabilities {
+  runtime: 'electron' | 'web'
+  supportsZhengfangWindow: boolean
+  supportsDesktopWidget: boolean
+  supportsWebDav: boolean
+  canManageCampusArchive: boolean
+}
+
+export interface CloudSyncMeta {
+  revision: number
+  updatedAt: number
+  updatedBy: string
+  contentHash: string
+  semesterCount: number
+  totalCourses: number
+}
+
+export type ShareKeyPrivacyMode = 'BUSY_ONLY' | 'FULL_SCHEDULE'
+
+export interface ShareKeySummary {
+  id: number
+  label: string
+  keyPreview: string
+  privacyMode: ShareKeyPrivacyMode
+  maxUses: number | null
+  usedCount: number
+  expiresAt: number
+  revoked: boolean
+  createdAt: number
+}
+
+export interface ShareKeyCreated extends ShareKeySummary {
+  key: string
+}
+
+export interface RedeemedShareSchedule {
+  ownerLabel: string
+  semesterName: string
+  privacyMode: ShareKeyPrivacyMode
+  totalWeeks: number
+  totalSections: number
+  arrangements: CourseArrangement[]
+  expiresAt: number
+}
+
+export interface CalendarSubscriptionStatus {
+  enabled: boolean
+  subscriptionUrl: string | null
+  updatedAt: number | null
+}
+
+export interface CloudHistorySnapshotItem {
+  id: number
+  revision: number
+  label: string
+  updatedBy: string
+  semesterCount: number
+  totalCourses: number
+  createdAt: number
+}
+
+export interface UserSessionSummary {
+  id: string
+  isCurrent: boolean
+  userAgent: string | null
+  ip: string | null
+  createdAt: number
+  expiresAt: number
+}
+
+
+

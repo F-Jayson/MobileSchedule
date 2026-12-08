@@ -41,6 +41,14 @@ interface CourseTaskDao {
     """)
     fun observeAllTasksForSemester(semesterId: Long): Flow<List<CourseTaskEntity>>
 
+    @Query("""
+        SELECT t.* FROM course_tasks AS t
+        INNER JOIN courses AS c ON t.courseId = c.id
+        WHERE c.semesterId = :semesterId
+        ORDER BY t.isCompleted ASC, t.deadlineEpochMillis ASC, t.id ASC
+    """)
+    suspend fun getAllTasksForSemester(semesterId: Long): List<CourseTaskEntity>
+
     @Query("SELECT * FROM course_tasks WHERE id = :taskId LIMIT 1")
     suspend fun getTaskById(taskId: Long): CourseTaskEntity?
 

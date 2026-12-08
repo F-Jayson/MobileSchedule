@@ -174,8 +174,9 @@ class Phase4FjnuFeaturesUiTest {
             ),
         )
 
+        var mode by mutableStateOf(AppThemeMode.LIGHT)
         compose.setContent {
-            MobileScheduleTheme(themeMode = AppThemeMode.LIGHT, themeColor = AppThemeColor.DUSK_VIOLET) {
+            MobileScheduleTheme(themeMode = mode, themeColor = AppThemeColor.DUSK_VIOLET) {
                 FreeTimeCompareScreen(
                     selfState = FreeTimeCompareSelfState(selfSchedule = self, totalWeeks = 18, totalSections = 8),
                     peers = listOf(peer),
@@ -189,6 +190,12 @@ class Phase4FjnuFeaturesUiTest {
         compose.onNodeWithTag("compare_heatmap_grid").performScrollTo().assertIsDisplayed()
         saveSyntheticScreenshot(
             "phase4-free-time-compare.png",
+            compose.onNodeWithTag("compare_page").captureToImage().asAndroidBitmap(),
+        )
+        compose.runOnIdle { mode = AppThemeMode.DARK }
+        compose.onNodeWithTag("compare_heatmap_grid").assertIsDisplayed()
+        saveSyntheticScreenshot(
+            "compare-dark-violet.png",
             compose.onNodeWithTag("compare_page").captureToImage().asAndroidBitmap(),
         )
     }

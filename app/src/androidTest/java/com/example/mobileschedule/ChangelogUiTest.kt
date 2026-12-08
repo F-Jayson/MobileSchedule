@@ -257,7 +257,8 @@ class ChangelogUiTest {
             }
         }
 
-        compose.onNodeWithTag("settings_changelog_entry").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("settings_page").performScrollToNode(hasTestTag("settings_changelog_entry"))
+        compose.onNodeWithTag("settings_changelog_entry").assertIsDisplayed()
         compose.onNodeWithText("更新日志").assertIsDisplayed()
         compose.onNodeWithText("版本演进历史与新特性说明").assertIsDisplayed()
 

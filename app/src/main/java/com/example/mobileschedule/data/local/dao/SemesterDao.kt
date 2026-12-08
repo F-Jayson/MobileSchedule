@@ -23,6 +23,10 @@ interface SemesterDao {
     fun observeSemesters(): Flow<List<SemesterWithDetails>>
 
     @Transaction
+    @Query("SELECT * FROM semesters ORDER BY id")
+    suspend fun getAllSemesters(): List<SemesterWithDetails>
+
+    @Transaction
     @Query("SELECT * FROM semesters WHERE id = :semesterId")
     suspend fun getSemester(semesterId: Long): SemesterWithDetails?
 

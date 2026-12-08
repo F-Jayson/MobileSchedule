@@ -1,0 +1,687 @@
+import { readFileSync } from 'node:fs'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { z } from 'zod'
+import {
+  FJNU_DEFAULT_TOTAL_SECTIONS,
+  IsoDateSchema,
+  TimeHmSchema,
+  convertClassEntryToParsedSchedule,
+  generateSemesterIcs,
+  parseZhengfangKbListResponse,
+  type ActiveWeekBundle,
+  type AppBootstrapInfo,
+  type CampusSnapshot,
+  type CampusTask,
+  type ClassTimetableSummary,
+  type CourseArrangement,
+  type CourseNote,
+  type CourseTask,
+  type DatabaseHealthReport,
+  type ForecastScheduleResult,
+  type ForecastSourceInfo,
+  type ForecastTargetOption,
+  type ImportCommitReceipt,
+  type ImportPreviewSummary,
+  type IndexedRoomDetail,
+  type IndexedRoomSummary,
+  type RoomIndexOverview,
+  type ScheduleChangeEvent,
+  type ScheduleOverride,
+  type SchoolClassScheduleDetail,
+  type Semester,
+  type TodaySchedule,
+  type WidgetScheduleData,
+} from '@fjnu-schedule/core'
+import type { DesktopDatabase } from '../db/database.js'
+import type { ScheduleChangeBus } from '../bus/scheduleChangeBus.js'
+import type { ScheduleRepository } from '../repo/scheduleRepository.js'
+import type { EffectiveScheduleService } from '../services/effectiveScheduleService.js'
+import type { ImportCoordinator } from '../repo/importCoordinator.js'
+import type { ZhengfangImportWindowManager } from '../services/zhengfangImportWindow.js'
+import type { CampusSnapshotStore } from '../repo/campusSnapshotStore.js'
+import type {
+  DesktopPreferences,
+  DesktopSettingsStore,
+} from '../repo/desktopSettingsStore.js'
+import type { WidgetWindowManager } from '../services/widgetWindowManager.js'
+import type { ReminderScheduler } from '../services/reminderScheduler.js'
+import type {
+  WebDavBackupItem,
+  WebDavConfig,
+  WebDavService,
+} from '../services/webDavService.js'
+import type {
+  ClassArchiveLoadInfo,
+  ClassTimetableArchiveService,
+} from '../services/classTimetableArchiveService.js'
+
+const PositiveIdSchema = z.number().int().positive()
+
+const PingBusSchema = z.object({
+  topic: z.enum(['semester', 'course', 'override', 'task', 'note', 'settings', 'import']),
+})
+
+const SectionTimeSchema = z.object({
+  section: z.number().int().min(1).max(99),
+  start: TimeHmSchema,
+  end: TimeHmSchema,
+})
+
+const SemesterConfigDraftSchema = z.object({
+  displayName: z.string().trim().min(1),
+  firstWeekMonday: IsoDateSchema,
+  totalWeeks: z.number().int().min(1).max(60),
+  totalSections: z.number().int().min(1).max(99),
+  sectionTimes: z.array(SectionTimeSchema),
+})
+
+const ArrangementDraftSchema = z.object({
+  name: z.string().trim().min(1),
+  teacher: z.string().nullable().optional(),
+  location: z.string().nullable().optional(),
+  dayOfWeek: z.number().int().min(1).max(7),
+  startSection: z.number().int().min(1).max(99),
+  endSection: z.number().int().min(1).max(99),
+  weeks: z.array(z.number().int().min(1).max(60)).min(1),
+})
+
+const OverrideDraftSchema = z.object({
+  semesterId: PositiveIdSchema,
+  type: z.enum(['HOLIDAY_OFF', 'MAKEUP_DAY', 'CANCEL_COURSE', 'RESCHEDULE_COURSE']),
+  targetCourseId: PositiveIdSchema.nullable().optional(),
+  targetWeek: z.number().int().min(1).max(60).nullable().optional(),
+  sourceDate: IsoDateSchema.nullable().optional(),
+  mappedDate: IsoDateSchema.nullable().optional(),
+  overrideLocation: z.string().nullable().optional(),
+  overrideStartSection: z.number().int().min(1).max(99).nullable().optional(),
+  overrideEndSection: z.number().int().min(1).max(99).nullable().optional(),
+  reason: z.string().nullable().optional(),
+})
+
+const TaskTypeSchema = z.enum(['HOMEWORK', 'EXAM', 'EXPERIMENT', 'CUSTOM'])
+
+export interface RegisterIpcDeps {
+  db: DesktopDatabase
+  changeBus: ScheduleChangeBus
+  repository: ScheduleRepository
+  effectiveSchedule: EffectiveScheduleService
+  importCoordinator: ImportCoordinator
+  zhengfangWindow: ZhengfangImportWindowManager
+  campusSnapshotStore: CampusSnapshotStore
+  settingsStore: DesktopSettingsStore
+  widgetWindow: WidgetWindowManager
+  reminderScheduler: ReminderScheduler
+  webDavService: WebDavService
+  classArchiveService: ClassTimetableArchiveService
+  getMainWindow: () => BrowserWindow | null
+}
+
+export function registerIpcHandlers({
+  db,
+  changeBus,
+  repository,
+  effectiveSchedule,
+  importCoordinator,
+  zhengfangWindow,
+  campusSnapshotStore,
+  settingsStore,
+  widgetWindow,
+  reminderScheduler,
+  webDavService,
+  classArchiveService,
+  getMainWindow,
+}: RegisterIpcDeps): void {
+  // ---- 系统与健康度 ----
+  ipcMain.handle('app:getBootstrap', (): AppBootstrapInfo => ({
+    appName: '福建师范大学课程表',
+    appVersion: app.getVersion(),
+    platform: process.platform,
+    electronVersion: process.versions.electron,
+    nodeVersion: process.versions.node,
+    chromeVersion: process.versions.chrome,
+    sqliteEngine: db.engine,
+    databasePath: db.databasePath,
+    schemaVersion: db.getSchemaVersion(),
+    activeSemesterCount: db.countSemesters(),
+    defaultSectionCount: FJNU_DEFAULT_TOTAL_SECTIONS,
+  }))
+
+  ipcMain.handle('db:healthCheck', (): DatabaseHealthReport => db.healthCheck())
+
+  ipcMain.handle('app:pingBus', (_event, rawInput: unknown): ScheduleChangeEvent => {
+    const parsed = PingBusSchema.parse(rawInput)
+    return changeBus.emitChange(parsed.topic)
+  })
+
+  // ---- 学期管理 ----
+  ipcMain.handle('semester:list', (): Semester[] => repository.listSemesters())
+  ipcMain.handle('semester:getActive', (): Semester | null => repository.getActiveSemester())
+
+  ipcMain.handle('semester:create', (_event, rawInput: unknown): Semester => {
+    const input = z
+      .object({ draft: SemesterConfigDraftSchema, activate: z.boolean().optional() })
+      .parse(rawInput)
+    return repository.createSemester(input.draft, input.activate ?? true)
+  })
+
+  ipcMain.handle('semester:saveConfig', (_event, rawInput: unknown): Semester => {
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        expectedRevision: z.number().int().nonnegative(),
+        draft: SemesterConfigDraftSchema,
+      })
+      .parse(rawInput)
+    return repository.saveSemesterConfig(input.semesterId, input.expectedRevision, input.draft)
+  })
+
+  ipcMain.handle('semester:setActive', (_event, rawInput: unknown): void => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    repository.setActiveSemester(semesterId)
+  })
+
+  ipcMain.handle('semester:delete', (_event, rawInput: unknown): void => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    repository.deleteSemester(semesterId)
+  })
+
+  ipcMain.handle('semester:clearCourses', (_event, rawInput: unknown): number => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    return repository.clearSemesterCourses(semesterId)
+  })
+
+  // ---- 统一有效课表查询 ----
+  ipcMain.handle('schedule:getActiveWeek', (_event, rawInput: unknown): ActiveWeekBundle | null => {
+    const input = z
+      .object({
+        week: z.number().int().min(1).max(60).nullable().optional(),
+        todayIso: IsoDateSchema.optional(),
+      })
+      .optional()
+      .parse(rawInput)
+    return effectiveSchedule.getActiveWeek(input?.week, input?.todayIso)
+  })
+
+  ipcMain.handle('schedule:getToday', (_event, rawInput: unknown): TodaySchedule => {
+    const input = z
+      .object({
+        todayIso: IsoDateSchema.optional(),
+        nowHm: TimeHmSchema.optional(),
+      })
+      .optional()
+      .parse(rawInput)
+    return effectiveSchedule.getTodaySchedule(input?.todayIso, input?.nowHm)
+  })
+
+  ipcMain.handle('schedule:getWidget', (_event, rawInput: unknown): WidgetScheduleData => {
+    const input = z
+      .object({
+        todayIso: IsoDateSchema.optional(),
+        nowHm: TimeHmSchema.optional(),
+        showAllCourses: z.boolean().optional(),
+      })
+      .optional()
+      .parse(rawInput)
+    return effectiveSchedule.getWidgetSchedule(
+      input?.todayIso,
+      input?.nowHm,
+      input?.showAllCourses ?? false,
+    )
+  })
+
+  // ---- 课程安排 CRUD 与冲突检测 ----
+  ipcMain.handle('course:list', (_event, rawInput: unknown): CourseArrangement[] => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    return repository.listSemesterCourses(semesterId)
+  })
+
+  ipcMain.handle('course:create', (_event, rawInput: unknown): CourseArrangement => {
+    const input = z
+      .object({ semesterId: PositiveIdSchema, draft: ArrangementDraftSchema })
+      .parse(rawInput)
+    return repository.createCourse(input.semesterId, input.draft)
+  })
+
+  ipcMain.handle('course:update', (_event, rawInput: unknown): CourseArrangement => {
+    const input = z
+      .object({ arrangementId: PositiveIdSchema, draft: ArrangementDraftSchema })
+      .parse(rawInput)
+    return repository.updateCourse(input.arrangementId, input.draft)
+  })
+
+  ipcMain.handle('course:delete', (_event, rawInput: unknown): void => {
+    const { arrangementId } = z.object({ arrangementId: PositiveIdSchema }).parse(rawInput)
+    repository.deleteCourse(arrangementId)
+  })
+
+  ipcMain.handle('course:checkConflicts', (_event, rawInput: unknown): CourseArrangement[] => {
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        draft: ArrangementDraftSchema,
+        excludingArrangementId: PositiveIdSchema.nullable().optional(),
+      })
+      .parse(rawInput)
+    return repository.checkConflicts(input.semesterId, input.draft, input.excludingArrangementId)
+  })
+
+  // ---- 调休覆盖 ----
+  ipcMain.handle('override:list', (_event, rawInput: unknown): ScheduleOverride[] => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    return repository.listOverrides(semesterId)
+  })
+
+  ipcMain.handle('override:create', (_event, rawInput: unknown): ScheduleOverride => {
+    const draft = OverrideDraftSchema.parse(rawInput)
+    return repository.createOverride(draft)
+  })
+
+  ipcMain.handle('override:delete', (_event, rawInput: unknown): void => {
+    const { overrideId } = z.object({ overrideId: PositiveIdSchema }).parse(rawInput)
+    repository.deleteOverride(overrideId)
+  })
+
+  // ---- 课程笔记与自定义配色 ----
+  ipcMain.handle('note:list', (_event, rawInput: unknown): CourseNote[] => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    return repository.listCourseNotes(semesterId)
+  })
+
+  ipcMain.handle('note:save', (_event, rawInput: unknown): CourseNote | null => {
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        courseName: z.string().trim().min(1),
+        noteText: z.string(),
+        customColorIndex: z.number().int().min(0).max(7).nullable().optional(),
+      })
+      .parse(rawInput)
+    return repository.saveCourseNote(
+      input.semesterId,
+      input.courseName,
+      input.noteText,
+      input.customColorIndex,
+    )
+  })
+
+  // ---- 待办任务 ----
+  ipcMain.handle('task:listCourseTasks', (_event, rawInput: unknown): CourseTask[] => {
+    const input = z
+      .object({ semesterId: PositiveIdSchema, unfinishedOnly: z.boolean().optional() })
+      .parse(rawInput)
+    return repository.listCourseTasksForSemester(input.semesterId, input.unfinishedOnly ?? false)
+  })
+
+  ipcMain.handle('task:createCourseTask', (_event, rawInput: unknown): CourseTask => {
+    const input = z
+      .object({
+        courseId: PositiveIdSchema,
+        title: z.string().trim().min(1),
+        content: z.string().nullable().optional(),
+        deadlineEpochMillis: z.number().int().positive(),
+        type: TaskTypeSchema,
+      })
+      .parse(rawInput)
+    return repository.createCourseTask(input)
+  })
+
+  ipcMain.handle('task:toggleCourseTask', (_event, rawInput: unknown): void => {
+    const input = z
+      .object({ taskId: PositiveIdSchema, isCompleted: z.boolean() })
+      .parse(rawInput)
+    repository.toggleCourseTask(input.taskId, input.isCompleted)
+  })
+
+  ipcMain.handle('task:deleteCourseTask', (_event, rawInput: unknown): void => {
+    const { taskId } = z.object({ taskId: PositiveIdSchema }).parse(rawInput)
+    repository.deleteCourseTask(taskId)
+  })
+
+  ipcMain.handle('task:listCampusTasks', (_event, rawInput: unknown): CampusTask[] => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    return repository.listCampusTasks(semesterId)
+  })
+
+  ipcMain.handle('task:createCampusTask', (_event, rawInput: unknown): CampusTask => {
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        title: z.string().trim().min(1),
+        content: z.string().nullable().optional(),
+        deadlineEpochMillis: z.number().int().positive(),
+        type: TaskTypeSchema,
+      })
+      .parse(rawInput)
+    return repository.createCampusTask(input)
+  })
+
+  ipcMain.handle('task:toggleCampusTask', (_event, rawInput: unknown): void => {
+    const input = z
+      .object({ taskId: PositiveIdSchema, isCompleted: z.boolean() })
+      .parse(rawInput)
+    repository.toggleCampusTask(input.taskId, input.isCompleted)
+  })
+
+  ipcMain.handle('task:deleteCampusTask', (_event, rawInput: unknown): void => {
+    const { taskId } = z.object({ taskId: PositiveIdSchema }).parse(rawInput)
+    repository.deleteCampusTask(taskId)
+  })
+
+  // ---- JSON 备份导入导出 ----
+  ipcMain.handle('backup:exportJson', (_event, rawInput: unknown): string => {
+    const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+    return repository.exportSemesterBackupJson(semesterId)
+  })
+
+  ipcMain.handle(
+    'backup:importJson',
+    (_event, rawInput: unknown): { semester: Semester; importedCount: number } => {
+      const input = z
+        .object({ rawJson: z.string().min(2), activate: z.boolean().optional() })
+        .parse(rawInput)
+      return repository.importSemesterBackupJson(input.rawJson, input.activate ?? true)
+    },
+  )
+
+  // ---- 正方教务在线导入与离线解析预览 ----
+  const ZhengfangTermSchema = z.object({
+    yearStart: z.number().int().min(1900).max(2098),
+    term: z.union([z.literal(1), z.literal(2)]),
+  })
+
+  ipcMain.handle('import:openZhengfangWindow', () => {
+    return zhengfangWindow.openLoginWindow(getMainWindow())
+  })
+
+  ipcMain.handle('import:closeZhengfangWindow', async () => {
+    await zhengfangWindow.closeAndClear()
+  })
+
+  ipcMain.handle(
+    'import:readFromWindow',
+    async (_event, rawInput: unknown): Promise<ImportPreviewSummary> => {
+      const input = z
+        .object({
+          semesterId: PositiveIdSchema,
+          term: ZhengfangTermSchema,
+        })
+        .parse(rawInput)
+      const parsed = await zhengfangWindow.readScheduleFromOpenWindow(input.term)
+      return importCoordinator.preparePreview(input.semesterId, parsed)
+    },
+  )
+
+  ipcMain.handle(
+    'import:prepareFromJson',
+    (_event, rawInput: unknown): ImportPreviewSummary => {
+      const input = z
+        .object({
+          semesterId: PositiveIdSchema,
+          rawJson: z.string().min(2),
+          term: ZhengfangTermSchema.optional(),
+        })
+        .parse(rawInput)
+      const parsed = parseZhengfangKbListResponse(input.rawJson, input.term)
+      return importCoordinator.preparePreview(input.semesterId, parsed)
+    },
+  )
+
+  ipcMain.handle('import:commitPreview', (_event, rawInput: unknown): ImportCommitReceipt => {
+    const { previewId } = z.object({ previewId: z.string().min(1) }).parse(rawInput)
+    return importCoordinator.commitPreview(previewId)
+  })
+
+  ipcMain.handle('import:discardPreview', (_event, rawInput: unknown): void => {
+    const { previewId } = z.object({ previewId: z.string().min(1) }).parse(rawInput)
+    importCoordinator.discardPreview(previewId)
+  })
+
+  // ---- 空教室快照与日历导出 ----
+  ipcMain.handle('campus:getSnapshot', (): CampusSnapshot | null => campusSnapshotStore.load())
+
+  ipcMain.handle('campus:importSnapshotJson', (_event, rawInput: unknown): CampusSnapshot => {
+    const { rawJson } = z.object({ rawJson: z.string().min(2) }).parse(rawInput)
+    return campusSnapshotStore.saveRawJson(rawJson)
+  })
+
+  ipcMain.handle('campus:pickAndImportSnapshot', async (): Promise<CampusSnapshot | null> => {
+    const parent = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择空教室快照 JSON 文件（如 campus-snapshot-2026-1.json）',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON 快照', extensions: ['json'] }],
+    }
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    const raw = readFileSync(picked.filePaths[0], 'utf8')
+    return campusSnapshotStore.saveRawJson(raw)
+  })
+
+  // ---- 全校班级课表 JSONL 导入 ----
+  ipcMain.handle('import:pickClassJsonlFile', async (): Promise<ClassArchiveLoadInfo | null> => {
+    const parent = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择全校班级课表 JSONL 文件（如 timetables-2026-1.jsonl）',
+      properties: ['openFile'],
+      filters: [{ name: 'JSONL 课表档案', extensions: ['jsonl', 'json'] }],
+    }
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    return classArchiveService.loadFromFile(picked.filePaths[0])
+  })
+
+  ipcMain.handle('import:getClassJsonlInfo', (): ClassArchiveLoadInfo | null => {
+    return classArchiveService.getInfo()
+  })
+
+  ipcMain.handle('import:searchClassJsonl', (_event, rawInput: unknown): ClassTimetableSummary[] => {
+    const input = z
+      .object({
+        keyword: z.string().optional(),
+        college: z.string().optional(),
+        grade: z.string().optional(),
+        onlyWithCourses: z.boolean().optional(),
+        limit: z.number().int().min(1).max(300).optional(),
+      })
+      .optional()
+      .parse(rawInput)
+    return classArchiveService.search(input ?? {})
+  })
+
+  ipcMain.handle(
+    'school:getClassSchedule',
+    (_event, rawInput: unknown): SchoolClassScheduleDetail | null => {
+      const { classKey } = z.object({ classKey: z.string().min(1) }).parse(rawInput)
+      return classArchiveService.getClassSchedule(classKey)
+    },
+  )
+
+  // ---- 教室课表（基于全校档案倒排索引） ----
+  ipcMain.handle('roomSchedule:getOverview', (): RoomIndexOverview => {
+    return classArchiveService.getRoomIndexOverview()
+  })
+
+  ipcMain.handle(
+    'roomSchedule:listRooms',
+    (_event, rawInput: unknown): IndexedRoomSummary[] => {
+      const input = z
+        .object({
+          campus: z.string().optional(),
+          building: z.string().optional(),
+          keyword: z.string().optional(),
+          limit: z.number().int().min(1).max(300).optional(),
+        })
+        .optional()
+        .parse(rawInput)
+      return classArchiveService.listIndexedRooms(input ?? {})
+    },
+  )
+
+  ipcMain.handle(
+    'roomSchedule:getRoomDetail',
+    (_event, rawInput: unknown): IndexedRoomDetail | null => {
+      const { roomName } = z.object({ roomName: z.string().min(1) }).parse(rawInput)
+      return classArchiveService.getRoomScheduleDetail(roomName)
+    },
+  )
+
+  // ---- 前瞻课表（参考一年前同专业历史课表） ----
+  ipcMain.handle('forecast:getSourceInfo', (): ForecastSourceInfo => {
+    return classArchiveService.getForecastSourceInfo()
+  })
+
+  ipcMain.handle('forecast:pickReferenceJsonlFile', async (): Promise<ForecastSourceInfo | null> => {
+    const parent = getMainWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: '选择用于前瞻推算的历史学期全校课表 JSONL（如去年对应学期 timetables-*.jsonl）',
+      properties: ['openFile'],
+      filters: [{ name: 'JSONL 课表档案', extensions: ['jsonl', 'json'] }],
+    }
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    return classArchiveService.loadForecastArchiveFromFile(picked.filePaths[0])
+  })
+
+  ipcMain.handle('forecast:clearReferenceArchive', (): ForecastSourceInfo => {
+    return classArchiveService.clearForecastArchive()
+  })
+
+  ipcMain.handle('forecast:getOptions', (): ForecastTargetOption[] => {
+    return classArchiveService.getForecastOptions()
+  })
+
+  ipcMain.handle('forecast:compute', (_event, rawInput: unknown): ForecastScheduleResult => {
+    const input = z
+      .object({
+        collegeName: z.string().optional(),
+        majorName: z.string().trim().min(1),
+        targetGrade: z.number().int().min(2000).max(2099),
+        gradeDelta: z.number().int().min(-4).max(4).optional(),
+        selectedReferenceClassKey: z.string().nullable().optional(),
+      })
+      .parse(rawInput)
+    return classArchiveService.computeForecast(input)
+  })
+
+  ipcMain.handle(
+    'import:prepareFromClassJsonl',
+    (_event, rawInput: unknown): ImportPreviewSummary => {
+      const input = z
+        .object({
+          semesterId: PositiveIdSchema,
+          classKey: z.string().min(1),
+        })
+        .parse(rawInput)
+      const entry = classArchiveService.getEntry(input.classKey)
+      if (!entry) {
+        throw new Error('未找到对应班级，请重新加载 JSONL 文件后选择')
+      }
+      const parsed = convertClassEntryToParsedSchedule(entry)
+      return importCoordinator.preparePreview(input.semesterId, parsed)
+    },
+  )
+
+  ipcMain.handle('campus:clearSnapshot', (): void => {
+    campusSnapshotStore.clear()
+  })
+
+  ipcMain.handle('export:generateIcs', (_event, rawInput: unknown): string => {
+    const input = z
+      .object({
+        semesterId: PositiveIdSchema,
+        reminderMinutes: z.number().int().min(0).max(120).optional(),
+      })
+      .parse(rawInput)
+    const semester = repository.getSemester(input.semesterId)
+    if (!semester) throw new Error(`学期不存在: ${input.semesterId}`)
+    const courses = repository.listSemesterCourses(input.semesterId)
+    const overrides = repository.listOverrides(input.semesterId)
+    return generateSemesterIcs(semester, courses, overrides, input.reminderMinutes ?? 15)
+  })
+
+  // ---- 桌面偏好、托盘、挂件与提醒 ----
+  ipcMain.handle('prefs:get', (): DesktopPreferences => settingsStore.getPreferences())
+
+  ipcMain.handle('prefs:update', (_event, rawPatch: unknown): DesktopPreferences => {
+    const patch = z
+      .object({
+        reminderEnabled: z.boolean().optional(),
+        reminderAdvanceMinutes: z.number().int().min(5).max(60).optional(),
+        minimizeToTrayOnClose: z.boolean().optional(),
+        autoLaunch: z.boolean().optional(),
+        widgetEnabled: z.boolean().optional(),
+        widgetAlwaysOnTop: z.boolean().optional(),
+        widgetOpacity: z.number().min(0.4).max(1).optional(),
+        widgetShowAllCourses: z.boolean().optional(),
+      })
+      .parse(rawPatch)
+    const updated = settingsStore.updatePreferences(patch)
+    if (patch.autoLaunch !== undefined) {
+      try {
+        app.setLoginItemSettings({ openAtLogin: updated.autoLaunch })
+      } catch {
+        // 某些受限系统或开发模式不支持登录项写入，忽略即可
+      }
+    }
+    widgetWindow.syncWithPreferences(updated)
+    reminderScheduler.tick()
+    return updated
+  })
+
+  ipcMain.handle('widget:toggle', (): boolean => widgetWindow.toggle())
+
+  // ---- WebDAV 云备份同步 ----
+  const WebDavConfigInputSchema = z.object({
+    serverUrl: z.string(),
+    username: z.string(),
+    password: z.string(),
+    remoteDir: z.string(),
+  })
+
+  ipcMain.handle('webdav:getConfig', (): WebDavConfig => webDavService.getConfig())
+
+  ipcMain.handle('webdav:saveConfig', (_event, rawConfig: unknown) => {
+    const cfg = WebDavConfigInputSchema.parse(rawConfig)
+    return webDavService.saveConfig(cfg)
+  })
+
+  ipcMain.handle('webdav:testConnection', async (_event, rawConfig: unknown): Promise<void> => {
+    const cfg = WebDavConfigInputSchema.parse(rawConfig)
+    await webDavService.testConnection(cfg)
+  })
+
+  ipcMain.handle('webdav:listBackups', async (): Promise<WebDavBackupItem[]> => {
+    return webDavService.listBackups()
+  })
+
+  ipcMain.handle(
+    'webdav:backupSemester',
+    async (_event, rawInput: unknown): Promise<WebDavBackupItem> => {
+      const { semesterId } = z.object({ semesterId: PositiveIdSchema }).parse(rawInput)
+      const semester = repository.getSemester(semesterId)
+      if (!semester) throw new Error(`学期不存在: ${semesterId}`)
+      const json = repository.exportSemesterBackupJson(semesterId)
+      return webDavService.uploadBackup(semester.displayName, json)
+    },
+  )
+
+  ipcMain.handle(
+    'webdav:restoreBackup',
+    async (_event, rawInput: unknown): Promise<{ semester: Semester; importedCount: number }> => {
+      const { fileName } = z.object({ fileName: z.string().min(1) }).parse(rawInput)
+      const json = await webDavService.downloadBackup(fileName)
+      return repository.importSemesterBackupJson(json, true)
+    },
+  )
+
+  ipcMain.handle('webdav:deleteBackup', async (_event, rawInput: unknown): Promise<void> => {
+    const { fileName } = z.object({ fileName: z.string().min(1) }).parse(rawInput)
+    await webDavService.deleteBackup(fileName)
+  })
+}

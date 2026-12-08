@@ -83,7 +83,7 @@ class BlackBoxCaseDesignTest {
             config(name = "\u3000\u3000"))
         recordConfig("M1-EG-02", "错误推测", "名称=200个“课”字", "通过",
             config(name = "课".repeat(200)))
-        recordConfig("M1-EG-03", "错误推测", "名称=秋季换行学期", "通过",
+        recordConfig("M1-EG-03", "错误推测", "名称=“秋季”与“学期”之间有一个换行", "通过",
             config(name = "秋季\n学期"))
         recordConfig("M1-EG-04", "错误推测", "开学日=2026-09-06（周日）", "FIRST_DAY_NOT_MONDAY",
             config(day = LocalDate.of(2026, 9, 6)))

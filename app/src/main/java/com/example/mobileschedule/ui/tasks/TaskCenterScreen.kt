@@ -26,8 +26,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +50,7 @@ import com.example.mobileschedule.data.model.CourseTaskType
 import com.example.mobileschedule.data.model.RepoResult
 import com.example.mobileschedule.data.repository.ScheduleRepository
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppPageTopBar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -241,7 +240,7 @@ fun TaskCenterScreen(
         modifier = Modifier.fillMaxSize().testTag("task_center_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = {
                     Column {
                         Text("全局待办与考试中心", fontWeight = FontWeight.Bold)
@@ -250,11 +249,6 @@ fun TaskCenterScreen(
                         }
                     }
                 },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = { AppBackIconButton(onClick = onBack, testTag = "task_center_back") },
             )
         },

@@ -1,0 +1,896 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  BookOpen,
+  Building2,
+  CalendarDays,
+  CalendarRange,
+  CheckSquare,
+  Clock3,
+  Cloud,
+  Compass,
+  DownloadCloud,
+  ExternalLink,
+  LogIn,
+  LogOut,
+  Menu,
+  Moon,
+  RefreshCw,
+  Settings,
+  Shield,
+  Smartphone,
+  Sun,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react'
+import {
+  formatLocalIsoDate,
+  type AuthSessionStatus,
+  type CloudSyncMeta,
+} from '@fjnu-schedule/core'
+import { type NavTab, type ThemeColor, useAppStore } from '@renderer/stores/appStore'
+import { useScheduleStore } from '@renderer/stores/scheduleStore'
+import { SchedulePage } from '@renderer/pages/SchedulePage'
+import { TodayPage } from '@renderer/pages/TodayPage'
+import { ImportPage } from '@renderer/pages/ImportPage'
+import { TasksPage } from '@renderer/pages/TasksPage'
+import { RoomFinderPage } from '@renderer/pages/RoomFinderPage'
+import { SettingsPage } from '@renderer/pages/SettingsPage'
+import { SchoolSchedulePage } from '@renderer/pages/SchoolSchedulePage'
+import { RoomSchedulePage } from '@renderer/pages/RoomSchedulePage'
+import { ForecastSchedulePage } from '@renderer/pages/ForecastSchedulePage'
+import { ORIGIN_NETWORK_ERROR_EVENT, webAuthApi, webSyncApi } from './api/webScheduleApi'
+import { WebComparePage } from './components/WebComparePage'
+import { WebAccountHubSection } from './components/WebAccountHubSection'
+import {
+  buildSwitchedOriginUrl,
+  getSiteOrigins,
+  probeCorsEndpoint,
+  registerFailoverServiceWorker,
+  resolveBestAccountCenterUrl,
+  resolveBestAuthChannel,
+} from './utils/networkFailover'
+
+const NAV_ITEMS: Array<{
+  id: NavTab
+  label: string
+  icon: typeof CalendarDays
+  requiresAuth: boolean
+}> = [
+  { id: 'schedule', label: '周课表', icon: CalendarDays, requiresAuth: true },
+  { id: 'today', label: '今日课程', icon: Clock3, requiresAuth: true },
+  { id: 'import', label: '课表导入', icon: DownloadCloud, requiresAuth: true },
+  { id: 'tasks', label: '待办中心', icon: CheckSquare, requiresAuth: true },
+  { id: 'rooms', label: '空教室', icon: Building2, requiresAuth: false },
+  { id: 'school-schedule', label: '全校课表', icon: BookOpen, requiresAuth: false },
+  { id: 'room-schedule', label: '教室课表', icon: CalendarRange, requiresAuth: false },
+  { id: 'forecast-schedule', label: '前瞻课表', icon: Compass, requiresAuth: false },
+  { id: 'compare', label: '空闲对比', icon: Users, requiresAuth: true },
+  { id: 'settings', label: '设置中心', icon: Settings, requiresAuth: true },
+]
+
+const VALID_TABS = new Set<NavTab>(NAV_ITEMS.map((item) => item.id))
+
+const THEME_PALETTES: Array<{ id: ThemeColor; label: string; dot: string }> = [
+  { id: 'sky-blue', label: '晴空蓝', dot: '#2563eb' },
+  { id: 'fjnu-crimson', label: '师大绛红', dot: '#be123c' },
+  { id: 'star-teal', label: '星雨青绿', dot: '#08796f' },
+  { id: 'dusk-violet', label: '暮山紫', dot: '#7c3aed' },
+]
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  oidc_not_configured: '站点尚未完成统一账号中心（OIDC）配置，请联系管理员。',
+  idp_unavailable: '统一账号中心（auth.fjayson.com）暂时无法连接，请稍后重试。',
+  expired: '登录会话已过期或已使用，请重新点击登录。',
+  verification_failed: '统一账号身份校验未通过，请重新登录。',
+}
+
+function readInitialTab(): NavTab {
+  const param = new URLSearchParams(window.location.search).get('tab') as NavTab | null
+  if (param && VALID_TABS.has(param)) return param
+  return 'schedule'
+}
+
+function readAuthErrorFromUrl(): string | null {
+  const sp = new URLSearchParams(window.location.search)
+  const code = sp.get('authError')
+  if (!code) return null
+  sp.delete('authError')
+  const nextQuery = sp.toString()
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`,
+  )
+  return AUTH_ERROR_MESSAGES[code] ?? `登录失败（${code}），请重试。`
+}
+
+interface WebAppProps {
+  onCapabilityUpdate: (canManageCampusArchive: boolean) => void
+}
+
+export function WebApp({ onCapabilityUpdate }: WebAppProps) {
+  const {
+    activeTab,
+    themeMode,
+    themeColor,
+    errorMessage,
+    setActiveTab,
+    toggleThemeMode,
+    setThemeColor,
+    setBootstrap,
+    setDbHealth,
+    setLastBusEvent,
+    setErrorMessage,
+  } = useAppStore()
+  const { semesters, activeWeek, refreshAll } = useScheduleStore()
+
+  const [authStatus, setAuthStatus] = useState<AuthSessionStatus | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authNotice, setAuthNotice] = useState<string | null>(() => readAuthErrorFromUrl())
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [devLoginBusy, setDevLoginBusy] = useState(false)
+  const [syncMeta, setSyncMeta] = useState<CloudSyncMeta | null>(null)
+  const [syncRefreshing, setSyncRefreshing] = useState(false)
+  const [settingsSubTab, setSettingsSubTab] = useState<'account' | 'general'>('account')
+  const [loginProbing, setLoginProbing] = useState(false)
+  const [failoverTargetOrigin, setFailoverTargetOrigin] = useState<string | null>(null)
+  const lastRevisionRef = useRef<number | null>(null)
+  const failoverProbeInFlightRef = useRef(false)
+
+  useEffect(() => {
+    registerFailoverServiceWorker()
+  }, [])
+
+  // 从 URL 读取初始标签页
+  useEffect(() => {
+    const initial = readInitialTab()
+    setActiveTab(initial)
+  }, [setActiveTab])
+
+  // 同步当前标签页到 URL 查询参数，方便分享直达链接
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('tab') !== activeTab) {
+      url.searchParams.set('tab', activeTab)
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    }
+  }, [activeTab])
+
+  // 读取本地主题偏好
+  useEffect(() => {
+    try {
+      const savedMode = localStorage.getItem('fjnu-schedule-theme-mode')
+      const savedColor = localStorage.getItem('fjnu-schedule-theme-color') as ThemeColor | null
+      if (savedMode === 'dark' && themeMode !== 'dark') toggleThemeMode()
+      if (savedColor && THEME_PALETTES.some((p) => p.id === savedColor)) {
+        setThemeColor(savedColor)
+      }
+    } catch {
+      // ignore storage failure
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', themeMode === 'dark')
+    document.documentElement.dataset.themeColor = themeColor
+    try {
+      localStorage.setItem('fjnu-schedule-theme-mode', themeMode)
+      localStorage.setItem('fjnu-schedule-theme-color', themeColor)
+    } catch {
+      // ignore
+    }
+  }, [themeMode, themeColor])
+
+  const loadAuthenticatedWorkspace = useCallback(async () => {
+    const api = window.scheduleApi
+    if (!api) return
+    const [info, health, meta] = await Promise.all([
+      api.getBootstrap(),
+      api.checkDatabaseHealth(),
+      webSyncApi.getMeta().catch(() => null),
+      refreshAll(null),
+    ])
+    setBootstrap(info)
+    setDbHealth(health)
+    if (meta) {
+      setSyncMeta(meta)
+      lastRevisionRef.current = meta.revision
+    }
+    setErrorMessage(null)
+  }, [refreshAll, setBootstrap, setDbHealth, setErrorMessage])
+
+  const checkCloudSync = useCallback(
+    async (forceRefresh = false) => {
+      if (!authStatus?.authenticated) return
+      if (forceRefresh) setSyncRefreshing(true)
+      try {
+        const meta = await webSyncApi.getMeta()
+        setSyncMeta(meta)
+        if (forceRefresh || (lastRevisionRef.current !== null && meta.revision !== lastRevisionRef.current)) {
+          lastRevisionRef.current = meta.revision
+          await refreshAll()
+        } else if (lastRevisionRef.current === null) {
+          lastRevisionRef.current = meta.revision
+        }
+      } catch {
+        // 静默忽略偶发网络抖动
+      } finally {
+        if (forceRefresh) setSyncRefreshing(false)
+      }
+    },
+    [authStatus?.authenticated, refreshAll],
+  )
+
+  useEffect(() => {
+    if (!authStatus?.authenticated) return
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void checkCloudSync(false)
+      }
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkCloudSync(false)
+      }
+    }, 30_000)
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleFocus)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleFocus)
+    }
+  }, [authStatus?.authenticated, checkCloudSync])
+
+  const loadAuthState = useCallback(async () => {
+    setAuthLoading(true)
+    try {
+      const status = await webAuthApi.getSessionStatus()
+      setAuthStatus(status)
+      onCapabilityUpdate(status.user?.role === 'admin')
+      if (status.authenticated) {
+        await loadAuthenticatedWorkspace()
+      }
+    } catch (error: unknown) {
+      setErrorMessage(error instanceof Error ? error.message : String(error))
+    } finally {
+      setAuthLoading(false)
+    }
+  }, [loadAuthenticatedWorkspace, onCapabilityUpdate, setErrorMessage])
+
+  useEffect(() => {
+    const api = window.scheduleApi
+    if (!api) return
+    const unsubscribe = api.onScheduleChanged((event) => {
+      setLastBusEvent(event)
+      if (authStatus?.authenticated) {
+        void refreshAll()
+      }
+    })
+    return unsubscribe
+  }, [authStatus?.authenticated, refreshAll, setLastBusEvent])
+
+  useEffect(() => {
+    void loadAuthState()
+  }, [loadAuthState])
+
+  // 当当前域名的 API 请求出现网络失败或 502/503/504 时，自动探测备选域名并提示一键无感切换
+  useEffect(() => {
+    const handleOriginError = () => {
+      if (failoverProbeInFlightRef.current) return
+      const { alternateOrigin } = getSiteOrigins(authStatus)
+      if (!alternateOrigin) return
+      failoverProbeInFlightRef.current = true
+      void probeCorsEndpoint(`${alternateOrigin}/api/health`, 3000)
+        .then((healthy) => {
+          if (healthy) {
+            setFailoverTargetOrigin(alternateOrigin)
+          }
+        })
+        .finally(() => {
+          failoverProbeInFlightRef.current = false
+        })
+    }
+    window.addEventListener(ORIGIN_NETWORK_ERROR_EVENT, handleOriginError)
+    return () => window.removeEventListener(ORIGIN_NETWORK_ERROR_EVENT, handleOriginError)
+  }, [authStatus])
+
+  const handleOidcLogin = async (forcedChannel?: 'primary' | 'cdn') => {
+    if (loginProbing) return
+    setAuthNotice(null)
+    const returnTo = `/?tab=${encodeURIComponent(activeTab)}`
+    if (forcedChannel) {
+      webAuthApi.startOidcLogin(returnTo, forcedChannel)
+      return
+    }
+    setLoginProbing(true)
+    try {
+      const { channel, usedFallback } = await resolveBestAuthChannel(authStatus, 2500)
+      if (usedFallback) {
+        setAuthNotice('主认证线路暂不可达，已自动切换至加速线路 cdn-auth.fjayson.com 登录...')
+      }
+      webAuthApi.startOidcLogin(returnTo, channel)
+    } finally {
+      setLoginProbing(false)
+    }
+  }
+
+  const handleOpenAccountCenter = async () => {
+    const url = await resolveBestAccountCenterUrl(authStatus, 2500)
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
+  }
+
+  const handleDevLogin = async (role: 'admin' | 'user') => {
+    setDevLoginBusy(true)
+    setAuthNotice(null)
+    try {
+      await webAuthApi.devLogin({
+        subject: role === 'admin' ? 'dev-admin' : 'dev-student',
+        nickname: role === 'admin' ? '本地管理员（开发）' : '本地学生测试账号',
+        email: role === 'admin' ? 'admin@fjayson.com' : 'student@fjayson.com',
+        role,
+      })
+      await loadAuthState()
+    } catch (err) {
+      setAuthNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDevLoginBusy(false)
+    }
+  }
+
+  const handleLogout = async (global = false) => {
+    try {
+      const result = await webAuthApi.logout(global)
+      onCapabilityUpdate(false)
+      setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, user: null } : null))
+      if (global && result.endSessionUrl) {
+        window.location.href = result.endSessionUrl
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0]
+  const isAuthenticated = Boolean(authStatus?.authenticated && authStatus.user)
+  const needsLoginForCurrentTab = currentNav.requiresAuth && !isAuthenticated
+
+  const handleSelectTab = (tab: NavTab) => {
+    setActiveTab(tab)
+    setMobileMenuOpen(false)
+  }
+
+  const renderLoginGate = () => (
+    <div className="flex h-full items-center justify-center overflow-y-auto p-6">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-11 w-11 items-center justify-center rounded-2xl text-white shadow-sm"
+            style={{ backgroundColor: 'var(--brand-primary)' }}
+          >
+            <CalendarDays className="h-6 w-6" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold">登录师大课程表云端工作台</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              与博客共用统一账号中心（auth.fjayson.com）
+            </p>
+          </div>
+        </div>
+
+        <p className="mt-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          登录后即可在手机、平板与电脑浏览器之间自动同步你的个人周课表、调休记录、课程备注与待办中心；所有个人数据按账号独立隔离存储。
+        </p>
+
+        <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-900/70 dark:bg-blue-950/40 dark:text-blue-200">
+          <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+          <p className="leading-relaxed">
+            <strong>手机端导入、网页端查看：</strong>在安卓版「师大课程表」设置页使用同一账号登录并一键导入正方教务课表后，课表会自动同步到本网页查看（手机端登录非强制，支持免登录离线使用）。
+          </p>
+        </div>
+
+        {authNotice && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{authNotice}</span>
+          </div>
+        )}
+
+        <div className="mt-5 space-y-2.5">
+          {authStatus?.oidcConfigured ? (
+            <>
+              <button
+                type="button"
+                disabled={loginProbing}
+                onClick={() => void handleOidcLogin()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:opacity-95 disabled:opacity-70"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <LogIn className="h-4 w-4" />
+                {loginProbing ? '正在检测最优登录线路...' : '使用 fjayson 统一账号登录'}
+              </button>
+              {authStatus.fallbackOidcIssuer && (
+                <button
+                  type="button"
+                  disabled={loginProbing}
+                  onClick={() => void handleOidcLogin('cdn')}
+                  className="w-full text-center text-[11px] text-slate-500 underline-offset-2 hover:text-blue-600 hover:underline dark:text-slate-400 dark:hover:text-blue-400"
+                >
+                  主登录页无法访问？手动切换加速登录线路（cdn-auth）
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              当前环境尚未配置 Keycloak OIDC 环境变量（<code>SCHEDULE_OIDC_ISSUER</code> /{' '}
+              <code>SCHEDULE_OIDC_CLIENT_ID</code> / <code>SCHEDULE_OIDC_CLIENT_SECRET</code>）。
+            </div>
+          )}
+
+          {authStatus?.devLoginEnabled && (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={devLoginBusy}
+                onClick={() => void handleDevLogin('admin')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <Shield className="h-3.5 w-3.5 text-amber-600" />
+                开发登录（管理员）
+              </button>
+              <button
+                type="button"
+                disabled={devLoginBusy}
+                onClick={() => void handleDevLogin('user')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <UserCheck className="h-3.5 w-3.5 text-blue-600" />
+                开发登录（学生）
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="mb-2 text-[11px] font-medium text-slate-400">无需登录也可直接查询公共数据</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handleSelectTab('school-schedule')}
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              全校课表
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectTab('rooms')}
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              空教室查询
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+
+  const renderContent = () => {
+    if (authLoading && currentNav.requiresAuth) {
+      return (
+        <div className="flex h-full items-center justify-center text-xs text-slate-500">
+          正在检查统一账号登录状态...
+        </div>
+      )
+    }
+    if (needsLoginForCurrentTab) {
+      return renderLoginGate()
+    }
+    const showMobileSyncHint =
+      isAuthenticated &&
+      (activeTab === 'import' ||
+        (activeTab === 'schedule' &&
+          (semesters.length === 0 || (activeWeek?.schedule.allArrangements.length ?? 0) === 0)))
+
+    const pageNode = (() => {
+      switch (activeTab) {
+        case 'schedule':
+          return <SchedulePage />
+        case 'today':
+          return <TodayPage />
+        case 'import':
+          return <ImportPage />
+        case 'tasks':
+          return <TasksPage />
+        case 'rooms':
+          return <RoomFinderPage />
+        case 'school-schedule':
+          return <SchoolSchedulePage />
+        case 'room-schedule':
+          return <RoomSchedulePage />
+        case 'forecast-schedule':
+          return <ForecastSchedulePage />
+        case 'compare':
+          return <WebComparePage />
+        case 'settings':
+          return (
+            <div className="flex h-full flex-col overflow-hidden">
+              <div className="shrink-0 border-b border-slate-200 bg-white px-6 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="mx-auto flex max-w-5xl items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSubTab('account')}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                      settingsSubTab === 'account'
+                        ? 'text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                    style={
+                      settingsSubTab === 'account'
+                        ? { backgroundColor: 'var(--brand-primary)' }
+                        : undefined
+                    }
+                  >
+                    账号云能力（日历订阅 · 时光机 · 设备）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSubTab('general')}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+                      settingsSubTab === 'general'
+                        ? 'text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                    style={
+                      settingsSubTab === 'general'
+                        ? { backgroundColor: 'var(--brand-primary)' }
+                        : undefined
+                    }
+                  >
+                    多学期与备份设置
+                  </button>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {settingsSubTab === 'account' ? (
+                  <div className="pb-6">
+                    <WebAccountHubSection />
+                  </div>
+                ) : (
+                  <SettingsPage />
+                )}
+              </div>
+            </div>
+          )
+        default:
+          return (
+            <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">
+              「{currentNav.label}」模块暂不可用。
+            </div>
+          )
+      }
+    })()
+
+    if (!showMobileSyncHint) return pageNode
+
+    return (
+      <div className="flex h-full flex-col overflow-hidden">
+        <div className="shrink-0 border-b border-blue-200/80 bg-blue-50/80 px-4 py-2.5 dark:border-blue-900/60 dark:bg-blue-950/35">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 text-xs text-blue-900 dark:text-blue-200">
+            <div className="flex items-start gap-2">
+              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+              <span>
+                <strong>推荐同步方式：</strong>在安卓版「师大课程表」登录同一个{' '}
+                <code>auth.fjayson.com</code>{' '}
+                账号并通过手机内置正方教务导入课表，导入完成后会自动同步到本网页直接查看（手机端不强制登录）。
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={syncRefreshing}
+              onClick={() => void checkCloudSync(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+            >
+              <RefreshCw className={`h-3 w-3 ${syncRefreshing ? 'animate-spin' : ''}`} />
+              {syncRefreshing ? '同步中...' : '刷新云端课表'}
+            </button>
+          </div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden">{pageNode}</div>
+      </div>
+    )
+  }
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col">
+      <div className="mb-4 flex items-center justify-between px-2">
+        <div className="flex items-center gap-2.5">
+          <div
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-sm"
+            style={{ backgroundColor: 'var(--brand-primary)' }}
+          >
+            <CalendarDays className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">师大课程表</div>
+            <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+              FJNU Web Cloud
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 md:hidden dark:hover:bg-slate-800"
+          aria-label="关闭导航菜单"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* 账号状态卡片 */}
+      <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+        {isAuthenticated && authStatus?.user ? (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <div
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                {Array.from(authStatus.user.nickname)[0]?.toUpperCase() || 'U'}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1">
+                  <span className="truncate text-xs font-semibold">{authStatus.user.nickname}</span>
+                  {authStatus.user.role === 'admin' && (
+                    <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      管理员
+                    </span>
+                  )}
+                </div>
+                <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {authStatus.user.email || authStatus.user.subject}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {authStatus.accountCenterUrl && (
+                <button
+                  type="button"
+                  onClick={() => void handleOpenAccountCenter()}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  账号中心
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleLogout(false)}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:bg-slate-900 dark:text-rose-400"
+              >
+                <LogOut className="h-3 w-3" />
+                退出
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              未登录（仅可浏览公共校园查询）
+            </div>
+            {authStatus?.oidcConfigured ? (
+              <button
+                type="button"
+                disabled={loginProbing}
+                onClick={() => void handleOidcLogin()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-70"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                {loginProbing ? '检测线路中...' : '统一账号登录'}
+              </button>
+            ) : authStatus?.devLoginEnabled ? (
+              <button
+                type="button"
+                disabled={devLoginBusy}
+                onClick={() => void handleDevLogin('admin')}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                本地开发登录
+              </button>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon
+          const selected = activeTab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectTab(item.id)}
+              className={`flex shrink-0 items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                selected
+                  ? 'text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+              style={selected ? { backgroundColor: 'var(--brand-primary)' } : undefined}
+            >
+              <span className="flex items-center gap-2.5">
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </span>
+              {!item.requiresAuth && !selected && (
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-400 dark:bg-slate-800">
+                  公开
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </nav>
+
+      <div className="mt-4 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-xs text-slate-500 dark:text-slate-400">主题色</span>
+          <div className="flex items-center gap-1.5">
+            {THEME_PALETTES.map((palette) => (
+              <button
+                key={palette.id}
+                type="button"
+                title={palette.label}
+                onClick={() => setThemeColor(palette.id)}
+                className={`h-4 w-4 rounded-full transition-transform ${
+                  themeColor === palette.id ? 'scale-125 ring-2 ring-slate-400 ring-offset-1' : ''
+                }`}
+                style={{ backgroundColor: palette.dot }}
+              />
+            ))}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={toggleThemeMode}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          {themeMode === 'light' ? (
+            <Moon className="h-3.5 w-3.5" />
+          ) : (
+            <Sun className="h-3.5 w-3.5" />
+          )}
+          <span>{themeMode === 'light' ? '深色模式' : '浅色模式'}</span>
+        </button>
+        {(() => {
+          const { alternateOrigin, isFallbackSite } = getSiteOrigins(authStatus)
+          if (!alternateOrigin) return null
+          return (
+            <a
+              href={buildSwitchedOriginUrl(alternateOrigin)}
+              className="flex w-full items-center justify-between rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 text-[11px] text-slate-600 transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300 dark:hover:bg-slate-800"
+              title={`切换至 ${alternateOrigin}（共享登录状态）`}
+            >
+              <span>{isFallbackSite ? '当前：加速线路' : '当前：主线路'}</span>
+              <span className="font-medium text-blue-600 dark:text-blue-400">
+                {isFallbackSite ? '切回主域' : '切加速域'}
+              </span>
+            </a>
+          )
+        })()}
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="flex h-full w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {/* 桌面端固定侧边栏 */}
+      <aside className="hidden w-56 shrink-0 border-r border-slate-200 bg-white px-3 py-4 md:block dark:border-slate-800 dark:bg-slate-900">
+        {sidebarContent}
+      </aside>
+
+      {/* 移动端抽屉菜单 */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 h-full w-64 bg-white px-3 py-4 shadow-xl dark:bg-slate-900">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 bg-white/85 px-4 backdrop-blur md:px-5 dark:border-slate-800 dark:bg-slate-900/85">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 md:hidden dark:text-slate-300 dark:hover:bg-slate-800"
+              aria-label="打开导航菜单"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <h1 className="text-sm font-semibold">{currentNav.label}</h1>
+            <span className="hidden text-xs text-slate-400 sm:inline">{formatLocalIsoDate()}</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {errorMessage && (
+              <span className="max-w-xs truncate text-xs text-rose-600 md:max-w-md dark:text-rose-400">
+                {errorMessage}
+              </span>
+            )}
+            {isAuthenticated && (
+              <button
+                type="button"
+                disabled={syncRefreshing}
+                onClick={() => void checkCloudSync(true)}
+                title="点击立即同步手机端最新课表"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <Cloud className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span className="hidden sm:inline">
+                  {syncMeta?.updatedBy === 'android'
+                    ? `已与手机同步 · v${syncMeta.revision}`
+                    : syncMeta
+                      ? `云端已同步 · v${syncMeta.revision}`
+                      : '云同步就绪'}
+                </span>
+                <RefreshCw className={`h-3 w-3 ${syncRefreshing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            {!isAuthenticated && authStatus?.oidcConfigured && (
+              <button
+                type="button"
+                disabled={loginProbing}
+                onClick={() => void handleOidcLogin()}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-white disabled:opacity-70"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                {loginProbing ? '检测中' : '登录'}
+              </button>
+            )}
+          </div>
+        </header>
+        {failoverTargetOrigin && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
+            <span className="flex items-center gap-1.5">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              检测到当前线路连接异常，备用线路 <code>{new URL(failoverTargetOrigin).host}</code> 可正常访问（切换后保持登录态）。
+            </span>
+            <div className="flex items-center gap-2">
+              <a
+                href={buildSwitchedOriginUrl(failoverTargetOrigin)}
+                className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-700"
+              >
+                立即切换线路
+              </a>
+              <button
+                type="button"
+                onClick={() => setFailoverTargetOrigin(null)}
+                className="rounded-lg px-2 py-1 text-[11px] text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/40"
+              >
+                忽略
+              </button>
+            </div>
+          </div>
+        )}
+        <section className="min-h-0 flex-1 overflow-hidden">{renderContent()}</section>
+      </main>
+    </div>
+  )
+}

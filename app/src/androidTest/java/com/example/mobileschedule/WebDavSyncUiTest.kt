@@ -90,6 +90,11 @@ class WebDavSyncUiTest {
         compose.onNodeWithTag("webdav_dialog").assertIsDisplayed()
         compose.onNodeWithText("WebDAV 课表云同步").assertIsDisplayed()
 
+        compose.onNodeWithText("展开修改").performClick()
+        compose.onNodeWithContentDescription("显示密码").performClick()
+        compose.onNodeWithContentDescription("隐藏密码").performClick()
+        compose.onNodeWithText("收起").performClick()
+
         // Capture evidence
         saveSyntheticScreenshot(
             "webdav-sync-dialog.png",

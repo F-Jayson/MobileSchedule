@@ -343,7 +343,7 @@ object ScheduleWidgetUpdater {
             views.setTextViewText(R.id.widget_course_title_1, c1.title)
             val info1 = WidgetThemeHelper.formatCourseInfo(c1.timeText, c1.location, c1.teacher, options.showLocation, options.showTeacher)
             views.setTextViewText(R.id.widget_course_info_1, info1)
-            val badgeText = if (c1.isOngoing) "● 正在上课" else if (c1.isTomorrow) "明日 ${c1.sectionText}" else c1.sectionText
+            val badgeText = if (c1.isOngoing) "正在上课" else if (c1.isTomorrow) "明日 ${c1.sectionText}" else c1.sectionText
             views.setTextViewText(R.id.widget_course_badge_1, badgeText)
             views.setTextColor(R.id.widget_course_title_1, colors.textPrimary)
             views.setTextColor(R.id.widget_course_info_1, colors.textSecondary)

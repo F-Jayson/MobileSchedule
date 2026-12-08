@@ -28,6 +28,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.*
+import com.example.mobileschedule.ui.common.pageHeaderBackground
 import com.example.mobileschedule.ui.schedule.CourseDetailSheet
 import com.example.mobileschedule.ui.schedule.CourseDetailUiState
 import com.example.mobileschedule.ui.schedule.CourseFormSheet
@@ -346,6 +347,40 @@ private fun TodayContent(
 }
 
 @Composable
+private fun TodayDateHeading(date: LocalDate, countdown: CountdownTarget?, onCountdownClick: () -> Unit) {
+    val day = LunarCalendarHelper.dayOfWeekChinese(date.dayOfWeek.value)
+    val lunar = LunarCalendarHelper.getLunarDateString(date)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "${date.monthValue}月${date.dayOfMonth}日 $day",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("today_date"),
+        )
+        if (lunar.isNotBlank()) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.testTag("today_lunar_badge"),
+            ) {
+                Text(
+                    text = lunar,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+        if (countdown != null) TodayCountdownPill(countdown, onCountdownClick)
+    }
+}
+
+@Composable
 private fun TodaySimpleHeader(
     date: LocalDate,
     subtitle: String,
@@ -356,47 +391,11 @@ private fun TodaySimpleHeader(
     Column(
         Modifier
             .fillMaxWidth()
+            .pageHeaderBackground()
             .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp)
             .testTag("today_header"),
     ) {
-        val dateText = date.format(DateTimeFormatter.ofPattern("M月d日"))
-        val dayChinese = LunarCalendarHelper.dayOfWeekChinese(date.dayOfWeek.value)
-        val lunar = LunarCalendarHelper.getLunarDateString(date)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "$dateText $dayChinese",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.testTag("today_date"),
-            )
-            if (lunar.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    modifier = Modifier.testTag("today_lunar_badge"),
-                ) {
-                    Text(
-                        text = lunar,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
-            if (countdown != null) {
-                Spacer(Modifier.weight(1f))
-                TodayCountdownPill(
-                    countdown = countdown,
-                    onClick = onCountdownClick,
-                )
-            }
-        }
+        TodayDateHeading(date, countdown, onCountdownClick)
 
         Spacer(Modifier.height(4.dp))
         Text(
@@ -433,52 +432,17 @@ private fun TodayReadyScheduleView(
     onOpenRoomFinder: () -> Unit = {},
     onFindRoomForSections: (List<Int>) -> Unit = {},
 ) {
-    val dateText = schedule.date.format(DateTimeFormatter.ofPattern("M月d日"))
-    val dayChinese = LunarCalendarHelper.dayOfWeekChinese(schedule.dayOfWeek)
-    val lunar = LunarCalendarHelper.getLunarDateString(schedule.date)
     val allClassesFinished = schedule.courses.isEmpty() || schedule.courses.all { it.status == CourseStatus.PAST }
     var selectedCountdownIndex by remember { mutableIntStateOf(0) }
 
     Column(
         Modifier
             .fillMaxWidth()
+            .pageHeaderBackground()
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)
             .testTag("today_header"),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "$dateText $dayChinese",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.testTag("today_date"),
-            )
-            if (lunar.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    modifier = Modifier.testTag("today_lunar_badge"),
-                ) {
-                    Text(
-                        text = lunar,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
-            if (primaryCountdown != null) {
-                Spacer(Modifier.weight(1f))
-                TodayCountdownPill(
-                    countdown = primaryCountdown,
-                    onClick = onCountdownClick,
-                )
-            }
-        }
+        TodayDateHeading(schedule.date, primaryCountdown, onCountdownClick)
 
         Spacer(Modifier.height(4.dp))
         Row(
@@ -504,9 +468,8 @@ private fun TodayReadyScheduleView(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("today_week_badge"),
+                modifier = Modifier.weight(1f).testTag("today_week_badge"),
             )
-            Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = onOpenRoomFinder,
                 modifier = Modifier.testTag("today_find_room_manual"),
@@ -1315,7 +1278,7 @@ private fun TodayStatusBadge(item: TodayCourseItem, currentTime: LocalTime, acce
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "● 正在上课",
+                        text = "正在上课",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
@@ -1401,9 +1364,9 @@ private fun TodayEmptyCard(
         Card(
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                containerColor = MaterialTheme.colorScheme.surface,
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(

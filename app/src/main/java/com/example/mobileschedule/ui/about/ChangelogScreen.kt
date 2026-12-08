@@ -27,6 +27,7 @@ import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.AppUpdateInfo
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppPageTopBar
 
 @Composable
 fun ChangelogRoute(
@@ -55,13 +56,8 @@ fun ChangelogScreen(
         modifier = Modifier.fillMaxSize().testTag("changelog_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("更新日志", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "changelog_back")
                 },
@@ -353,7 +349,7 @@ private fun ChangelogCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isExpanded) "收起详情 ▴" else "查看完整更新内容 ▾",
+                    text = if (isExpanded) "收起详情" else "查看完整更新内容",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,

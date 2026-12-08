@@ -29,13 +29,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -49,6 +48,7 @@ import com.example.mobileschedule.data.campus.RoomAvailability
 import com.example.mobileschedule.data.campus.RoomQueryHit
 import com.example.mobileschedule.data.campus.confirmedSectionClock
 import com.example.mobileschedule.ui.common.AppBackIconButton
+import com.example.mobileschedule.ui.common.AppPageTopBar
 
 fun roomFinderRoute(week: Int?, dayOfWeek: Int?, sections: List<Int>, auto: Boolean): String {
     val sectionText = sections.joinToString(",")
@@ -103,13 +103,8 @@ fun RoomFinderScreen(
         modifier = Modifier.fillMaxSize().testTag("room_finder_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
+            AppPageTopBar(
                 title = { Text("找自习教室", fontWeight = FontWeight.Bold) },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = { AppBackIconButton(onClick = onBack, testTag = "room_finder_back") },
             )
         },
@@ -389,12 +384,34 @@ private fun RoomResultCard(hit: RoomQueryHit, state: RoomFinderUiState) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth().testTag("room_finder_card"),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(hit.room.name, fontWeight = FontWeight.Bold)
-            Text("${hit.room.campus} · ${hit.room.building} · ${hit.room.category}")
-            Text(status)
-            Text(sectionLabel(sections))
-            if (clock != null) Text(clock)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(hit.room.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                val colors = MaterialTheme.colorScheme
+                val occupied = hit.availability == RoomAvailability.OCCUPIED
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = if (occupied) colors.surfaceContainerHighest else colors.primaryContainer,
+                    contentColor = if (occupied) colors.onSurface else colors.onPrimaryContainer,
+                ) {
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Text(
+                "${hit.room.campus} · ${hit.room.building} · ${hit.room.category}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(sectionLabel(sections), style = MaterialTheme.typography.titleSmall)
+            if (clock != null) Text(clock, style = MaterialTheme.typography.bodySmall)
             hit.room.capacity?.let { Text("登记容量 $it", style = MaterialTheme.typography.bodySmall) }
             Text(
                 "${state.snapshotLabel.orEmpty()} · 快照 ${state.digestPrefix.orEmpty()}",

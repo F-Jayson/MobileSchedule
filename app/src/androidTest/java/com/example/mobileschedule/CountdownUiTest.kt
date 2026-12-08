@@ -1,5 +1,11 @@
 package com.example.mobileschedule
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -71,7 +77,7 @@ class CountdownUiTest {
     )
 
     @Test
-    fun countdownPillRendersOnHeaderAndTriggersClick() {
+    fun countdownPillWrapsOnNarrowHeaderAndTriggersClick() {
         var clicked = false
 
         val schedule = TodaySchedule.Ready(
@@ -90,17 +96,27 @@ class CountdownUiTest {
         )
 
         compose.setContent {
-            MobileScheduleTheme {
-                TodayScreen(
-                    state = readyState,
-                    onCountdownClick = { clicked = true },
-                )
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.4f)) {
+                MobileScheduleTheme {
+                    Box(Modifier.width(320.dp)) {
+                        TodayScreen(state = readyState, onCountdownClick = { clicked = true })
+                    }
+                }
             }
         }
 
         // Pill should be visible with short title and days
         compose.onNodeWithTag("today_countdown_pill").assertIsDisplayed()
         compose.onNodeWithText("考研初试 · 60天", substring = true).assertIsDisplayed()
+
+        val dateBounds = compose.onNodeWithTag("today_date").getUnclippedBoundsInRoot()
+        val pillBounds = compose.onNodeWithTag("today_countdown_pill").getUnclippedBoundsInRoot()
+        assertTrue("The countdown wraps below the date on a narrow screen", pillBounds.top >= dateBounds.bottom)
+        saveSyntheticScreenshot(
+            "today-header-large-font.png",
+            compose.onNodeWithTag("today_header").captureToImage().asAndroidBitmap(),
+        )
 
         // Click on the pill
         compose.onNodeWithTag("today_countdown_pill").performClick()
