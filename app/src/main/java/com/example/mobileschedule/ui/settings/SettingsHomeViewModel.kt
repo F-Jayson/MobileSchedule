@@ -182,7 +182,15 @@ class SettingsHomeViewModel @Inject constructor(
     }
 
     fun saveWebDavConfig(config: WebDavConfig) {
-        webDavConfigStore.saveConfig(config)
+        // 密码要经 AndroidKeyStore 加密后落盘；加密不可用时明确报错，不写入任何明文。
+        val saved = runCatching { webDavConfigStore.saveConfig(config) }
+        val saveError = saved.exceptionOrNull()
+        if (saveError != null) {
+            mutableWebDavStatusMessage.value = null
+            mutableWebDavErrorMessage.value =
+                saveError.message ?: "无法安全保存 WebDAV 密码，请检查设备锁屏设置后重试"
+            return
+        }
         mutableWebDavStatusMessage.value = "WebDAV 配置已保存"
         mutableWebDavErrorMessage.value = null
         if (config.isConfigured) {
@@ -199,7 +207,14 @@ class SettingsHomeViewModel @Inject constructor(
             val result = webDavSyncManager.testConnection(config)
             mutableIsWebDavTesting.value = false
             result.onSuccess {
-                webDavConfigStore.saveConfig(config)
+                val saved = runCatching { webDavConfigStore.saveConfig(config) }
+                val saveError = saved.exceptionOrNull()
+                if (saveError != null) {
+                    mutableWebDavStatusMessage.value = null
+                    mutableWebDavErrorMessage.value =
+                        saveError.message ?: "连接成功，但无法安全保存密码，请检查设备锁屏设置后重试"
+                    return@onSuccess
+                }
                 mutableWebDavStatusMessage.value = "WebDAV 连接成功，备份目录已就绪"
                 refreshWebDavBackups()
             }.onFailure { err ->

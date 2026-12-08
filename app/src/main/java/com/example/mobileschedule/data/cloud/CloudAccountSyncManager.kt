@@ -128,7 +128,14 @@ class CloudAccountSyncManager @Inject constructor(
         val exchanged = client.exchangeMobileTicket(origin, ticket, verifier)
         return exchanged.fold(
             onSuccess = { login ->
-                accountStore.saveSession(login.token, login.user, origin)
+                // 凭据加密失败时不能静默继续：既不能明文落盘，也不应把用户当成已登录。
+                val saved = runCatching { accountStore.saveSession(login.token, login.user, origin) }
+                val saveError = saved.exceptionOrNull()
+                if (saveError != null) {
+                    val msg = saveError.message ?: "无法安全保存登录状态，请检查设备锁屏设置后重试"
+                    mutableSyncStatus.value = CloudSyncStatus.Error(msg)
+                    return Result.failure(saveError)
+                }
                 syncNow(CloudSyncDirection.AUTO)
                 Result.success(login.user)
             },

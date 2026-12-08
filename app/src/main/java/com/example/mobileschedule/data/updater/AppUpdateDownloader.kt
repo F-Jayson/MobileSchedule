@@ -27,11 +27,15 @@ class AppUpdateDownloader(private val context: Context) {
     ): Result<File> = withContext(Dispatchers.IO) {
         val targetUrl = mirror.buildDownloadUrl(downloadUrl, customPrefix, blogOrigin)
         var connection: HttpURLConnection? = null
+        var partialFile: File? = null
         try {
             val downloadDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "updates").apply {
                 if (!exists()) mkdirs()
             }
             val destinationFile = File(downloadDir, "MobileSchedule-v$versionName.apk")
+            // 先写 .part 再改名：中途失败或校验不通过时，下载目录里不会留下一个「看起来能用」的 APK。
+            val partial = File(downloadDir, "MobileSchedule-v$versionName.apk.part")
+            partialFile = partial
 
             val url = URL(targetUrl)
             connection = (url.openConnection() as HttpURLConnection).apply {
@@ -59,7 +63,7 @@ class AppUpdateDownloader(private val context: Context) {
 
             val totalBytes = actualConnection.contentLengthLong
             val inputStream = actualConnection.inputStream
-            val outputStream = FileOutputStream(destinationFile)
+            val outputStream = FileOutputStream(partial)
 
             val buffer = ByteArray(8192)
             var bytesRead: Int
@@ -76,8 +80,29 @@ class AppUpdateDownloader(private val context: Context) {
                     }
                 }
             }
+            if (totalBytes > 0 && downloadedBytes != totalBytes) {
+                partial.delete()
+                return@withContext Result.failure(
+                    IllegalStateException("更新包下载不完整（$downloadedBytes/$totalBytes 字节），请重试"),
+                )
+            }
+            if (destinationFile.exists()) destinationFile.delete()
+            if (!partial.renameTo(destinationFile)) {
+                partial.delete()
+                return@withContext Result.failure(IllegalStateException("无法保存更新包，请检查存储空间"))
+            }
+
+            // 交给安装器之前先确认「同一个应用、同一份签名」，防止镜像或 CDN 投递替换过的 APK。
+            val verified = ApkSignatureVerifier.verify(context, destinationFile)
+            if (verified.isFailure) {
+                destinationFile.delete()
+                return@withContext Result.failure(
+                    verified.exceptionOrNull() ?: IllegalStateException("更新包校验失败"),
+                )
+            }
             Result.success(destinationFile)
         } catch (e: Exception) {
+            partialFile?.delete()
             Result.failure(IllegalStateException("下载更新包失败: ${e.localizedMessage ?: "网络中断"}"))
         } finally {
             connection?.disconnect()

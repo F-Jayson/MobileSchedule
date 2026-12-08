@@ -2,6 +2,10 @@ package com.example.mobileschedule.data.cloud
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.mobileschedule.data.security.KeystoreSecretCipher
+import com.example.mobileschedule.data.security.LocalTestSecretCipher
+import com.example.mobileschedule.data.security.SecretCipher
+import com.example.mobileschedule.data.security.SecretPrefsCodec
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,13 +22,21 @@ import javax.inject.Singleton
 @Singleton
 open class CloudAccountStore private constructor(
     private val prefs: SharedPreferences?,
+    private val cipher: SecretCipher,
 ) {
     @Inject
     constructor(@ApplicationContext context: Context) : this(
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        KeystoreSecretCipher(),
     )
 
-    constructor() : this(null)
+    /** 仅供宿主机 JVM 单元测试使用，生产路径必须走带 Context 的构造入口。 */
+    constructor() : this(null, LocalTestSecretCipher())
+
+    /** 最近一次凭据加解密失败的说明；界面据此提示用户重新登录。 */
+    @Volatile
+    var lastCredentialError: String? = null
+        private set
 
     /** 仅在没有 SharedPreferences（宿主机测试）时使用的内存副本。 */
     @Volatile
@@ -45,8 +57,10 @@ open class CloudAccountStore private constructor(
     }
 
     fun saveSession(token: String, user: CloudAccountUser, serverOrigin: String? = null) {
+        // 会话 token 属于长期有效凭据，必须加密后再落盘；加密失败直接抛给调用方提示用户。
+        val encryptedToken = SecretPrefsCodec.encode(cipher, token)
         val editor = prefs?.edit()
-            ?.putString(KEY_SESSION_TOKEN, token)
+            ?.putString(KEY_SESSION_TOKEN, encryptedToken)
             ?.putLong(KEY_USER_ID, user.id)
             ?.putString(KEY_USER_ISSUER, user.issuer)
             ?.putString(KEY_USER_SUBJECT, user.subject)
@@ -126,7 +140,7 @@ open class CloudAccountStore private constructor(
         } else {
             rawOrigin
         }
-        val token = p.getString(KEY_SESSION_TOKEN, "").orEmpty()
+        val token = readSessionToken(p)
         val userId = p.getLong(KEY_USER_ID, -1L)
         val user = if (token.isNotBlank() && userId > 0L) {
             CloudAccountUser(
@@ -151,6 +165,19 @@ open class CloudAccountStore private constructor(
             lastSyncedBy = p.getString(KEY_LAST_SYNCED_BY, "").orEmpty(),
             syncMode = CloudSyncMode.fromWire(p.getString(KEY_SYNC_MODE, null)),
         )
+    }
+
+    private fun readSessionToken(p: SharedPreferences): String {
+        val stored = p.getString(KEY_SESSION_TOKEN, "").orEmpty()
+        return try {
+            SecretPrefsCodec.decode(cipher, stored) { ciphertext ->
+                p.edit().putString(KEY_SESSION_TOKEN, ciphertext).apply()
+            }
+        } catch (e: Exception) {
+            // 密钥失效或数据损坏：视为未登录，并记录原因供设置页提示，绝不退回明文。
+            lastCredentialError = "无法解密本机保存的登录状态，请重新登录"
+            ""
+        }
     }
 
     companion object {
