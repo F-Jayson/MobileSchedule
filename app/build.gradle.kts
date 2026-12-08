@@ -9,6 +9,39 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val ciVersionName = (project.findProperty("appVersionName") as? String)
+    ?.trim()
+    ?.removePrefix("v")
+    ?.removePrefix("V")
+    ?.takeIf { it.isNotEmpty() }
+    ?: "1.5.1"
+
+val ciVersionCode = (project.findProperty("appVersionCode") as? String)
+    ?.trim()
+    ?.toIntOrNull()
+    ?.takeIf { it > 0 }
+    ?: 8
+
+val releaseKeystorePath = (project.findProperty("ANDROID_KEYSTORE_PATH") as? String)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("ANDROID_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeystorePassword = (project.findProperty("ANDROID_KEYSTORE_PASSWORD") as? String)
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias = (project.findProperty("ANDROID_KEY_ALIAS") as? String)
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword = (project.findProperty("ANDROID_KEY_PASSWORD") as? String)
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+
+val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank() &&
+    file(releaseKeystorePath).exists() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.example.mobileschedule"
     compileSdk = 36
@@ -17,16 +50,31 @@ android {
         applicationId = "com.example.mobileschedule"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.5.1"
+        versionCode = ciVersionCode
+        versionName = ciVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
