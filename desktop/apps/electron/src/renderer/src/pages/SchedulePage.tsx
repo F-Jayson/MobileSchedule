@@ -45,6 +45,7 @@ export function SchedulePage() {
   const [showOverrideModal, setShowOverrideModal] = useState(false)
   const [creatingDefault, setCreatingDefault] = useState(false)
   const [showHiddenPanel, setShowHiddenPanel] = useState(false)
+  const [icsMessage, setIcsMessage] = useState<string | null>(null)
 
   const semesterId = activeWeek?.semester.id ?? null
   const { hiddenCourseIdSet, hideCourse, unhideCourse, unhideAll, pruneCourses } =
@@ -314,15 +315,24 @@ export function SchedulePage() {
           <button
             type="button"
             onClick={async () => {
-              const ics = await window.scheduleApi?.generateSemesterIcs(activeWeek.semester.id, 15)
-              if (!ics) return
-              const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
-              const url = URL.createObjectURL(blob)
-              const link = document.createElement('a')
-              link.href = url
-              link.download = `fjnu-schedule-${activeWeek.semester.displayName.replace(/[\\\\/:*?\"<>|\\s]/g, '_')}.ics`
-              link.click()
-              URL.revokeObjectURL(url)
+              try {
+                const ics = await window.scheduleApi?.generateSemesterIcs(
+                  activeWeek.semester.id,
+                  15,
+                )
+                if (!ics) return
+                setIcsMessage(null)
+                const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
+                const url = URL.createObjectURL(blob)
+                const link = document.createElement('a')
+                link.href = url
+                link.download = `fjnu-schedule-${activeWeek.semester.displayName.replace(/[\\\\/:*?\"<>|\s]/g, '_')}.ics`
+                link.click()
+                URL.revokeObjectURL(url)
+              } catch (error) {
+                const raw = error instanceof Error ? error.message : String(error)
+                setIcsMessage(raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''))
+              }
             }}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             title="导出标准 .ics 日历（含调休规则与课前提醒）"
@@ -330,6 +340,11 @@ export function SchedulePage() {
             <Download className="h-3.5 w-3.5" />
             ICS
           </button>
+          {icsMessage ? (
+            <span className="text-xs text-rose-600 dark:text-rose-400" role="alert">
+              {icsMessage}
+            </span>
+          ) : null}
 
           <button
             type="button"

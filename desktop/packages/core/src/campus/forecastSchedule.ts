@@ -342,7 +342,9 @@ export function buildForecastSchedule(
       sourceClassNames: string[]
     }
   >()
-  let nextId = 1
+  // 合成 id 用负数，避免与真实课程主键（从 1 递增）冲突：
+  // 前瞻结果只用于预览，一旦被误当成可导入数据写入数据库，负数 id 也不会覆盖真实课程。
+  let nextId = -1
 
   for (const entry of activeEntries) {
     let parsed
@@ -367,7 +369,7 @@ export function buildForecastSchedule(
       } else {
         mergedMap.set(dedupeKey, {
           arrangement: {
-            id: nextId++,
+            id: nextId--,
             semesterId: 0,
             name: candidate.draft.name,
             teacher: candidate.draft.teacher ?? null,

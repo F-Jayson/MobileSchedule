@@ -50,13 +50,19 @@ export function applyOverridesToDay(
     .map((course) => (makeupRule ? { ...course, dayOfWeek: targetDayOfWeek } : course))
 
   // 3. 单周课程级覆盖（单次停课 / 临时换教室与节次）
+  // 调休补课日的课程内容来自 mappedDate 所在周（effectiveWeek），而用户在日期视图上创建的
+  // 停课/换教室规则记录的是当天所在的周（weekNum）。两个周次都算命中，避免用户在任一侧
+  // 创建规则后出现「该停的课照上、不该停的被吞」。
+  const matchesTargetWeek = (targetWeek: number | null): boolean =>
+    targetWeek !== null && (targetWeek === weekNum || targetWeek === effectiveWeek)
+
   const result: CourseArrangement[] = []
   for (const course of rawDayCourses) {
     const isCancelled = semesterOverrides.some(
       (o) =>
         o.type === 'CANCEL_COURSE' &&
         o.targetCourseId === course.id &&
-        o.targetWeek === weekNum,
+        matchesTargetWeek(o.targetWeek),
     )
     if (isCancelled) {
       continue
@@ -66,7 +72,7 @@ export function applyOverridesToDay(
       (o) =>
         o.type === 'RESCHEDULE_COURSE' &&
         o.targetCourseId === course.id &&
-        o.targetWeek === weekNum,
+        matchesTargetWeek(o.targetWeek),
     )
     if (rescheduled) {
       const nextStart =

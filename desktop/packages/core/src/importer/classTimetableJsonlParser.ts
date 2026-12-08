@@ -12,6 +12,13 @@ import {
 
 export const FJNU_CLASS_JSONL_SOURCE_ID = 'fjnu-class-jsonl'
 
+/**
+ * 单文件解析上限：JSONL 会被整份读入内存并逐行建对象，50MB 级文件可轻松膨胀到数百 MB。
+ * 超出上限时直接报错并提示拆分，避免主进程/服务端因一次性驻留而 OOM。
+ */
+export const MAX_CLASS_JSONL_BYTES = 64 * 1024 * 1024
+export const MAX_CLASS_JSONL_LINES = 200_000
+
 /** 由 JSONL 内容或文件名推断出的档案学期元信息 */
 export interface InferredArchiveTerm {
   /** 学期唯一标识，格式为 "YYYY-<1|2>"，如 "2026-1" */
@@ -251,7 +258,18 @@ export function parseClassTimetablesJsonl(
   rawText: string,
   options?: { sourceName?: string },
 ): ParsedClassTimetableArchive {
+  if (rawText.length > MAX_CLASS_JSONL_BYTES) {
+    const sizeMb = Math.ceil(rawText.length / (1024 * 1024))
+    throw new Error(
+      `课表文件过大（约 ${sizeMb} MB），单文件上限 ${MAX_CLASS_JSONL_BYTES / (1024 * 1024)} MB，请按学院或年级拆分后再导入`,
+    )
+  }
   const lines = rawText.replace(/^\uFEFF/, '').split(/\r?\n/)
+  if (lines.length > MAX_CLASS_JSONL_LINES) {
+    throw new Error(
+      `课表文件行数过多（${lines.length} 行），单文件上限 ${MAX_CLASS_JSONL_LINES} 行，请按学院或年级拆分后再导入`,
+    )
+  }
   const entries: ClassTimetableEntry[] = []
   const collegeSet = new Set<string>()
   let totalClasses = 0

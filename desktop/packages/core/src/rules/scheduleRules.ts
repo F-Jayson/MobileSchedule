@@ -65,7 +65,11 @@ export function validateSemesterConfig(draft: SemesterConfigDraft): RuleIssue[] 
   }
 
   const times = draft.sectionTimes
-  if (times.length > 0) {
+  if (times.length === 0) {
+    // 空作息时间会让 sectionStartTime() 全部返回 null，导致日历导出与今日页静默失效，
+    // 因此在保存学期配置时就拒绝，而不是让用户面对「看起来正常但没有时间」的课表。
+    issues.push({ field: 'SECTION_TIMES', code: 'SECTION_TIMES_REQUIRED' })
+  } else {
     if (times.length !== draft.totalSections) {
       issues.push({ field: 'SECTION_TIMES', code: 'TIMES_INCOMPLETE' })
     }

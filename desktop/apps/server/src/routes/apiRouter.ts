@@ -1061,7 +1061,12 @@ export function createApiRouter(options: {
     }
     const courses = ws.repository.listSemesterCourses(activeSem.id)
     const overrides = ws.repository.listOverrides(activeSem.id)
-    const ics = generateSemesterIcs(activeSem, courses, overrides, 15)
+    let ics: string
+    try {
+      ics = generateSemesterIcs(activeSem, courses, overrides, 15)
+    } catch (error) {
+      throw new HttpError(409, error instanceof Error ? error.message : '日历导出失败')
+    }
     res
       .status(200)
       .set({
@@ -1389,7 +1394,12 @@ export function createApiRouter(options: {
     }
     const courses = ws.repository.listSemesterCourses(semesterId)
     const overrides = ws.repository.listOverrides(semesterId)
-    const ics = generateSemesterIcs(semester, courses, overrides, reminderMinutes ?? 15)
+    let ics: string
+    try {
+      ics = generateSemesterIcs(semester, courses, overrides, reminderMinutes ?? 15)
+    } catch (error) {
+      throw new HttpError(409, error instanceof Error ? error.message : '日历导出失败')
+    }
     res.json({ ics })
   })
 

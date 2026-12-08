@@ -2074,6 +2074,39 @@ describe('Schedule Fullstack Server', () => {
       await fetchWithJar(baseUrl, jar, '/api/v1/sync/snapshot')
     ).json()) as { semesters: Array<{ arrangements: Array<{ name: string }> }> }
     expect(applied.semesters[0].arrangements.map((item) => item.name)).toEqual(['操作系统'])
+
+    // 云端快照允许不带作息时间（例如旧版客户端），但导出日历时必须给出明确错误，而不是返回空日历
+    const noTimesRes = await putSnapshot({
+      formatVersion: 1,
+      updatedBy: 'android',
+      baseRevision: acceptedMeta.revision,
+      semesters: [
+        {
+          displayName: '2026-2027 学年第 1 学期',
+          isActive: true,
+          firstWeekMonday: '2026-09-07',
+          totalWeeks: 20,
+          totalSections: 12,
+          sectionTimes: [],
+          arrangements: [
+            { name: '无作息课程', dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1] },
+          ],
+        },
+      ],
+    })
+    expect(noTimesRes.status).toBe(200)
+
+    const semesters = (await (
+      await fetchWithJar(baseUrl, jar, '/api/v1/semesters')
+    ).json()) as Array<{ id: number }>
+    const icsRes = await fetchWithJar(
+      baseUrl,
+      jar,
+      `/api/v1/semesters/${semesters[0].id}/ics`,
+    )
+    expect(icsRes.status).toBe(409)
+    const icsBody = (await icsRes.json()) as { error: string }
+    expect(icsBody.error).toContain('尚未配置作息时间')
   })
 
   it('replaces semester courses in one transaction and keeps old data when validation fails', async () => {
