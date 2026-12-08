@@ -69,6 +69,7 @@ enum class DownloadMirror(
 
     companion object {
         const val DEFAULT_BLOG_ORIGIN = "https://blog.fjayson.com"
+        const val FALLBACK_BLOG_ORIGIN = "https://cdn-blog.fjayson.com"
         val DEFAULT = BLOG
 
         fun fromKey(key: String?): DownloadMirror {

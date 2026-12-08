@@ -1,0 +1,237 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '发布版本标签（如 v1.6.0）'
+        required: true
+        type: string
+      version_code:
+        description: '可选：覆盖 versionCode（留空自动按语义版本递增推导）'
+        required: false
+        type: string
+      prerelease:
+        description: '标记为预发布版本（Pre-release）'
+        required: false
+        default: false
+        type: boolean
+      sync_blog:
+        description: '发布后自动通知 blog.fjayson.com 同步最新 APK'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_TAG="${{ inputs.tag_name }}"
+            IS_PRE="${{ inputs.prerelease }}"
+            CUSTOM_CODE="${{ inputs.version_code }}"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+            IS_PRE="false"
+            if [[ "$RAW_TAG" == *-* ]]; then IS_PRE="true"; fi
+            CUSTOM_CODE=""
+          fi
+
+          RAW_TAG="${RAW_TAG// /}"
+          if [[ "$RAW_TAG" != v* && "$RAW_TAG" != V* ]]; then
+            TAG_NAME="v${RAW_TAG}"
+          else
+            TAG_NAME="v${RAW_TAG#?}"
+          fi
+          VERSION_NAME="${TAG_NAME#v}"
+
+          if [ -n "$CUSTOM_CODE" ]; then
+            VERSION_CODE="$CUSTOM_CODE"
+          elif [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            VERSION_CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
+          else
+            VERSION_CODE="10000"
+          fi
+
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release: tag=${TAG_NAME}, versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}, prerelease=${IS_PRE}"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK platforms & build-tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.5
+
+      - name: Decode release keystore (optional)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_B64}" ] && [ -n "${KEYSTORE_PASS}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASS}" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/mobileschedule-release.jks"
+            printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n ' | base64 -d > "${KEYSTORE_FILE}"
+            echo "keystore_path=${KEYSTORE_FILE}" >> "$GITHUB_OUTPUT"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Using repository release keystore for signing."
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "mode=debug-fallback" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANDROID_KEYSTORE_* secrets not configured; falling back to debug signing."
+          fi
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest
+
+      - name: Build Release APKs (4 ABIs)
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease \
+            -PappVersionName="${{ steps.meta.outputs.version_name }}" \
+            -PappVersionCode="${{ steps.meta.outputs.version_code }}"
+
+      - name: Collect APKs and generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/*.apk release-assets/
+          (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh release-assets/
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Upload Release APKs as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobileschedule-${{ steps.meta.outputs.tag_name }}-apks
+          path: release-assets/*
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag_name }}"
+          VER="${{ steps.meta.outputs.version_name }}"
+          CODE="${{ steps.meta.outputs.version_code }}"
+          SIGN_MODE="${{ steps.signing.outputs.mode }}"
+
+          SIGN_NOTE="已使用正式发布密钥签名（支持平滑覆盖升级）。"
+          if [ "$SIGN_MODE" != "release" ]; then
+            SIGN_NOTE="⚠️ 当前使用 CI 临时 Debug 密钥签名（建议在仓库 Secrets 配置正式 ANDROID_KEYSTORE_* 以支持平滑覆盖升级）。"
+          fi
+
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## 福建师范大学课程表 ${TAG}（versionCode: ${CODE}）
+
+          ${SIGN_NOTE}
+
+          ### 安装包说明
+          - **\`arm64-v8a\`**（推荐）：适用于绝大多数 64 位安卓手机
+          - **\`universal\`**：全架构通用安装包
+          - **\`armeabi-v7a\`** / **\`x86_64\`**：适用于旧款 32 位设备或模拟器
+          - **\`SHA256SUMS.txt\`**：安装包完整性校验文件
+
+          EOF
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+              git tag "$TAG"
+              git push origin "$TAG"
+            fi
+          fi
+
+          PRE_FLAG=""
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+            PRE_FLAG="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "福建师范大学课程表 ${TAG}" --notes-file "$NOTES_FILE" $PRE_FLAG
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "福建师范大学课程表 ${TAG}" \
+              --notes-file "$NOTES_FILE" \
+              --generate-notes \
+              $PRE_FLAG
+          fi
+
+      - name: Trigger myblog automatic APK mirror sync
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.sync_blog }}
+        env:
+          SYNC_TOKEN: ${{ secrets.BLOG_RELEASE_SYNC_TOKEN }}
+          SYNC_URL_PRIMARY: ${{ secrets.BLOG_RELEASE_SYNC_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${SYNC_TOKEN}" ]; then
+            echo "BLOG_RELEASE_SYNC_TOKEN secret not set; skipping automatic blog sync."
+            exit 0
+          fi
+          PRIMARY_URL="${SYNC_URL_PRIMARY:-https://blog.fjayson.com/api/app/schedule/sync-github}"
+          FALLBACK_URL="https://cdn-blog.fjayson.com/api/app/schedule/sync-github"
+          PAYLOAD=$(printf '{"tag":"%s","versionCode":%s}' "${{ steps.meta.outputs.tag_name }}" "${{ steps.meta.outputs.version_code }}")
+
+          echo "Notifying primary blog sync endpoint: ${PRIMARY_URL}"
+          if curl -fsS --max-time 180 -X POST "${PRIMARY_URL}" \
+            -H "Authorization: Bearer ${SYNC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "${PAYLOAD}"; then
+            echo ""
+            echo "Blog mirror sync succeeded via primary endpoint."
+            exit 0
+          fi
+
+          echo "::warning::Primary blog sync failed; retrying via fallback endpoint ${FALLBACK_URL}"
+          curl -fsS --max-time 180 -X POST "${FALLBACK_URL}" \
+            -H "Authorization: Bearer ${SYNC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "${PAYLOAD}"
+          echo ""
+          echo "Blog mirror sync succeeded via fallback endpoint."

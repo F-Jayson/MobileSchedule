@@ -37,15 +37,36 @@ class AppUpdateChecker(
         currentVersion: String,
         blogOrigin: String,
     ): Result<AppUpdateInfo> {
-        val base = blogOrigin.trim().removeSuffix("/")
+        val primaryBase = blogOrigin.trim().removeSuffix("/")
+        val candidates = if (primaryBase.equals(DownloadMirror.DEFAULT_BLOG_ORIGIN, ignoreCase = true)) {
+            listOf(DownloadMirror.DEFAULT_BLOG_ORIGIN, DownloadMirror.FALLBACK_BLOG_ORIGIN)
+        } else {
+            listOf(primaryBase)
+        }
+        var lastFailure: Result<AppUpdateInfo>? = null
+        for (base in candidates) {
+            val result = checkSingleBlogOrigin(currentVersion, base)
+            if (result.isSuccess) return result
+            val msg = result.exceptionOrNull()?.message.orEmpty()
+            // 404 表示博客正常响应但尚未发版，不必继续尝试镜像
+            if (msg.contains("暂未发布")) return result
+            lastFailure = result
+        }
+        return lastFailure ?: Result.failure(IllegalStateException("无法连接到个人博客更新源，请稍后重试。"))
+    }
+
+    private fun checkSingleBlogOrigin(
+        currentVersion: String,
+        base: String,
+    ): Result<AppUpdateInfo> {
         val endpoint = "$base/api/app/schedule/latest"
         var connection: HttpURLConnection? = null
         return try {
             val url = URL(endpoint)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 10000
+                connectTimeout = 8000
+                readTimeout = 8000
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "MobileSchedule-Android/${BuildConfig.VERSION_NAME}")
             }
@@ -58,7 +79,7 @@ class AppUpdateChecker(
                 val tagName = json.optString("versionName", "").trim()
                 val body = json.optString("releaseNotes", "暂无更新说明。").ifBlank { "暂无更新说明。" }
                 val rawDownloadUrl = json.optString("downloadUrl", "").trim()
-                val fallbackApkUrl = DownloadMirror.BLOG.buildDownloadUrl(rawDownloadUrl, blogOrigin = blogOrigin).takeIf { it.isNotBlank() }
+                val fallbackApkUrl = DownloadMirror.BLOG.buildDownloadUrl(rawDownloadUrl, blogOrigin = base).takeIf { it.isNotBlank() }
                 val fallbackApkSize = json.optLong("apkSize", 0L).takeIf { it > 0 }
                 val publishedAt = json.optString("publishedAt").takeIf { it.isNotBlank() }
                 val forceUpdate = json.optBoolean("forceUpdate", false)
@@ -71,7 +92,7 @@ class AppUpdateChecker(
                         val abi = item.optString("abi", "universal")
                         val fileName = item.optString("fileName", "")
                         val rawUrl = item.optString("downloadUrl", "")
-                        val fullUrl = DownloadMirror.BLOG.buildDownloadUrl(rawUrl, blogOrigin = blogOrigin)
+                        val fullUrl = DownloadMirror.BLOG.buildDownloadUrl(rawUrl, blogOrigin = base)
                         val size = item.optLong("apkSize", 0L).takeIf { it > 0 }
                         if (fullUrl.isNotBlank()) {
                             assetsList.add(UpdateAsset(abi, fileName, fullUrl, size))
