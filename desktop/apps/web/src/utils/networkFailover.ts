@@ -1,4 +1,7 @@
 import type { AuthSessionStatus } from '@fjnu-schedule/core'
+import { sanitizeHttpOrigin } from '@fjnu-schedule/core'
+
+export { sanitizeHttpOrigin }
 
 export type AuthRouteChannel = 'primary' | 'cdn'
 
@@ -85,14 +88,13 @@ export function getSiteOrigins(status: AuthSessionStatus | null): {
   isFallbackSite: boolean
 } {
   const currentOrigin = window.location.origin
-  let primaryOrigin = status?.primaryOrigin || DEFAULT_PRIMARY_ORIGIN
-  let fallbackOrigin = status?.fallbackOrigin ?? null
+  const primaryOrigin = sanitizeHttpOrigin(status?.primaryOrigin) ?? DEFAULT_PRIMARY_ORIGIN
+  let fallbackOrigin = sanitizeHttpOrigin(status?.fallbackOrigin)
 
   if (!fallbackOrigin) {
     if (currentOrigin === DEFAULT_PRIMARY_ORIGIN) {
       fallbackOrigin = DEFAULT_FALLBACK_ORIGIN
     } else if (currentOrigin === DEFAULT_FALLBACK_ORIGIN) {
-      primaryOrigin = DEFAULT_PRIMARY_ORIGIN
       fallbackOrigin = DEFAULT_FALLBACK_ORIGIN
     }
   }
@@ -113,8 +115,16 @@ export function getSiteOrigins(status: AuthSessionStatus | null): {
   }
 }
 
+/**
+ * 只接受 http/https 的绝对来源，其它（`javascript:`、`data:`、相对路径、
+ * 带账号信息的 URL）一律视为无效并回退到默认域名。
+ */
 export function buildSwitchedOriginUrl(targetOrigin: string): string {
-  return `${targetOrigin.replace(/\/+$/, '')}${window.location.pathname}${window.location.search}${window.location.hash}`
+  const safeOrigin = sanitizeHttpOrigin(targetOrigin)
+  if (!safeOrigin) {
+    return `${window.location.origin}${window.location.pathname}${window.location.search}${window.location.hash}`
+  }
+  return `${safeOrigin}${window.location.pathname}${window.location.search}${window.location.hash}`
 }
 
 export function registerFailoverServiceWorker(): void {

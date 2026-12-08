@@ -680,6 +680,8 @@ export function registerIpcHandlers({
 
   ipcMain.handle('webdav:getConfig', (): WebDavConfig => webDavService.getConfig())
 
+  ipcMain.handle('webdav:getConfigError', (): string | null => webDavService.getConfigError())
+
   ipcMain.handle('webdav:saveConfig', (_event, rawConfig: unknown) => {
     const cfg = WebDavConfigInputSchema.parse(rawConfig)
     return webDavService.saveConfig(cfg)

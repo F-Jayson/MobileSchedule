@@ -15,6 +15,7 @@ import { ReminderScheduler } from './services/reminderScheduler.js'
 import { WebDavService } from './services/webDavService.js'
 import { TrayManager, createAppNativeIcon } from './services/trayManager.js'
 import { ClassTimetableArchiveService } from './services/classTimetableArchiveService.js'
+import { isExternalLinkAllowed } from './utils/externalLink.js'
 
 let mainWindow: BrowserWindow | null = null
 let database: DesktopDatabase | null = null
@@ -80,7 +81,7 @@ function createMainWindow(settingsStore: DesktopSettingsStore): BrowserWindow {
   })
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') || url.startsWith('http://')) {
+    if (isExternalLinkAllowed(url)) {
       void shell.openExternal(url)
     }
     return { action: 'deny' }

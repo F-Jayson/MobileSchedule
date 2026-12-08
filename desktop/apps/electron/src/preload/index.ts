@@ -176,6 +176,8 @@ export interface ScheduleDesktopApi {
   toggleDesktopWidget(): Promise<boolean>
 
   getWebDavConfig(): Promise<WebDavConfig>
+  /** 读取配置时发现的问题（配置损坏、密码无法解密）；null 表示正常或尚未配置 */
+  getWebDavConfigError(): Promise<string | null>
   saveWebDavConfig(config: WebDavConfig): Promise<{ persistedPasswordSecurely: boolean }>
   testWebDavConnection(config: WebDavConfig): Promise<void>
   listWebDavBackups(): Promise<WebDavBackupItem[]>
@@ -292,6 +294,7 @@ const scheduleApi: ScheduleDesktopApi = {
   toggleDesktopWidget: () => ipcRenderer.invoke('widget:toggle'),
 
   getWebDavConfig: () => ipcRenderer.invoke('webdav:getConfig'),
+  getWebDavConfigError: () => ipcRenderer.invoke('webdav:getConfigError'),
   saveWebDavConfig: (config) => ipcRenderer.invoke('webdav:saveConfig', config),
   testWebDavConnection: (config) => ipcRenderer.invoke('webdav:testConnection', config),
   listWebDavBackups: () => ipcRenderer.invoke('webdav:listBackups'),

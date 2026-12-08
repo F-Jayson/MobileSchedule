@@ -21,6 +21,12 @@ export function WebDavSyncCard() {
       ?.getWebDavConfig()
       .then((loaded) => setConfig(loaded))
       .catch(() => undefined)
+    window.scheduleApi
+      ?.getWebDavConfigError?.()
+      .then((problem: string | null) => {
+        if (problem) setError(problem)
+      })
+      .catch(() => undefined)
   }, [])
 
   const runAction = async (action: () => Promise<void>) => {

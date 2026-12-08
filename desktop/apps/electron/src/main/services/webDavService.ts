@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { safeStorage } from 'electron'
+import { z } from 'zod'
 import type { WebDavBackupItem, WebDavConfig } from '@fjnu-schedule/core'
 
 export type { WebDavBackupItem, WebDavConfig }
@@ -11,6 +12,14 @@ interface PersistedWebDavConfig {
   passwordEncryptedBase64: string | null
   remoteDir: string
 }
+
+/** 配置文件必须满足的形状；损坏的配置不再被静默当成「未配置」。 */
+const PersistedWebDavConfigSchema = z.object({
+  serverUrl: z.string(),
+  username: z.string(),
+  passwordEncryptedBase64: z.string().nullable(),
+  remoteDir: z.string(),
+})
 
 const BACKUP_PREFIX = 'backup_semester_'
 
@@ -71,11 +80,18 @@ export function parseWebDavMultiStatusXml(xml: string): WebDavBackupItem[] {
  */
 export class WebDavService {
   private memoryPassword = ''
+  private lastConfigError: string | null = null
 
   constructor(private readonly configFilePath: string) {}
 
+  /** 最近一次读取配置时发现的问题；`null` 表示配置正常或尚未配置。 */
+  getConfigError(): string | null {
+    return this.lastConfigError
+  }
+
   getConfig(): WebDavConfig {
     if (!existsSync(this.configFilePath)) {
+      this.lastConfigError = null
       return {
         serverUrl: '',
         username: '',
@@ -84,19 +100,37 @@ export class WebDavService {
       }
     }
     try {
-      const raw = JSON.parse(readFileSync(this.configFilePath, 'utf8')) as PersistedWebDavConfig
+      const parsed = PersistedWebDavConfigSchema.safeParse(
+        JSON.parse(readFileSync(this.configFilePath, 'utf8')),
+      )
+      if (!parsed.success) {
+        this.lastConfigError = 'WebDAV 配置文件格式不正确，请重新填写服务器地址、账号与密码'
+        return {
+          serverUrl: '',
+          username: '',
+          password: this.memoryPassword,
+          remoteDir: '/MobileSchedule/',
+        }
+      }
+      const raw = parsed.data
+      this.lastConfigError = null
       let password = this.memoryPassword
       if (raw.passwordEncryptedBase64 && this.canUseSafeStorage()) {
         const encrypted = Buffer.from(raw.passwordEncryptedBase64, 'base64')
-        password = safeStorage.decryptString(encrypted)
+        try {
+          password = safeStorage.decryptString(encrypted)
+        } catch {
+          this.lastConfigError = 'WebDAV 密码无法用系统密钥解密，请重新填写密码'
+        }
       }
       return {
-        serverUrl: raw.serverUrl ?? '',
-        username: raw.username ?? '',
+        serverUrl: raw.serverUrl,
+        username: raw.username,
         password,
-        remoteDir: normalizeRemoteDir(raw.remoteDir ?? '/MobileSchedule/'),
+        remoteDir: normalizeRemoteDir(raw.remoteDir),
       }
     } catch {
+      this.lastConfigError = 'WebDAV 配置文件已损坏，无法解析，请重新填写配置'
       return {
         serverUrl: '',
         username: '',
@@ -129,7 +163,18 @@ export class WebDavService {
       passwordEncryptedBase64,
       remoteDir: normalized.remoteDir,
     }
-    writeFileSync(this.configFilePath, JSON.stringify(payload, null, 2), 'utf8')
+    // 先写临时文件再原子替换：写入中途崩溃不会留下半截 JSON。
+    const tempPath = `${this.configFilePath}.tmp`
+    try {
+      writeFileSync(tempPath, JSON.stringify(payload, null, 2), 'utf8')
+      renameSync(tempPath, this.configFilePath)
+    } catch (error) {
+      rmSync(tempPath, { force: true })
+      throw new Error(
+        `WebDAV 配置保存失败：${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    this.lastConfigError = null
     return { persistedPasswordSecurely }
   }
 

@@ -179,6 +179,8 @@ export interface ScheduleWebApi {
   toggleDesktopWidget(): Promise<{ visible: boolean }>
 
   getWebDavConfig(): Promise<WebDavConfig>
+  /** 桌面端专有：读取配置时发现的问题；Web 端不提供 */
+  getWebDavConfigError?(): Promise<string | null>
   saveWebDavConfig(config: WebDavConfig): Promise<{ persistedPasswordSecurely: boolean }>
   testWebDavConnection(
     config?: Partial<WebDavConfig>,

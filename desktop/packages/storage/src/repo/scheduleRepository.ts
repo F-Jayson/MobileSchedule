@@ -131,7 +131,18 @@ export class ScheduleRepository {
       LEFT JOIN semester_configs c ON c.semester_id = s.id
       ORDER BY s.id DESC
     `)
-    return rows.map((row) => this.hydrateSemester(row))
+    const configuredIds = rows
+      .filter(
+        (row) =>
+          row.first_week_monday !== null &&
+          row.total_weeks !== null &&
+          row.total_sections !== null,
+      )
+      .map((row) => Number(row.id))
+    const sectionTimesBySemester = this.loadSectionTimes(configuredIds)
+    return rows.map((row) =>
+      this.hydrateSemester(row, sectionTimesBySemester.get(Number(row.id)) ?? []),
+    )
   }
 
   getSemester(semesterId: number): Semester | null {
@@ -562,7 +573,30 @@ export class ScheduleRepository {
       `,
       [semesterId],
     )
-    return rows.map((row) => ({
+    return rows.map((row) => this.mapOverrideRow(row))
+  }
+
+  /**
+   * 按主键单行回读调休覆盖规则。
+   * 不依赖 `lastInsertRowid`：sql.js 回退引擎下该值可能对非 INSERT 语句保持陈旧。
+   */
+  getOverride(overrideId: number): ScheduleOverride | null {
+    const row = this.db.get<OverrideRow>(
+      `
+      SELECT
+        id, semester_id, override_type, target_course_id, target_week,
+        source_date, mapped_date, override_location, override_start_section,
+        override_end_section, reason, created_at
+      FROM schedule_overrides
+      WHERE id = ?
+      `,
+      [overrideId],
+    )
+    return row ? this.mapOverrideRow(row) : null
+  }
+
+  private mapOverrideRow(row: OverrideRow): ScheduleOverride {
+    return {
       id: Number(row.id),
       semesterId: Number(row.semester_id),
       type: row.override_type as ScheduleOverrideType,
@@ -577,7 +611,7 @@ export class ScheduleRepository {
         row.override_end_section !== null ? Number(row.override_end_section) : null,
       reason: row.reason,
       createdAt: Number(row.created_at),
-    }))
+    }
   }
 
   createOverride(draft: ScheduleOverrideDraft): ScheduleOverride {
@@ -605,9 +639,7 @@ export class ScheduleRepository {
       ],
     )
     this.changeBus.emitChange('override', draft.semesterId)
-    const created = this.listOverrides(draft.semesterId).find(
-      (item) => item.id === insert.lastInsertRowid,
-    )
+    const created = this.getOverride(Number(insert.lastInsertRowid))
     if (!created) throw new Error('创建调休覆盖规则失败')
     return created
   }
@@ -695,24 +727,17 @@ export class ScheduleRepository {
     }
 
     const now = Date.now()
-    if (existing) {
-      this.db.run(
-        `
-        UPDATE course_notes
-        SET note_text = ?, custom_color_index = ?, updated_at = ?
-        WHERE id = ?
-        `,
-        [trimmedNote, effectiveColor, now, existing.id],
-      )
-    } else {
-      this.db.run(
-        `
-        INSERT INTO course_notes (semester_id, course_name, note_text, custom_color_index, updated_at)
-        VALUES (?, ?, ?, ?, ?)
-        `,
-        [semesterId, normalizedName, trimmedNote, effectiveColor, now],
-      )
-    }
+    this.db.run(
+      `
+      INSERT INTO course_notes (semester_id, course_name, note_text, custom_color_index, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(semester_id, course_name) DO UPDATE SET
+        note_text = excluded.note_text,
+        custom_color_index = excluded.custom_color_index,
+        updated_at = excluded.updated_at
+      `,
+      [semesterId, normalizedName, trimmedNote, effectiveColor, now],
+    )
     this.changeBus.emitChange('note', semesterId)
     return this.getCourseNote(semesterId, normalizedName)
   }
@@ -824,16 +849,33 @@ export class ScheduleRepository {
         `,
         [semesterId],
       )
-      .map((row) => ({
-        id: Number(row.id),
-        semesterId: Number(row.semester_id),
-        title: row.title,
-        content: row.content,
-        deadlineEpochMillis: Number(row.deadline_epoch_millis),
-        type: row.type as CourseTaskType,
-        isCompleted: Number(row.is_completed) === 1,
-        createdAt: Number(row.created_at),
-      }))
+      .map((row) => this.mapCampusTaskRow(row))
+  }
+
+  /** 按主键单行回读校园待办，理由同 `getOverride`。 */
+  getCampusTask(taskId: number): CampusTask | null {
+    const row = this.db.get<CampusTaskRow>(
+      `
+      SELECT id, semester_id, title, content, deadline_epoch_millis, type, is_completed, created_at
+      FROM campus_tasks
+      WHERE id = ?
+      `,
+      [taskId],
+    )
+    return row ? this.mapCampusTaskRow(row) : null
+  }
+
+  private mapCampusTaskRow(row: CampusTaskRow): CampusTask {
+    return {
+      id: Number(row.id),
+      semesterId: Number(row.semester_id),
+      title: row.title,
+      content: row.content,
+      deadlineEpochMillis: Number(row.deadline_epoch_millis),
+      type: row.type as CourseTaskType,
+      isCompleted: Number(row.is_completed) === 1,
+      createdAt: Number(row.created_at),
+    }
   }
 
   createCampusTask(draft: CampusTaskDraft): CampusTask {
@@ -854,9 +896,7 @@ export class ScheduleRepository {
       ],
     )
     this.changeBus.emitChange('task', draft.semesterId)
-    const created = this.listCampusTasks(draft.semesterId).find(
-      (item) => item.id === insert.lastInsertRowid,
-    )
+    const created = this.getCampusTask(Number(insert.lastInsertRowid))
     if (!created) throw new Error('创建校园待办后回读失败')
     return created
   }
@@ -911,6 +951,23 @@ export class ScheduleRepository {
       sectionTimes: sectionTimes.slice(0, totalSections),
     }
 
+    const validationConfig: SemesterConfig = {
+      ...configDraft,
+      revision: 1,
+    }
+    const issues: string[] = []
+    snapshot.arrangements.forEach((item, index) => {
+      const found = validateArrangement(validationConfig, item)
+      if (found.length > 0) {
+        issues.push(
+          `第 ${index + 1} 条（${item.name?.trim() || '未命名'}）：${found.map((i) => i.code).join(', ')}`,
+        )
+      }
+    })
+    if (issues.length > 0) {
+      throw new Error(`备份文件校验未通过：${issues.join('；')}`)
+    }
+
     const result = this.db.transaction(() => {
       const insert = this.db.run('INSERT INTO semesters (display_name) VALUES (?)', [
         configDraft.displayName.trim(),
@@ -943,7 +1000,7 @@ export class ScheduleRepository {
             item.startSection,
             item.endSection,
             semesterId,
-            item.origin.type === 'SCHOOL_IMPORT' ? 'MANUAL' : item.origin.type,
+            item.origin.type,
             item.origin.type === 'SCHOOL_IMPORT' ? (item.origin.sourceEntryId ?? null) : null,
           ],
         )
@@ -970,7 +1027,41 @@ export class ScheduleRepository {
 
   // ==================== 内部辅助方法 ====================
 
-  private hydrateSemester(row: SemesterRow): Semester {
+  /**
+   * 批量读取多个学期的作息时间，避免逐学期查询造成的 N+1。
+   * 返回的 Map 只包含确实有作息记录的学期。
+   */
+  private loadSectionTimes(semesterIds: number[]): Map<number, SectionTime[]> {
+    const result = new Map<number, SectionTime[]>()
+    if (semesterIds.length === 0) return result
+    const placeholders = semesterIds.map(() => '?').join(', ')
+    const rows = this.db.all<SectionTimeRow & { semester_id: number }>(
+      `
+      SELECT semester_id, section, start_minute, end_minute
+      FROM section_times
+      WHERE semester_id IN (${placeholders})
+      ORDER BY semester_id ASC, section ASC
+      `,
+      semesterIds,
+    )
+    for (const row of rows) {
+      const semesterId = Number(row.semester_id)
+      const list = result.get(semesterId)
+      const time: SectionTime = {
+        section: Number(row.section),
+        start: formatMinutesToTimeHm(Number(row.start_minute)),
+        end: formatMinutesToTimeHm(Number(row.end_minute)),
+      }
+      if (list) {
+        list.push(time)
+      } else {
+        result.set(semesterId, [time])
+      }
+    }
+    return result
+  }
+
+  private hydrateSemester(row: SemesterRow, preloadedTimes?: SectionTime[]): Semester {
     const id = Number(row.id)
     if (
       row.first_week_monday === null ||
@@ -984,20 +1075,7 @@ export class ScheduleRepository {
       }
     }
 
-    const timeRows = this.db.all<SectionTimeRow>(
-      `
-      SELECT section, start_minute, end_minute
-      FROM section_times
-      WHERE semester_id = ?
-      ORDER BY section ASC
-      `,
-      [id],
-    )
-    const sectionTimes: SectionTime[] = timeRows.map((t) => ({
-      section: Number(t.section),
-      start: formatMinutesToTimeHm(Number(t.start_minute)),
-      end: formatMinutesToTimeHm(Number(t.end_minute)),
-    }))
+    const sectionTimes = preloadedTimes ?? this.loadSectionTimes([id]).get(id) ?? []
 
     const config: SemesterConfig = {
       firstWeekMonday: row.first_week_monday,
