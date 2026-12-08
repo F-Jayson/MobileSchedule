@@ -1,5 +1,4 @@
-import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   DesktopDatabase,
@@ -10,6 +9,7 @@ import {
   ScheduleRepository,
 } from '@fjnu-schedule/storage'
 import { ServerWebDavService } from './serverWebDavService.js'
+import { resolvePersistedSecret } from './secretStore.js'
 
 export interface UserWorkspace {
   readonly userId: number
@@ -24,16 +24,7 @@ export interface UserWorkspace {
 }
 
 function resolveWebDavSecret(dataDir: string, explicitSecret: string | null): string {
-  if (explicitSecret) return explicitSecret
-  mkdirSync(dataDir, { recursive: true })
-  const keyFile = join(dataDir, '.webdav-secret')
-  if (existsSync(keyFile)) {
-    const existing = readFileSync(keyFile, 'utf8').trim()
-    if (existing.length >= 32) return existing
-  }
-  const generated = randomBytes(32).toString('hex')
-  writeFileSync(keyFile, generated, { encoding: 'utf8', mode: 0o600 })
-  return generated
+  return resolvePersistedSecret(dataDir, '.webdav-secret', explicitSecret)
 }
 
 /**

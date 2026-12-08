@@ -10,6 +10,38 @@ import type { WebDavBackupItem, WebDavConfig } from '@fjnu-schedule/core'
 
 const BACKUP_PREFIX = 'backup_semester_'
 
+/** 元数据类请求（PROPFIND/MKCOL/DELETE）的超时时间。 */
+const WEBDAV_TIMEOUT_MS = 15_000
+/** 上传/下载按体积放宽，但仍必须有上限，避免远端挂起时长期占用请求。 */
+const WEBDAV_TRANSFER_TIMEOUT_MS = 60_000
+
+/**
+ * 带超时的 fetch 包装。
+ *
+ * 远端 WebDAV 可能因 DNS 黑洞、TLS 握手卡住或服务端不响应而永久挂起，
+ * 没有超时会让 Express 请求线程被无限占用（用户只能重启服务端）。
+ */
+async function fetchWebDav(
+  url: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+): Promise<Response> {
+  const { timeoutMs = WEBDAV_TIMEOUT_MS, ...rest } = init
+  try {
+    return await fetch(url, { ...rest, signal: AbortSignal.timeout(timeoutMs) })
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.name === 'TimeoutError' || error.name === 'AbortError')
+    ) {
+      throw new Error(
+        `WebDAV 服务器无响应（超过 ${Math.round(timeoutMs / 1000)} 秒），请检查网络或服务器状态后重试`,
+      )
+    }
+    throw error
+  }
+}
+
+
 interface PersistedWebDavConfig {
   serverUrl: string
   username: string
@@ -206,7 +238,7 @@ export class ServerWebDavService {
 
   async ensureRemoteDirectory(cfg: WebDavConfig): Promise<void> {
     const dirUrl = this.buildRemoteUrl(cfg)
-    const res = await fetch(dirUrl, {
+    const res = await fetchWebDav(dirUrl, {
       method: 'MKCOL',
       headers: { Authorization: buildAuthHeader(cfg.username, cfg.password) },
     })
@@ -217,7 +249,7 @@ export class ServerWebDavService {
 
   async testConnection(override?: Partial<WebDavConfig>): Promise<{ ok: boolean; message: string }> {
     const cfg = this.resolveTarget(override)
-    const res = await fetch(this.buildRemoteUrl(cfg), {
+    const res = await fetchWebDav(this.buildRemoteUrl(cfg), {
       method: 'PROPFIND',
       headers: {
         Authorization: buildAuthHeader(cfg.username, cfg.password),
@@ -239,7 +271,7 @@ export class ServerWebDavService {
 
   async listBackups(override?: Partial<WebDavConfig>): Promise<WebDavBackupItem[]> {
     const cfg = this.resolveTarget(override)
-    const res = await fetch(this.buildRemoteUrl(cfg), {
+    const res = await fetchWebDav(this.buildRemoteUrl(cfg), {
       method: 'PROPFIND',
       headers: {
         Authorization: buildAuthHeader(cfg.username, cfg.password),
@@ -268,8 +300,9 @@ export class ServerWebDavService {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const fileName = `${BACKUP_PREFIX}${stamp}_${safeSlug}.json`
     const payload = Buffer.from(backupJson, 'utf8')
-    const res = await fetch(this.buildRemoteUrl(cfg, fileName), {
+    const res = await fetchWebDav(this.buildRemoteUrl(cfg, fileName), {
       method: 'PUT',
+      timeoutMs: WEBDAV_TRANSFER_TIMEOUT_MS,
       headers: {
         Authorization: buildAuthHeader(cfg.username, cfg.password),
         'Content-Type': 'application/json; charset=utf-8',
@@ -287,8 +320,9 @@ export class ServerWebDavService {
       throw new Error('非法的备份文件名')
     }
     const cfg = this.resolveTarget(override)
-    const res = await fetch(this.buildRemoteUrl(cfg, fileName), {
+    const res = await fetchWebDav(this.buildRemoteUrl(cfg, fileName), {
       method: 'GET',
+      timeoutMs: WEBDAV_TRANSFER_TIMEOUT_MS,
       headers: { Authorization: buildAuthHeader(cfg.username, cfg.password) },
     })
     if (!res.ok) {
@@ -302,7 +336,7 @@ export class ServerWebDavService {
       throw new Error('非法的备份文件名')
     }
     const cfg = this.resolveTarget(override)
-    const res = await fetch(this.buildRemoteUrl(cfg, fileName), {
+    const res = await fetchWebDav(this.buildRemoteUrl(cfg, fileName), {
       method: 'DELETE',
       headers: { Authorization: buildAuthHeader(cfg.username, cfg.password) },
     })

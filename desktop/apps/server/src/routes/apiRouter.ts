@@ -39,6 +39,8 @@ import type { ServerConfig } from '../config.js'
 import type { AuthDatabase } from '../db/authDatabase.js'
 import type { CloudSyncService } from '../services/cloudSyncService.js'
 import { CloudSyncConflictError } from '../services/cloudSyncService.js'
+import { createSlidingRateLimiter } from '../services/rateLimiter.js'
+import { resolvePersistedSecret } from '../services/secretStore.js'
 import type { UserWorkspace, UserWorkspaceManager } from '../services/userWorkspaceManager.js'
 
 declare global {
@@ -212,23 +214,20 @@ export function createApiRouter(options: {
   const { config, authDb, workspaces, cloudSync, campusSnapshotStore, classArchiveService } = options
   const router = Router()
   const cookieNames = resolveAuthCookieNames(config)
-  const calendarSecretSeed =
-    config.webDavEncryptionKey || config.oidc?.clientSecret || `fjnu-cal:${config.dataDir}`
+  // 日历订阅 token 的静态加密种子：显式配置优先，否则用落盘的随机密钥，
+  // 不能用 dataDir 之类可推导的值（拿到 auth.sqlite 即可还原订阅 token）。
+  const calendarSecretSeed = resolvePersistedSecret(
+    config.dataDir,
+    '.calendar-secret',
+    config.webDavEncryptionKey || config.oidc?.clientSecret || null,
+  )
 
   // 限时密钥兑换防暴力破解限流（每 IP 5 分钟最多 25 次）
-  const redeemBuckets = new Map<string, number[]>()
-  const checkRedeemRateLimit = (ip: string): boolean => {
-    const now = Date.now()
-    const cutoff = now - 5 * 60 * 1000
-    const list = (redeemBuckets.get(ip) ?? []).filter((ts) => ts > cutoff)
-    if (list.length >= 25) {
-      redeemBuckets.set(ip, list)
-      return false
-    }
-    list.push(now)
-    redeemBuckets.set(ip, list)
-    return true
-  }
+  const redeemRateLimiter = createSlidingRateLimiter(25, 5 * 60 * 1000)
+  const checkRedeemRateLimit = (ip: string): boolean => redeemRateLimiter(ip).allowed
+
+  // 前瞻课表计算是纯 CPU 重活且无需登录，按 IP 限流避免被匿名请求打满
+  const forecastRateLimiter = createSlidingRateLimiter(20, 5 * 60 * 1000)
 
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -426,6 +425,9 @@ export function createApiRouter(options: {
   })
 
   router.post('/campus/forecast/compute', (req, res) => {
+    if (!forecastRateLimiter(req.ip || 'unknown').allowed) {
+      throw new HttpError(429, '前瞻课表计算请求过于频繁，请稍后再试')
+    }
     const input = z
       .object({
         collegeName: z.string().optional(),
@@ -796,15 +798,21 @@ export function createApiRouter(options: {
       throw new HttpError(429, '密钥尝试过于频繁，请 5 分钟后再试')
     }
     const { key } = z.object({ key: z.string().trim().min(8).max(40) }).parse(req.body ?? {})
-    const redeemed = authDb.redeemShareKey(key)
-    if (!redeemed) {
+    // 先只读校验对方状态，再扣减配额：对方暂时没有活动学期时不应消耗用户的使用次数。
+    const preview = authDb.peekShareKey(key)
+    if (!preview) {
       throw new HttpError(404, '密钥无效、已过期、已达到使用次数上限或已被对方作废')
     }
 
-    const ownerWs = await workspaces.getForUser(redeemed.owner.id)
+    const ownerWs = await workspaces.getForUser(preview.owner.id)
     const activeSem = ownerWs.repository.getActiveSemester()
     if (!activeSem || !activeSem.config) {
       throw new HttpError(404, '对方当前暂无可比对的活动学期课表')
+    }
+
+    const redeemed = authDb.redeemShareKey(key)
+    if (!redeemed) {
+      throw new HttpError(404, '密钥无效、已过期、已达到使用次数上限或已被对方作废')
     }
     const rawCourses = ownerWs.repository.listSemesterCourses(activeSem.id)
     const arrangements =
@@ -1510,6 +1518,11 @@ export function createApiRouter(options: {
   router.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) {
       res.status(err.status).json({ error: err.message })
+      return
+    }
+    const explicitStatus = (err as { status?: unknown }).status
+    if (typeof explicitStatus === 'number' && explicitStatus >= 400 && explicitStatus < 600) {
+      res.status(explicitStatus).json({ error: err instanceof Error ? err.message : '请求失败' })
       return
     }
     if (err instanceof ZodError) {

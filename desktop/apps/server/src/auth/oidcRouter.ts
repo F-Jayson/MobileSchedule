@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { AuthSessionStatus, AuthUser, UserRole } from '@fjnu-schedule/core'
 import type { OidcConfig, ServerConfig } from '../config.js'
 import type { AuthDatabase } from '../db/authDatabase.js'
+import { createSlidingRateLimiter } from '../services/rateLimiter.js'
 
 const FLOW_TTL_MS = 10 * 60 * 1000
 const API_PREFIX = '/api/auth/oidc'
@@ -244,29 +245,6 @@ function renderMobileHandoffHtml(deepLinkUrl: string): string {
   <script>window.location.replace(${JSON.stringify(deepLinkUrl)});</script>
 </body>
 </html>`
-}
-
-function createSlidingRateLimiter(maxRequests: number, windowMs: number) {
-  const buckets = new Map<string, number[]>()
-  return (key: string): { allowed: boolean; retryAfterSeconds: number } => {
-    const now = Date.now()
-    const cutoff = now - windowMs
-    const list = (buckets.get(key) ?? []).filter((ts) => ts > cutoff)
-    if (list.length >= maxRequests) {
-      const oldest = list[0] ?? now
-      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
-      buckets.set(key, list)
-      return { allowed: false, retryAfterSeconds }
-    }
-    list.push(now)
-    buckets.set(key, list)
-    if (buckets.size > 2000) {
-      for (const [k, v] of buckets.entries()) {
-        if (v.every((ts) => ts <= cutoff)) buckets.delete(k)
-      }
-    }
-    return { allowed: true, retryAfterSeconds: 0 }
-  }
 }
 
 export interface AuthCookieNames {

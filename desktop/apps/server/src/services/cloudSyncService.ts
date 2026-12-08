@@ -10,6 +10,22 @@ import {
 import { z } from 'zod'
 import type { UserWorkspace } from './userWorkspaceManager.js'
 
+/** 单学期各类数组的行数上限：40MB 请求体下仍需挡住「一个请求塞几十万行」的资源耗尽。 */
+const MAX_ROWS_PER_SEMESTER = 2000
+/** 单次快照所有学期的总行数上限（课程 + 备注 + 调休 + 待办 + 作息）。 */
+const MAX_ROWS_PER_SNAPSHOT = 20_000
+
+/** 云端快照内容不合法（结构缺项或规模超限），对应 HTTP 422。 */
+export class CloudSyncPayloadError extends Error {
+  /** 供路由层错误中间件直接采用的 HTTP 状态码。 */
+  readonly status = 422
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'CloudSyncPayloadError'
+  }
+}
+
 const SyncSectionTimeSchema = z.object({
   section: z.number().int().min(1).max(20),
   start: z.string().regex(/^\d{2}:\d{2}$/),
@@ -80,12 +96,12 @@ const SyncSemesterSchema = z.object({
   firstWeekMonday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   totalWeeks: z.number().int().min(1).max(60).nullable().optional(),
   totalSections: z.number().int().min(1).max(20).nullable().optional(),
-  sectionTimes: z.array(SyncSectionTimeSchema).default([]),
-  arrangements: z.array(SyncArrangementSchema).default([]),
-  courseNotes: z.array(SyncNoteSchema).default([]),
-  overrides: z.array(SyncOverrideSchema).default([]),
-  courseTasks: z.array(SyncCourseTaskSchema).default([]),
-  campusTasks: z.array(SyncCampusTaskSchema).default([]),
+  sectionTimes: z.array(SyncSectionTimeSchema).max(20).default([]),
+  arrangements: z.array(SyncArrangementSchema).max(MAX_ROWS_PER_SEMESTER).default([]),
+  courseNotes: z.array(SyncNoteSchema).max(MAX_ROWS_PER_SEMESTER).default([]),
+  overrides: z.array(SyncOverrideSchema).max(MAX_ROWS_PER_SEMESTER).default([]),
+  courseTasks: z.array(SyncCourseTaskSchema).max(MAX_ROWS_PER_SEMESTER).default([]),
+  campusTasks: z.array(SyncCampusTaskSchema).max(MAX_ROWS_PER_SEMESTER).default([]),
 })
 
 export const CloudSyncPutBodySchema = z.object({
@@ -98,6 +114,60 @@ export const CloudSyncPutBodySchema = z.object({
   baseRevision: z.number().int().min(0).optional(),
   semesters: z.array(SyncSemesterSchema).max(50),
 })
+
+/**
+ * 校验快照的结构一致性：学期基础配置（首周一 / 总周数 / 总节数）与作息时间是一个整体，
+ * 缺任何一项或数量对不上都直接拒绝，避免「同步成功但作息时间被静默丢弃」的半成功状态。
+ */
+function assertSnapshotShape(semesters: SyncSemesterPayload[]): void {
+  let totalRows = 0
+  for (const sem of semesters) {
+    totalRows +=
+      sem.arrangements.length +
+      sem.courseNotes.length +
+      sem.overrides.length +
+      sem.courseTasks.length +
+      sem.campusTasks.length +
+      sem.sectionTimes.length
+
+    const missing: string[] = []
+    if (!sem.firstWeekMonday) missing.push('firstWeekMonday')
+    if (!sem.totalWeeks) missing.push('totalWeeks')
+    if (!sem.totalSections) missing.push('totalSections')
+
+    if (missing.length === 3) {
+      if (sem.sectionTimes.length > 0) {
+        throw new CloudSyncPayloadError(
+          `学期「${sem.displayName}」提供了作息时间但缺少学期基础配置（${missing.join('、')}），请先补齐后再同步`,
+        )
+      }
+      continue
+    }
+    if (missing.length > 0) {
+      throw new CloudSyncPayloadError(
+        `学期「${sem.displayName}」的学期基础配置不完整，缺少：${missing.join('、')}`,
+      )
+    }
+    if (sem.sectionTimes.length !== sem.totalSections) {
+      throw new CloudSyncPayloadError(
+        `学期「${sem.displayName}」的作息时间数量（${sem.sectionTimes.length}）与总节数（${sem.totalSections}）不一致`,
+      )
+    }
+    for (const slot of sem.sectionTimes) {
+      if (parseTimeHmToMinutes(slot.start) === null || parseTimeHmToMinutes(slot.end) === null) {
+        throw new CloudSyncPayloadError(
+          `学期「${sem.displayName}」第 ${slot.section} 节的起止时间格式不正确`,
+        )
+      }
+    }
+  }
+
+  if (totalRows > MAX_ROWS_PER_SNAPSHOT) {
+    throw new CloudSyncPayloadError(
+      `快照包含 ${totalRows} 条记录，超过单次同步上限 ${MAX_ROWS_PER_SNAPSHOT} 条，请分批同步`,
+    )
+  }
+}
 
 /** 云同步版本冲突：请求所基于的 revision 与云端不一致。 */
 export class CloudSyncConflictError extends Error {
@@ -539,6 +609,7 @@ export class CloudSyncService {
     options: { recordBeforeOverwrite?: boolean; skipRevisionCheck?: boolean } = {},
   ): CloudSyncMeta {
     const parsed = CloudSyncPutBodySchema.parse(rawBody)
+    assertSnapshotShape(parsed.semesters)
     const incomingHash = computeCanonicalHash(parsed.semesters)
     const currentSnap = this.exportSnapshot(ws)
     const currentMeta = this.metaFromSnapshot(ws, currentSnap)

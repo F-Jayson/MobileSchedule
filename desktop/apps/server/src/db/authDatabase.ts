@@ -846,6 +846,46 @@ export class AuthDatabase {
     return res.changes > 0
   }
 
+  /**
+   * 只读校验分享码：不消耗使用次数。
+   *
+   * 兑换流程需要先确认对方确实有可比对的活动学期，再扣减配额；
+   * 否则对方临时清空课表时，用户每点一次兑换都会永久消耗一次配额。
+   */
+  peekShareKey(rawKey: string): {
+    owner: AuthUser
+    label: string
+    privacyMode: ShareKeyPrivacyMode
+    expiresAt: number
+  } | null {
+    const normalized = normalizeShareKeyCode(rawKey)
+    if (!normalized) return null
+    const keyHash = hashToken(normalized)
+    const now = Date.now()
+    const row = this.adapter.get<ShareKeyRow>('SELECT * FROM share_keys WHERE key_hash = ?', [
+      keyHash,
+    ])
+    if (!row) return null
+    if (Number(row.revoked) === 1 || Number(row.expires_at) <= now) return null
+    if (
+      row.max_uses !== null &&
+      row.max_uses !== undefined &&
+      Number(row.used_count) >= Number(row.max_uses)
+    ) {
+      return null
+    }
+    const ownerRow = this.adapter.get<UserRow>('SELECT * FROM users WHERE id = ?', [
+      Number(row.owner_user_id),
+    ])
+    if (!ownerRow) return null
+    return {
+      owner: hydrateUser(ownerRow),
+      label: String(row.label),
+      privacyMode: row.privacy_mode === 'FULL_SCHEDULE' ? 'FULL_SCHEDULE' : 'BUSY_ONLY',
+      expiresAt: Number(row.expires_at),
+    }
+  }
+
   redeemShareKey(rawKey: string): {
     owner: AuthUser
     label: string

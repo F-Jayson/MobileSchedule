@@ -207,9 +207,15 @@ describe('Schedule Fullstack Server', () => {
     // 1. Health check & unauthenticated guard
     const healthRes = await fetch(`${baseUrl}/api/health`)
     expect(healthRes.status).toBe(200)
-    const health = (await healthRes.json()) as { ok: boolean; oidcConfigured: boolean }
+    const health = (await healthRes.json()) as Record<string, unknown>
     expect(health.ok).toBe(true)
-    expect(health.oidcConfigured).toBe(true)
+    // 健康检查只回存活信息，不再泄露认证与线路等部署细节
+    expect(health.oidcConfigured).toBeUndefined()
+    expect(health.primaryOrigin).toBeUndefined()
+    // 也不再覆盖全局 CORS 白名单
+    expect(healthRes.headers.get('access-control-allow-origin')).not.toBe('*')
+    // CSP 作为 XSS 的第二道防线
+    expect(healthRes.headers.get('content-security-policy')).toContain("default-src 'self'")
 
     const unauthSemesters = await fetch(`${baseUrl}/api/v1/semesters`)
     expect(unauthSemesters.status).toBe(401)
@@ -1063,6 +1069,42 @@ describe('Schedule Fullstack Server', () => {
       body: JSON.stringify({ key: createdShare.key }),
     })
     expect(exhaustedRes.status).toBe(404)
+
+    // 对方没有活动学期时，兑换失败不得消耗配额（先只读校验、再扣减）
+    const emptyUser = ctx.authDb.upsertUser({
+      issuer: 'https://auth.fjayson.com/realms/jayson',
+      subject: 'sub-empty-3',
+      nickname: '空课表同学',
+      email: null,
+      role: 'user',
+    })
+    const emptyShare = ctx.authDb.createShareKey({
+      ownerUserId: emptyUser.id,
+      label: '空课表',
+      privacyMode: 'FULL_SCHEDULE',
+      ttlMs: 60 * 60 * 1000,
+      maxUses: 1,
+    })
+    const emptyRedeemRes = await fetch(`${baseUrl}/api/v1/compare/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: emptyShare.key }),
+    })
+    expect(emptyRedeemRes.status).toBe(404)
+    expect(((await emptyRedeemRes.json()) as { error: string }).error).toContain('暂无可比对')
+    expect(ctx.authDb.listShareKeys(emptyUser.id)[0].usedCount).toBe(0)
+
+    // 前瞻课表计算是匿名 CPU 重活：按 IP 限流，超出阈值返回 429
+    const forecastResponses = await Promise.all(
+      Array.from({ length: 21 }, () =>
+        fetch(`${baseUrl}/api/v1/campus/forecast/compute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ majorName: '软件工程', targetGrade: 2026 }),
+        }),
+      ),
+    )
+    expect(forecastResponses.filter((res) => res.status === 429)).toHaveLength(1)
 
     // 6. Dynamic personal .ics calendar subscription (enable -> fetch -> rotate invalidates old -> disable)
     const calEnableRes = await fetchWithJar(baseUrl, webJar, '/api/v1/account/calendar-subscription/enable', {
@@ -2075,8 +2117,8 @@ describe('Schedule Fullstack Server', () => {
     ).json()) as { semesters: Array<{ arrangements: Array<{ name: string }> }> }
     expect(applied.semesters[0].arrangements.map((item) => item.name)).toEqual(['操作系统'])
 
-    // 云端快照允许不带作息时间（例如旧版客户端），但导出日历时必须给出明确错误，而不是返回空日历
-    const noTimesRes = await putSnapshot({
+    // 学期基础配置与作息时间必须整体提供：数量对不上时明确拒绝，而不是静默丢弃作息时间
+    const mismatchRes = await putSnapshot({
       formatVersion: 1,
       updatedBy: 'android',
       baseRevision: acceptedMeta.revision,
@@ -2094,7 +2136,51 @@ describe('Schedule Fullstack Server', () => {
         },
       ],
     })
-    expect(noTimesRes.status).toBe(200)
+    expect(mismatchRes.status).toBe(422)
+    const mismatchBody = (await mismatchRes.json()) as { error: string }
+    expect(mismatchBody.error).toContain('作息时间数量')
+
+    // 学期基础配置缺项同样拒绝
+    const incompleteRes = await putSnapshot({
+      formatVersion: 1,
+      updatedBy: 'android',
+      baseRevision: acceptedMeta.revision,
+      semesters: [
+        {
+          displayName: '2026-2027 学年第 1 学期',
+          isActive: true,
+          firstWeekMonday: '2026-09-07',
+          totalWeeks: 20,
+          totalSections: null,
+          sectionTimes: [],
+          arrangements: [],
+        },
+      ],
+    })
+    expect(incompleteRes.status).toBe(422)
+    const incompleteBody = (await incompleteRes.json()) as { error: string }
+    expect(incompleteBody.error).toContain('totalSections')
+
+    // 未完成基础配置的学期（无作息）导出日历时给出明确错误，而不是返回空日历
+    const noConfigRes = await putSnapshot({
+      formatVersion: 1,
+      updatedBy: 'android',
+      baseRevision: acceptedMeta.revision,
+      semesters: [
+        {
+          displayName: '待配置学期',
+          isActive: true,
+          firstWeekMonday: null,
+          totalWeeks: null,
+          totalSections: null,
+          sectionTimes: [],
+          arrangements: [
+            { name: '待配置课程', dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1] },
+          ],
+        },
+      ],
+    })
+    expect(noConfigRes.status).toBe(200)
 
     const semesters = (await (
       await fetchWithJar(baseUrl, jar, '/api/v1/semesters')
@@ -2106,7 +2192,7 @@ describe('Schedule Fullstack Server', () => {
     )
     expect(icsRes.status).toBe(409)
     const icsBody = (await icsRes.json()) as { error: string }
-    expect(icsBody.error).toContain('尚未配置作息时间')
+    expect(icsBody.error).toContain('尚未完成基础配置')
   })
 
   it('replaces semester courses in one transaction and keeps old data when validation fails', async () => {
