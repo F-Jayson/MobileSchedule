@@ -2076,6 +2076,137 @@ describe('Schedule Fullstack Server', () => {
     expect(applied.semesters[0].arrangements.map((item) => item.name)).toEqual(['操作系统'])
   })
 
+  it('replaces semester courses in one transaction and keeps old data when validation fails', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'fjnu-schedule-batch-replace-test-'))
+
+    const fakeOidc: OidcProviderAdapter = {
+      async buildAuthorizationUrl({ redirectUri, state, nonce, codeChallenge }) {
+        const url = new URL('https://auth.fjayson.com/realms/jayson/protocol/openid-connect/auth')
+        url.searchParams.set('redirect_uri', redirectUri)
+        url.searchParams.set('state', state)
+        url.searchParams.set('nonce', nonce)
+        url.searchParams.set('code_challenge', codeChallenge)
+        return url
+      },
+      async exchangeCode({ callbackUrl, expectedState }) {
+        expect(callbackUrl.searchParams.get('state')).toBe(expectedState)
+        return {
+          issuer: 'https://auth.fjayson.com/realms/jayson',
+          subject: 'sub-batch-replace',
+          nickname: '覆盖导入测试用户',
+          email: 'replace@fjayson.com',
+          emailVerified: true,
+        }
+      },
+    }
+
+    const config = loadServerConfig({
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      DATA_DIR: dataDir,
+      CLIENT_ORIGIN: 'http://127.0.0.1:5175',
+      SCHEDULE_OIDC_ISSUER: 'https://auth.fjayson.com/realms/jayson',
+      SCHEDULE_OIDC_CLIENT_ID: 'fjnu-schedule',
+      SCHEDULE_OIDC_CLIENT_SECRET: 'super-secret-value',
+      SCHEDULE_OIDC_PUBLIC_ORIGIN: 'http://127.0.0.1:5175',
+      DEV_AUTH_ENABLED: 'false',
+    })
+
+    const ctx: ScheduleServerContext = await createScheduleServer(config, { oidcAdapter: fakeOidc })
+    const httpServer = await new Promise<ReturnType<typeof ctx.app.listen>>((resolve) => {
+      const s = ctx.app.listen(0, '127.0.0.1', () => resolve(s))
+    })
+    const { port } = httpServer.address() as AddressInfo
+    const baseUrl = `http://127.0.0.1:${port}`
+
+    cleanups.push(async () => {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()))
+      ctx.close()
+      await removeDirWithRetry(dataDir)
+    })
+
+    const jar = new CookieJar()
+    const startRes = await fetchWithJar(baseUrl, jar, '/api/auth/oidc/start?returnTo=/')
+    const state = new URL(startRes.headers.get('location')!).searchParams.get('state')!
+    const cbRes = await fetchWithJar(
+      baseUrl,
+      jar,
+      `/api/auth/oidc/callback?code=auth-code-ok&state=${encodeURIComponent(state)}`,
+    )
+    expect(cbRes.status).toBe(303)
+
+    // 先用一次快照推送建出「已配置作息」的学期，避免手工拼 sectionTimes
+    const seedRes = await fetchWithJar(baseUrl, jar, '/api/v1/sync/snapshot', {
+      method: 'PUT',
+      body: JSON.stringify({
+        formatVersion: 1,
+        updatedBy: 'android',
+        semesters: [
+          {
+            displayName: '2026-2027 学年第 1 学期',
+            isActive: true,
+            firstWeekMonday: '2026-09-07',
+            totalWeeks: 20,
+            totalSections: 12,
+            sectionTimes: FJNU_DEFAULT_SECTION_TIMES,
+            arrangements: [
+              { name: '旧课一', dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1, 2] },
+              { name: '旧课二', dayOfWeek: 2, startSection: 3, endSection: 4, weeks: [1, 2] },
+            ],
+          },
+        ],
+      }),
+    })
+    expect(seedRes.status).toBe(200)
+
+    const semesters = (await (
+      await fetchWithJar(baseUrl, jar, '/api/v1/semesters')
+    ).json()) as Array<{ id: number }>
+    const semesterId = semesters[0].id
+
+    const listNames = async (): Promise<string[]> => {
+      const rows = (await (
+        await fetchWithJar(baseUrl, jar, `/api/v1/semesters/${semesterId}/courses`)
+      ).json()) as Array<{ name: string }>
+      return rows.map((row) => row.name)
+    }
+    expect(await listNames()).toEqual(['旧课一', '旧课二'])
+
+    const replace = (drafts: unknown[]): Promise<Response> =>
+      fetchWithJar(baseUrl, jar, `/api/v1/semesters/${semesterId}/courses/batch-replace`, {
+        method: 'POST',
+        body: JSON.stringify({ drafts }),
+      })
+
+    // 1. 合法批次：整体替换
+    const okRes = await replace([
+      { name: '数据结构', dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1, 2, 3] },
+      { name: '大学英语', dayOfWeek: 3, startSection: 5, endSection: 6, weeks: [2, 3] },
+      { name: '操作系统', dayOfWeek: 5, startSection: 9, endSection: 10, weeks: [4] },
+    ])
+    expect(okRes.status).toBe(200)
+    const okBody = (await okRes.json()) as { replaced: number; courses: Array<{ name: string }> }
+    expect(okBody.replaced).toBe(3)
+    expect(okBody.courses.map((course) => course.name)).toEqual(['数据结构', '大学英语', '操作系统'])
+
+    // 2. 批次里有一条周次超出学期总周数（zod 允许 ≤60，学期只有 20 周）：
+    //    整体拒绝，且旧课表（上一步写入的 3 门）原样保留
+    const invalidRes = await replace([
+      { name: '合法课', dayOfWeek: 2, startSection: 1, endSection: 2, weeks: [1] },
+      { name: '越界周次课', dayOfWeek: 3, startSection: 1, endSection: 2, weeks: [21] },
+    ])
+    expect(invalidRes.status).toBe(400)
+    const invalidBody = (await invalidRes.json()) as { error: string }
+    expect(invalidBody.error).toContain('校验未通过')
+    expect(await listNames()).toEqual(['数据结构', '大学英语', '操作系统'])
+
+    // 3. 空批次被 schema 拒绝，不会把学期清空
+    const emptyRes = await replace([])
+    expect(emptyRes.status).toBe(400)
+    expect(await listNames()).toEqual(['数据结构', '大学英语', '操作系统'])
+  })
+
   it('normalizes fallback cdn-auth issuer to canonical primary issuer and emits shared __Secure cookie domain', () => {
     const config = loadServerConfig({
       NODE_ENV: 'production',

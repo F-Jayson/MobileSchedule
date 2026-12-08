@@ -314,6 +314,71 @@ export class ScheduleRepository {
     return removed
   }
 
+  /**
+   * 用一批课程整体替换某学期的课程表（覆盖导入）。
+   *
+   * 先对全部条目做校验，任一条不合法就在动数据之前抛出；校验通过后在同一事务里
+   * 清空旧课程与旧导入批次、再逐条写入。这样「覆盖导入」不再出现「已经清空、
+   * 却只写进去一半」的中间状态。
+   */
+  replaceSemesterCourses(semesterId: number, drafts: ArrangementDraft[]): CourseArrangement[] {
+    const semester = this.getSemester(semesterId)
+    if (!semester) throw new Error(`学期不存在: ${semesterId}`)
+    const config = semester.config
+    if (!config) throw new Error('学期尚未完成基础配置')
+
+    const issues: string[] = []
+    drafts.forEach((draft, index) => {
+      const found = validateArrangement(config, draft)
+      if (found.length > 0) {
+        issues.push(`第 ${index + 1} 条（${draft.name?.trim() || '未命名'}）：${found.map((i) => i.code).join(', ')}`)
+      }
+    })
+    if (issues.length > 0) {
+      throw new Error(`课程批量写入校验未通过：${issues.join('；')}`)
+    }
+
+    const normalized = drafts.map((draft) => ({
+      draft,
+      weeks: Array.from(new Set(draft.weeks)).sort((a, b) => a - b),
+    }))
+
+    this.db.transaction(() => {
+      this.db.run('DELETE FROM courses WHERE semester_id = ?', [semesterId])
+      this.db.run('DELETE FROM import_batches WHERE semester_id = ?', [semesterId])
+      this.db.run('DELETE FROM source_bindings WHERE semester_id = ?', [semesterId])
+      for (const { draft, weeks } of normalized) {
+        const insert = this.db.run(
+          `
+          INSERT INTO courses (
+            name, teacher, location, day_of_week, start_section, end_section,
+            semester_id, origin_type
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'MANUAL')
+          `,
+          [
+            draft.name.trim(),
+            draft.teacher?.trim() || null,
+            draft.location?.trim() || null,
+            draft.dayOfWeek,
+            draft.startSection,
+            draft.endSection,
+            semesterId,
+          ],
+        )
+        const courseId = insert.lastInsertRowid
+        for (const week of weeks) {
+          this.db.run('INSERT INTO course_weeks (course_id, week) VALUES (?, ?)', [courseId, week])
+        }
+      }
+      this.db.run('UPDATE semester_configs SET revision = revision + 1 WHERE semester_id = ?', [
+        semesterId,
+      ])
+    })
+
+    this.changeBus.emitChange('course', semesterId)
+    return this.listSemesterCourses(semesterId)
+  }
+
   // ==================== 课程安排 CRUD ====================
 
   listSemesterCourses(semesterId: number): CourseArrangement[] {

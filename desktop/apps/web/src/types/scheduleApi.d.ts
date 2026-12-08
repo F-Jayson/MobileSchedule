@@ -56,6 +56,10 @@ export interface ScheduleWebApi {
   setActiveSemester(semesterId: number): Promise<void>
   deleteSemester(semesterId: number): Promise<void>
   clearSemesterCourses(semesterId: number): Promise<number>
+  batchReplaceCourses(
+    semesterId: number,
+    drafts: ArrangementDraft[],
+  ): Promise<{ courses: CourseArrangement[]; replaced: number }>
 
   getActiveWeek(week?: number | null, todayIso?: string): Promise<ActiveWeekBundle | null>
   getTodaySchedule(todayIso?: string, nowHm?: string): Promise<TodaySchedule>

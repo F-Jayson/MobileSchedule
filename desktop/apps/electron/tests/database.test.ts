@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { LATEST_SCHEMA_VERSION } from '@fjnu-schedule/storage'
 import { DesktopDatabase } from '../src/main/db/database.js'
 import { ScheduleChangeBus } from '../src/main/bus/scheduleChangeBus.js'
 
@@ -17,7 +18,7 @@ afterEach(() => {
 })
 
 describe('DesktopDatabase and ScheduleChangeBus', () => {
-  it('initializes schema v2, persists records across reopen, and reports healthy status', async () => {
+  it('initializes the latest schema, persists records across reopen, and reports healthy status', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fjnu-desktop-db-'))
     tempDirs.push(dir)
     const dbPath = join(dir, 'test.db')
@@ -25,7 +26,8 @@ describe('DesktopDatabase and ScheduleChangeBus', () => {
     const db = await DesktopDatabase.open(dbPath)
     try {
       expect(['better-sqlite3', 'sql.js']).toContain(db.engine)
-      expect(db.getSchemaVersion()).toBe(2)
+      // 断言「当前最新版本」而不是写死数字：结构升级时这条测试仍然有意义
+      expect(db.getSchemaVersion()).toBe(LATEST_SCHEMA_VERSION)
       expect(db.countSemesters()).toBe(0)
 
       const insert = db.run('INSERT INTO semesters (display_name) VALUES (?)', [
@@ -36,7 +38,7 @@ describe('DesktopDatabase and ScheduleChangeBus', () => {
 
       const health = db.healthCheck()
       expect(health.ok).toBe(true)
-      expect(health.schemaVersion).toBe(2)
+      expect(health.schemaVersion).toBe(LATEST_SCHEMA_VERSION)
     } finally {
       db.close()
     }

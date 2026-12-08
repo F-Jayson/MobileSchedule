@@ -23,6 +23,8 @@ import { useScheduleStore } from '../stores/scheduleStore'
 import { useAppStore } from '../stores/appStore'
 
 const WEEKDAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
+/** 班级搜索结果上限；达到上限时界面提示用户细化关键字，避免「静默截断」。 */
+const CLASS_SEARCH_LIMIT = 80
 
 export function ImportPage() {
   const { semesters, activeWeek, refreshAll } = useScheduleStore()
@@ -53,6 +55,7 @@ export function ImportPage() {
   const [selectedCollege, setSelectedCollege] = useState('ALL')
   const [classKeyword, setClassKeyword] = useState('')
   const [classResults, setClassResults] = useState<ClassTimetableSummary[]>([])
+  const [classResultsTruncated, setClassResultsTruncated] = useState(false)
 
   const [preview, setPreview] = useState<ImportPreviewSummary | null>(null)
   const [receipt, setReceipt] = useState<ImportCommitReceipt | null>(null)
@@ -83,17 +86,34 @@ export function ImportPage() {
   useEffect(() => {
     if (!archiveInfo) {
       setClassResults([])
+      setClassResultsTruncated(false)
       return
     }
-    window.scheduleApi
-      ?.searchClassJsonl({
-        keyword: classKeyword,
-        college: selectedCollege,
-        onlyWithCourses: true,
-        limit: 80,
-      })
-      .then((rows) => setClassResults(rows))
-      .catch(() => setClassResults([]))
+    let cancelled = false
+    // 逐键请求会打满接口，且响应乱序时旧结果会覆盖新结果：250ms 防抖 + cancelled 守卫。
+    const timer = window.setTimeout(() => {
+      window.scheduleApi
+        ?.searchClassJsonl({
+          keyword: classKeyword,
+          college: selectedCollege,
+          onlyWithCourses: true,
+          limit: CLASS_SEARCH_LIMIT,
+        })
+        .then((rows) => {
+          if (cancelled) return
+          setClassResults(rows)
+          setClassResultsTruncated(rows.length >= CLASS_SEARCH_LIMIT)
+        })
+        .catch(() => {
+          if (cancelled) return
+          setClassResults([])
+          setClassResultsTruncated(false)
+        })
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [archiveInfo, classKeyword, selectedCollege])
 
   const handlePickClassJsonl = async () => {
@@ -392,6 +412,11 @@ export function ImportPage() {
                   </div>
                 )}
               </div>
+              {classResultsTruncated && (
+                <div className="mt-2 text-[11px] text-amber-600 dark:text-amber-400">
+                  结果较多，仅显示前 {CLASS_SEARCH_LIMIT} 个班级，请输入更精确的关键字或选择学院缩小范围。
+                </div>
+              )}
             </>
           )}
         </section>

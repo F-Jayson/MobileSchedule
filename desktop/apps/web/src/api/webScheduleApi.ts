@@ -39,10 +39,17 @@ export class ApiError extends Error {
 }
 
 export const ORIGIN_NETWORK_ERROR_EVENT = 'fjnu:origin-network-error'
+/** 任意接口返回 401 时广播；壳层据此清空已登录态并引导重新登录。 */
+export const SESSION_EXPIRED_EVENT = 'fjnu:session-expired'
 
 function notifyOriginNetworkError(reason: string): void {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(ORIGIN_NETWORK_ERROR_EVENT, { detail: { reason } }))
+}
+
+function notifySessionExpired(path: string, message: string): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { path, message } }))
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -77,6 +84,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       typeof parsed === 'object' && parsed !== null && 'error' in parsed
         ? String((parsed as { error: unknown }).error)
         : `请求失败（HTTP ${res.status}）`
+    // 401 统一在这里收敛：各面板不再各自展示后端原文，壳层收到事件后回到登录门禁。
+    if (res.status === 401) {
+      notifySessionExpired(path, message)
+    }
     throw new ApiError(res.status, message)
   }
   return parsed as T
@@ -421,6 +432,18 @@ export function createWebScheduleApi(): ScheduleWebApi & {
       )
       emitChange('course', semesterId)
       return removed
+    },
+
+    async batchReplaceCourses(semesterId, drafts) {
+      const res = await requestJson<ReturnType<ScheduleWebApi['batchReplaceCourses']> extends Promise<infer R> ? R : never>(
+        `/api/v1/semesters/${semesterId}/courses/batch-replace`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ drafts }),
+        },
+      )
+      emitChange('course', semesterId)
+      return res
     },
 
     getActiveWeek: (week, todayIso) =>

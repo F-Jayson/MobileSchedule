@@ -43,7 +43,12 @@ import { SettingsPage } from '@renderer/pages/SettingsPage'
 import { SchoolSchedulePage } from '@renderer/pages/SchoolSchedulePage'
 import { RoomSchedulePage } from '@renderer/pages/RoomSchedulePage'
 import { ForecastSchedulePage } from '@renderer/pages/ForecastSchedulePage'
-import { ORIGIN_NETWORK_ERROR_EVENT, webAuthApi, webSyncApi } from './api/webScheduleApi'
+import {
+  ORIGIN_NETWORK_ERROR_EVENT,
+  SESSION_EXPIRED_EVENT,
+  webAuthApi,
+  webSyncApi,
+} from './api/webScheduleApi'
 import { WebComparePage } from './components/WebComparePage'
 import { WebAccountHubSection } from './components/WebAccountHubSection'
 import { WebAdminConsole } from './components/WebAdminConsole'
@@ -182,6 +187,7 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const [gateShareOpen, setGateShareOpen] = useState(() => readInitialTab() === 'import')
   const lastRevisionRef = useRef<number | null>(null)
   const failoverProbeInFlightRef = useRef(false)
+  const sessionExpiredHandledRef = useRef(false)
 
   const isAdminRoute = readIsAdminRoute(pathname)
 
@@ -366,6 +372,22 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     window.addEventListener(ORIGIN_NETWORK_ERROR_EVENT, handleOriginError)
     return () => window.removeEventListener(ORIGIN_NETWORK_ERROR_EVENT, handleOriginError)
   }, [authStatus])
+
+  // 会话过期（任一接口 401）时统一收敛：提示一次并重新拉取登录态，
+  // 让界面回到登录门禁，而不是停在各面板的后端错误原文上。
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      if (sessionExpiredHandledRef.current) return
+      sessionExpiredHandledRef.current = true
+      setAuthNotice('登录状态已失效，请重新登录后继续操作。')
+      void loadAuthState()
+      window.setTimeout(() => {
+        sessionExpiredHandledRef.current = false
+      }, 3000)
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+  }, [loadAuthState])
 
   const handleOidcLogin = async (forcedChannel?: 'primary' | 'cdn') => {
     if (loginProbing) return

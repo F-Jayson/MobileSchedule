@@ -1168,6 +1168,32 @@ export function createApiRouter(options: {
     res.json({ removed })
   })
 
+  /**
+   * 覆盖导入：用一个请求把整学期的课程表整体替换掉。
+   *
+   * Web 端原先「先 clear-courses、再逐条 createCourse」，中途任何一次失败都会留下
+   * 学期被清空或只导入一半的状态。这里在服务端单事务内完成校验、清空与写入，
+   * 失败时既有课程不受影响。
+   */
+  router.post('/semesters/:semesterId/courses/batch-replace', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const semesterId = PositiveIdSchema.parse(req.params.semesterId)
+    const { drafts } = z
+      .object({ drafts: z.array(ArrangementDraftSchema).min(1).max(500) })
+      .parse(req.body)
+    try {
+      const courses = ws.repository.replaceSemesterCourses(semesterId, drafts)
+      res.json({ courses, replaced: courses.length })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (/校验未通过|学期不存在|尚未完成基础配置/.test(message)) {
+        res.status(400).json({ error: message })
+        return
+      }
+      throw error
+    }
+  })
+
   // ---- 有效周课表 / 今日课程 ----
   router.get('/schedule/active-week', requireAuth, async (req, res) => {
     const ws = await getUserWorkspace(req)

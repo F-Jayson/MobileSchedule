@@ -516,23 +516,29 @@ export function WebScheduleShareImportCard({
         semesterId = target
       }
 
-      if (importMode === 'replace') {
-        await api.clearSemesterCourses(semesterId)
-      }
+      const drafts = sortedCourses.map((course) => ({
+        name: course.name,
+        teacher: course.teacher ?? null,
+        location: course.location ?? null,
+        dayOfWeek: course.dayOfWeek,
+        startSection: course.startSection,
+        endSection: course.endSection,
+        weeks: [...course.weeks],
+      }))
 
       let done = 0
-      for (const course of sortedCourses) {
-        await api.createCourse(semesterId, {
-          name: course.name,
-          teacher: course.teacher ?? null,
-          location: course.location ?? null,
-          dayOfWeek: course.dayOfWeek,
-          startSection: course.startSection,
-          endSection: course.endSection,
-          weeks: [...course.weeks],
-        })
-        done += 1
-        setProgress({ done, total: preview.courses.length })
+      if (importMode === 'replace') {
+        // 覆盖导入走单请求单事务：服务端先整体校验再清空重建，
+        // 中途失败时旧课表保持原样，不会出现「清空了却只写一半」。
+        const replaced = await api.batchReplaceCourses(semesterId, drafts)
+        done = replaced.replaced
+        setProgress({ done, total: drafts.length })
+      } else {
+        for (const draft of drafts) {
+          await api.createCourse(semesterId, draft)
+          done += 1
+          setProgress({ done, total: drafts.length })
+        }
       }
 
       await refreshAll(null)
