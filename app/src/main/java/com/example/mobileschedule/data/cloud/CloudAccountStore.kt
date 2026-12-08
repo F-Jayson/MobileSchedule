@@ -66,6 +66,15 @@ open class CloudAccountStore private constructor(
         mutableConfig.value = readConfig()
     }
 
+    /** 持久化云端同步方向（默认 [CloudSyncMode.MOBILE_TO_WEB]）。 */
+    fun saveSyncMode(mode: CloudSyncMode) {
+        prefs?.edit()?.putString(KEY_SYNC_MODE, mode.wireValue)?.apply()
+        if (prefs == null) {
+            memoryConfig = readConfig().copy(syncMode = mode)
+        }
+        mutableConfig.value = readConfig()
+    }
+
     fun updateSyncCursor(revision: Long, contentHash: String, updatedBy: String, syncedAt: Long = System.currentTimeMillis()) {
         prefs?.edit()
             ?.putLong(KEY_LAST_SYNCED_REVISION, revision)
@@ -140,6 +149,7 @@ open class CloudAccountStore private constructor(
             lastSyncedHash = p.getString(KEY_LAST_SYNCED_HASH, "").orEmpty(),
             lastSyncedAt = p.getLong(KEY_LAST_SYNCED_AT, 0L),
             lastSyncedBy = p.getString(KEY_LAST_SYNCED_BY, "").orEmpty(),
+            syncMode = CloudSyncMode.fromWire(p.getString(KEY_SYNC_MODE, null)),
         )
     }
 
@@ -155,6 +165,7 @@ open class CloudAccountStore private constructor(
         private const val KEY_USER_EMAIL = "user_email"
         private const val KEY_USER_ROLE = "user_role"
         private const val KEY_AUTO_SYNC = "auto_sync_enabled"
+        private const val KEY_SYNC_MODE = "cloud_sync_mode"
         private const val KEY_LAST_SYNCED_REVISION = "last_synced_revision"
         private const val KEY_LAST_SYNCED_HASH = "last_synced_hash"
         private const val KEY_LAST_SYNCED_AT = "last_synced_at"

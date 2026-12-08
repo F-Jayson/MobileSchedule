@@ -1,6 +1,16 @@
 import { z } from 'zod'
-import type { ForecastSourceInfo } from '../campus/forecastSchedule.js'
+import type {
+  ClassArchiveTermsOverview,
+  ForecastSourceInfo,
+  ForecastTermTarget,
+} from '../campus/forecastSchedule.js'
 import type { RoomIndexOverview } from '../campus/roomSchedule.js'
+
+export type {
+  ClassArchiveTermSummary,
+  ClassArchiveTermsOverview,
+  ForecastTermTarget,
+} from '../campus/forecastSchedule.js'
 
 export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期必须为 YYYY-MM-DD 格式')
 export const TimeHmSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间必须为 HH:mm 格式')
@@ -400,6 +410,16 @@ export interface RuntimeCapabilities {
   canManageCampusArchive: boolean
 }
 
+/**
+ * 云端同步方向：
+ * - MOBILE_TO_WEB（默认，推荐）：手机端为唯一权威来源，网页端仅展示；
+ * - WEB_TO_MOBILE：网页端为权威来源，手机端仅拉取；
+ * - BIDIRECTIONAL：两端按 revision/contentHash 双向覆盖式同步。
+ */
+export type CloudSyncMode = 'MOBILE_TO_WEB' | 'WEB_TO_MOBILE' | 'BIDIRECTIONAL'
+
+export const DEFAULT_CLOUD_SYNC_MODE: CloudSyncMode = 'MOBILE_TO_WEB'
+
 export interface CloudSyncMeta {
   revision: number
   updatedAt: number
@@ -407,6 +427,8 @@ export interface CloudSyncMeta {
   contentHash: string
   semesterCount: number
   totalCourses: number
+  /** 当前云端同步方向，缺省视为 MOBILE_TO_WEB */
+  syncMode?: CloudSyncMode
 }
 
 export type ShareKeyPrivacyMode = 'BUSY_ONLY' | 'FULL_SCHEDULE'
@@ -434,6 +456,70 @@ export interface RedeemedShareSchedule {
   totalWeeks: number
   totalSections: number
   arrangements: CourseArrangement[]
+  expiresAt: number
+}
+
+// ==================== 课表分享码（SC-XXXX-XXXX-XXXX） ====================
+
+/**
+ * 课表分享快照中的单条课程安排。
+ * 仅承载分享课表所需的最小字段，不含课程待办、备注、来源绑定或任何账号标识。
+ */
+export interface SharedScheduleCourseItem {
+  name: string
+  teacher: string | null
+  location: string | null
+  dayOfWeek: number
+  startSection: number
+  endSection: number
+  weeks: number[]
+  colorIndex?: number | null
+}
+
+/**
+ * 课表分享快照：学期元数据 + 完整课程安排列表。
+ * 用于分享码创建（Android 可直接上传）与兑换后恢复课表。
+ */
+export interface SharedScheduleSnapshot {
+  semesterName: string
+  firstWeekMonday: string
+  totalWeeks: number
+  totalSections: number
+  sectionTimes: SectionTime[]
+  courses: SharedScheduleCourseItem[]
+}
+
+/** 分享码概要（列表展示用，不含明文与哈希） */
+export interface ScheduleShareSummary {
+  id: number
+  codePreview: string
+  label: string
+  semesterName: string
+  courseCount: number
+  maxUses: number | null
+  usedCount: number
+  expiresAt: number
+  revoked: boolean
+  createdAt: number
+}
+
+/** 创建响应：明文分享码只在创建时返回一次 */
+export interface ScheduleShareCreated extends ScheduleShareSummary {
+  code: string
+}
+
+/** 兑换结果：访客（可未登录）获取到的完整课表快照 */
+export interface RedeemedScheduleShare {
+  ownerLabel: string
+  ownerNickname: string
+  label: string
+  semesterName: string
+  firstWeekMonday: string
+  totalWeeks: number
+  totalSections: number
+  sectionTimes: SectionTime[]
+  courses: SharedScheduleCourseItem[]
+  createdAt: number
   expiresAt: number
 }
 
@@ -500,6 +586,10 @@ export interface AdminCampusStatus {
   snapshot: CampusSnapshotSummary
   forecastReference: ForecastSourceInfo
   auditLogs: CampusAuditLogEntry[]
+  /** 多学期全校课表库总览（活跃学期 + 各学期概要） */
+  termsOverview?: ClassArchiveTermsOverview
+  /** 可自动复用历史学期推算的前瞻目标学期列表 */
+  forecastTargets?: ForecastTermTarget[]
 }
 
 /** 对外公开的校园共享数据集发布清单（公开只读，不含服务器本地路径） */
@@ -523,6 +613,10 @@ export interface CampusManifest {
     classesWithCourses: number
     availableGrades: number[]
   }
+  /** 多学期全校课表库总览（对外脱敏，不含服务器本地路径） */
+  termsOverview?: ClassArchiveTermsOverview
+  /** 可自动复用历史学期推算的前瞻目标学期列表 */
+  forecastTargets?: ForecastTermTarget[]
 }
 
 

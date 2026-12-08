@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   FJNU_DEFAULT_SECTION_TIMES,
   formatWeekInterval,
+  laneHorizontalStyle,
+  layoutOverlappingIntervals,
 } from '@fjnu-schedule/core'
 import {
   Calendar,
@@ -41,6 +43,11 @@ interface ReadOnlyWeekGridProps {
   headerSubtitle?: string
   emptyMessage?: string
   toolbarRight?: React.ReactNode
+  /**
+   * 可选的本地视图隐藏记忆键。传入时按场景（班级/教室/前瞻条件）持久化到 localStorage，
+   * 不传则隐藏状态仅保存在当前页面内存中。
+   */
+  storageKey?: string
 }
 
 interface PositionedGridItem {
@@ -54,6 +61,9 @@ const WEEKDAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '�
 const ROW_HEIGHT = 60
 const TOTAL_SECTIONS = 12
 
+/** 只读课表本地隐藏项存储前缀（与个人课表隐藏数据相互隔离） */
+const READ_ONLY_HIDDEN_STORAGE_PREFIX = 'fjnu-schedule-ro-hidden-v1'
+
 const BADGE_CLASSES: Record<ReadOnlyBadgeTone, string> = {
   blue: 'bg-blue-600/90 text-white dark:bg-blue-500',
   emerald: 'bg-emerald-600/90 text-white dark:bg-emerald-500',
@@ -62,68 +72,31 @@ const BADGE_CLASSES: Record<ReadOnlyBadgeTone, string> = {
   slate: 'bg-slate-600/85 text-white dark:bg-slate-500',
 }
 
-/** 对同一天内时间段重叠的卡片做并排分列，避免合班/前瞻多班课程互相遮挡 */
-function layoutDayItems(
-  items: Array<{ item: ReadOnlyGridItem; isActive: boolean }>,
-): PositionedGridItem[] {
-  if (items.length === 0) return []
-  const sorted = [...items].sort(
-    (a, b) =>
-      Number(b.isActive) - Number(a.isActive) ||
-      a.item.startSection - b.item.startSection ||
-      b.item.endSection - a.item.endSection ||
-      a.item.title.localeCompare(b.item.title),
-  )
+function readStoredHiddenIds(storageKey?: string): Set<string> {
+  if (!storageKey) return new Set()
+  try {
+    const raw = window.localStorage.getItem(`${READ_ONLY_HIDDEN_STORAGE_PREFIX}:${storageKey}`)
+    if (!raw) return new Set()
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((id): id is string => typeof id === 'string'))
+  } catch {
+    return new Set()
+  }
+}
 
-  // 按节次区间划分互不重叠的连通块，每块独立分列以最大化卡片宽度
-  const clusters: Array<Array<{ item: ReadOnlyGridItem; isActive: boolean }>> = []
-  let currentCluster: Array<{ item: ReadOnlyGridItem; isActive: boolean }> = []
-  let clusterEnd = -1
-
-  for (const entry of sorted) {
-    if (currentCluster.length === 0) {
-      currentCluster = [entry]
-      clusterEnd = entry.item.endSection
-    } else if (entry.item.startSection <= clusterEnd) {
-      currentCluster.push(entry)
-      clusterEnd = Math.max(clusterEnd, entry.item.endSection)
+function writeStoredHiddenIds(storageKey: string | undefined, ids: ReadonlySet<string>): void {
+  if (!storageKey) return
+  const key = `${READ_ONLY_HIDDEN_STORAGE_PREFIX}:${storageKey}`
+  try {
+    if (ids.size === 0) {
+      window.localStorage.removeItem(key)
     } else {
-      clusters.push(currentCluster)
-      currentCluster = [entry]
-      clusterEnd = entry.item.endSection
+      window.localStorage.setItem(key, JSON.stringify(Array.from(ids)))
     }
+  } catch {
+    // localStorage 不可用（隐私模式/配额已满）时静默降级为内存状态
   }
-  if (currentCluster.length > 0) clusters.push(currentCluster)
-
-  const positioned: PositionedGridItem[] = []
-  for (const cluster of clusters) {
-    const laneEnds: number[] = []
-    const assigned: Array<{ entry: { item: ReadOnlyGridItem; isActive: boolean }; lane: number }> =
-      []
-
-    for (const entry of cluster) {
-      let lane = laneEnds.findIndex((endSec) => endSec < entry.item.startSection)
-      if (lane === -1) {
-        lane = laneEnds.length
-        laneEnds.push(entry.item.endSection)
-      } else {
-        laneEnds[lane] = entry.item.endSection
-      }
-      assigned.push({ entry, lane })
-    }
-
-    const laneCount = Math.max(1, laneEnds.length)
-    for (const { entry, lane } of assigned) {
-      positioned.push({
-        item: entry.item,
-        isActive: entry.isActive,
-        lane,
-        laneCount,
-      })
-    }
-  }
-
-  return positioned
 }
 
 function getSectionTimeRange(startSection: number, endSection: number): string {
@@ -141,49 +114,155 @@ export function ReadOnlyWeekGrid({
   headerSubtitle,
   emptyMessage = '当前筛选周次暂无排课记录',
   toolbarRight,
+  storageKey,
 }: ReadOnlyWeekGridProps) {
   const [selectedWeek, setSelectedWeek] = useState<number>(defaultWeek)
   const [showWeekend, setShowWeekend] = useState<boolean>(false)
   const [showNonCurrent, setShowNonCurrent] = useState<boolean>(false)
   const [inspectItem, setInspectItem] = useState<ReadOnlyGridItem | null>(null)
+  const [showHiddenPanel, setShowHiddenPanel] = useState<boolean>(false)
+
+  // 隐藏集合与所属存储键绑定，storageKey 变化（切换场景）时立即切换对应的隐藏集合
+  const [hiddenState, setHiddenState] = useState<{ key?: string; ids: Set<string> }>(() => ({
+    key: storageKey,
+    ids: readStoredHiddenIds(storageKey),
+  }))
+  if (hiddenState.key !== storageKey) {
+    setHiddenState({ key: storageKey, ids: readStoredHiddenIds(storageKey) })
+  }
+  const hiddenIds = hiddenState.ids
+
+  const setHiddenIds = useCallback(
+    (mutate: (prev: Set<string>) => Set<string>) => {
+      setHiddenState((prev) => {
+        const nextIds = mutate(prev.ids)
+        return nextIds === prev.ids ? prev : { key: prev.key, ids: nextIds }
+      })
+    },
+    [],
+  )
+
+  // items 切换（切换班级/教室/前瞻条件）时，丢弃不属于当前数据集的隐藏项，避免幽灵计数
+  useEffect(() => {
+    const validIds = new Set(items.map((item) => item.id))
+    setHiddenIds((prev) => {
+      if (prev.size === 0) return prev
+      let removed = false
+      const next = new Set<string>()
+      for (const id of prev) {
+        if (validIds.has(id)) next.add(id)
+        else removed = true
+      }
+      return removed ? next : prev
+    })
+  }, [items, setHiddenIds])
+
+  // 隐藏集合变化时按场景持久化（storageKey 未传入时仅保存在内存）
+  useEffect(() => {
+    writeStoredHiddenIds(hiddenState.key, hiddenState.ids)
+  }, [hiddenState])
+
+  const visibleItems = useMemo(
+    () => (hiddenIds.size === 0 ? items : items.filter((item) => !hiddenIds.has(item.id))),
+    [items, hiddenIds],
+  )
+
+  const hiddenItems = useMemo(
+    () =>
+      hiddenIds.size === 0 ? [] : items.filter((item) => hiddenIds.has(item.id)),
+    [items, hiddenIds],
+  )
+
+  useEffect(() => {
+    if (hiddenItems.length === 0) setShowHiddenPanel(false)
+  }, [hiddenItems.length])
 
   const effectiveMaxWeek = useMemo(() => {
     let m = Math.max(18, maxWeek)
-    for (const item of items) {
+    for (const item of visibleItems) {
       for (const w of item.weeks) {
         if (w > m) m = w
       }
     }
     return Math.min(30, m)
-  }, [items, maxWeek])
+  }, [visibleItems, maxWeek])
 
   const hasWeekendItems = useMemo(
-    () => items.some((i) => i.dayOfWeek === 6 || i.dayOfWeek === 7),
-    [items],
+    () => visibleItems.some((i) => i.dayOfWeek === 6 || i.dayOfWeek === 7),
+    [visibleItems],
   )
   const days = showWeekend || hasWeekendItems ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5]
   const sections = useMemo(() => Array.from({ length: TOTAL_SECTIONS }, (_, i) => i + 1), [])
   const totalHeight = sections.length * ROW_HEIGHT
 
   const visibleCount = useMemo(() => {
-    if (selectedWeek === 0) return items.length
-    return items.filter((item) => item.weeks.includes(selectedWeek)).length
-  }, [items, selectedWeek])
+    if (selectedWeek === 0) return visibleItems.length
+    return visibleItems.filter((item) => item.weeks.includes(selectedWeek)).length
+  }, [visibleItems, selectedWeek])
 
+  // 同日重叠课程做连通块分列：同时间段的课程并排展示且互不遮挡
   const dayColumns = useMemo(() => {
     const map = new Map<number, PositionedGridItem[]>()
     for (const day of days) {
-      const dayItems = items
+      const entries = visibleItems
         .filter((i) => i.dayOfWeek === day)
         .map((item) => ({
           item,
           isActive: selectedWeek === 0 ? true : item.weeks.includes(selectedWeek),
         }))
         .filter((entry) => entry.isActive || showNonCurrent)
-      map.set(day, layoutDayItems(dayItems))
+
+      const placements = layoutOverlappingIntervals(
+        entries.map((entry) => ({
+          entry,
+          startSection: entry.item.startSection,
+          endSection: entry.item.endSection,
+          isActive: entry.isActive,
+        })),
+      )
+
+      map.set(
+        day,
+        placements.map((placement) => ({
+          item: placement.item.entry.item,
+          isActive: placement.item.entry.isActive,
+          lane: placement.lane,
+          laneCount: placement.laneCount,
+        })),
+      )
     }
     return map
-  }, [days, items, selectedWeek, showNonCurrent])
+  }, [days, visibleItems, selectedWeek, showNonCurrent])
+
+  const hideItem = useCallback(
+    (item: ReadOnlyGridItem) => {
+      setHiddenIds((prev) => {
+        if (prev.has(item.id)) return prev
+        const next = new Set(prev)
+        next.add(item.id)
+        return next
+      })
+      setInspectItem(null)
+    },
+    [setHiddenIds],
+  )
+
+  const unhideItem = useCallback(
+    (id: string) => {
+      setHiddenIds((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    },
+    [setHiddenIds],
+  )
+
+  const unhideAll = useCallback(() => {
+    setHiddenIds((prev) => (prev.size === 0 ? prev : new Set()))
+    setShowHiddenPanel(false)
+  }, [setHiddenIds])
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
@@ -278,6 +357,83 @@ export function ReadOnlyWeekGrid({
             </button>
           )}
 
+          {/* 已隐藏项恢复入口 */}
+          {hiddenItems.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowHiddenPanel((v) => !v)}
+                title="查看并恢复在当前视图中隐藏的排课"
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  showHiddenPanel
+                    ? 'border-amber-400 bg-amber-100 text-amber-800 dark:border-amber-600 dark:bg-amber-900/60 dark:text-amber-200'
+                    : 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                }`}
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+                已隐藏 {hiddenItems.length} 门
+              </button>
+
+              {showHiddenPanel && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowHiddenPanel(false)} />
+                  <div className="fixed right-4 top-24 z-50 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        当前视图已隐藏（{hiddenItems.length}）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowHiddenPanel(false)}
+                        className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="max-h-72 space-y-1.5 overflow-y-auto p-2">
+                      {hiddenItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-start justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/50"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                              {item.title}
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              {WEEKDAY_NAMES[item.dayOfWeek] ?? '未知'} 第{item.startSection}-
+                              {item.endSection} 节
+                              {item.subtitle ? ` · ${item.subtitle}` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => unhideItem(item.id)}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-1.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                          >
+                            <Eye className="h-3 w-3" />
+                            恢复显示
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="border-t border-slate-200 p-2 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={unhideAll}
+                        className="w-full rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
+                      >
+                        全部恢复
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {toolbarRight}
         </div>
       </div>
@@ -361,8 +517,8 @@ export function ReadOnlyWeekGrid({
                   )
                   const top = (clampedStart - 1) * ROW_HEIGHT + 2
                   const height = (clampedEnd - clampedStart + 1) * ROW_HEIGHT - 4
-                  const leftPct = (lane / laneCount) * 100
-                  const widthPct = 100 / laneCount
+                  const horizontal = laneHorizontalStyle(lane, laneCount)
+                  const stacked = laneCount >= 2
                   const color = resolveCourseColor(item.title, [])
                   const toneClass = BADGE_CLASSES[item.badgeTone ?? 'blue']
 
@@ -371,13 +527,11 @@ export function ReadOnlyWeekGrid({
                       key={item.id}
                       type="button"
                       onClick={() => setInspectItem(item)}
-                      style={{
-                        top,
-                        height,
-                        left: `calc(${leftPct}% + 2px)`,
-                        width: `calc(${widthPct}% - 4px)`,
-                      }}
-                      className={`group absolute flex flex-col justify-between overflow-hidden rounded-xl border p-1.5 text-left transition-all hover:z-30 hover:shadow-md ${
+                      title={`${item.title}${item.subtitle ? ` · ${item.subtitle}` : ''}`}
+                      style={{ top, height, ...horizontal }}
+                      className={`group absolute flex flex-col justify-between overflow-hidden border text-left transition-all hover:z-30 hover:shadow-md ${
+                        stacked ? 'rounded-lg p-1' : 'rounded-xl p-1.5'
+                      } ${
                         !isActive
                           ? 'z-10 border-dashed border-slate-300 bg-slate-100/75 text-slate-500 opacity-65 hover:opacity-100 dark:border-slate-700 dark:bg-slate-800/65 dark:text-slate-400'
                           : item.dimmed
@@ -386,16 +540,20 @@ export function ReadOnlyWeekGrid({
                       }`}
                     >
                       <div className="min-w-0">
-                        {item.badgeText && laneCount <= 2 && (
+                        {item.badgeText && (!stacked || laneCount <= 2) && (
                           <div className="mb-0.5 flex items-center">
                             <span
-                              className={`inline-block max-w-full truncate rounded px-1.5 py-0.5 text-[9px] font-semibold leading-none ${toneClass}`}
+                              className={`inline-block max-w-full truncate rounded px-1 py-0.5 text-[9px] font-semibold leading-none ${toneClass}`}
                             >
                               {item.badgeText}
                             </span>
                           </div>
                         )}
-                        <div className="line-clamp-2 text-[11px] font-semibold leading-snug">
+                        <div
+                          className={`line-clamp-2 font-semibold leading-snug ${
+                            stacked ? 'text-[10px]' : 'text-[11px]'
+                          }`}
+                        >
                           {!isActive ? '[非本周] ' : ''}
                           {item.title}
                         </div>
@@ -413,7 +571,7 @@ export function ReadOnlyWeekGrid({
                             <span className="truncate">{item.secondaryText}</span>
                           </div>
                         )}
-                        {selectedWeek === 0 && (
+                        {selectedWeek === 0 && !stacked && (
                           <div className="truncate text-[9px] opacity-75">
                             {formatWeekInterval(item.weeks)}
                           </div>
@@ -510,6 +668,26 @@ export function ReadOnlyWeekGrid({
                   ))}
                 </div>
               )}
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => hideItem(inspectItem)}
+                title="仅隐藏当前视图中的这条排课，不修改任何数据"
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+                在当前视图隐藏
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectItem(null)}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                关闭
+              </button>
             </div>
           </div>
         </div>

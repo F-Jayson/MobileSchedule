@@ -7,13 +7,19 @@ import type {
   CampusManifest,
   CampusSnapshot,
   ClassArchiveLoadInfo,
+  ClassArchiveTermsOverview,
   CloudHistorySnapshotItem,
   CloudSyncMeta,
+  CloudSyncMode,
   ForecastSourceInfo,
+  ForecastTermTarget,
+  RedeemedScheduleShare,
   RedeemedShareSchedule,
   RuntimeCapabilities,
   ScheduleChangeEvent,
   ScheduleChangeTopic,
+  ScheduleShareCreated,
+  ScheduleShareSummary,
   ShareKeyCreated,
   ShareKeyPrivacyMode,
   ShareKeySummary,
@@ -122,6 +128,13 @@ export const webSyncApi = {
   getMeta(): Promise<CloudSyncMeta> {
     return requestJson<CloudSyncMeta>('/api/v1/sync/meta')
   },
+  /** 更新云端同步方向（MOBILE_TO_WEB 默认 / WEB_TO_MOBILE / BIDIRECTIONAL） */
+  updateSyncMode(syncMode: CloudSyncMode): Promise<CloudSyncMeta> {
+    return requestJson<CloudSyncMeta>('/api/v1/sync/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ syncMode }),
+    })
+  },
 }
 
 export const webAccountApi = {
@@ -141,6 +154,33 @@ export const webAccountApi = {
   },
   revokeShareKey(shareKeyId: number): Promise<{ ok: boolean }> {
     return requestJson(`/api/v1/share-keys/${shareKeyId}`, { method: 'DELETE' })
+  },
+  /** 课表分享码（SC-XXXX-XXXX-XXXX）：列出我创建的分享码 */
+  listScheduleShares(): Promise<ScheduleShareSummary[]> {
+    return requestJson<ScheduleShareSummary[]>('/api/v1/schedule-shares')
+  },
+  /** 课表分享码：把当前云端学期生成为一次性明文分享码（明文仅返回一次） */
+  createScheduleShare(input: {
+    semesterId?: number
+    label?: string
+    ttlMinutes: number
+    maxUses?: number | null
+  }): Promise<ScheduleShareCreated> {
+    return requestJson<ScheduleShareCreated>('/api/v1/schedule-shares', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+  /** 课表分享码：一键作废（分享码立即失效） */
+  revokeScheduleShare(shareId: number): Promise<{ ok: boolean }> {
+    return requestJson(`/api/v1/schedule-shares/${shareId}`, { method: 'DELETE' })
+  },
+  /** 课表分享码：兑换并预览他人课表（公开接口，未登录亦可用） */
+  redeemScheduleShare(code: string): Promise<RedeemedScheduleShare> {
+    return requestJson<RedeemedScheduleShare>('/api/v1/schedule-shares/redeem', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    })
   },
   redeemShareKey(key: string): Promise<RedeemedShareSchedule> {
     return requestJson<RedeemedShareSchedule>('/api/v1/compare/redeem', {
@@ -259,6 +299,33 @@ export const webAdminApi = {
     return requestJson<AdminCampusStatus>('/api/v1/admin/campus/forecast-reference', {
       method: 'DELETE',
     })
+  },
+  /** 上传（或覆盖）单个学期的全校课表档案到多学期课表库 */
+  upsertCampusTerm(input: {
+    rawText: string
+    sourceName?: string
+    yearStart?: number
+    term?: 1 | 2
+    setAsActive?: boolean
+  }): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>('/api/v1/admin/campus/terms', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+  /** 将指定学期设为当前默认活跃学期 */
+  activateCampusTerm(termKey: string): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>(
+      `/api/v1/admin/campus/terms/${encodeURIComponent(termKey)}/activate`,
+      { method: 'POST' },
+    )
+  },
+  /** 从多学期课表库中删除指定学期 */
+  deleteCampusTerm(termKey: string): Promise<AdminCampusStatus> {
+    return requestJson<AdminCampusStatus>(
+      `/api/v1/admin/campus/terms/${encodeURIComponent(termKey)}`,
+      { method: 'DELETE' },
+    )
   },
   listAuditLogs(limit?: number): Promise<CampusAuditLogEntry[]> {
     return requestJson<CampusAuditLogEntry[]>(
@@ -553,24 +620,33 @@ export function createWebScheduleApi(): ScheduleWebApi & {
         body: JSON.stringify({ rawText: picked.text, sourceName: picked.name }),
       })
     },
-    getClassJsonlInfo: () => requestJson('/api/v1/campus/class-archive/info'),
-    searchClassJsonl: (options) =>
-      requestJson(`/api/v1/campus/class-archive/search${buildQuery(options ?? {})}`),
-    prepareClassJsonlPreview: (semesterId, classKey) =>
+    getClassJsonlInfo: (termKey) =>
+      requestJson(`/api/v1/campus/class-archive/info${buildQuery({ termKey })}`),
+    searchClassJsonl: (options) => {
+      const { termKey, ...rest } = options ?? {}
+      return requestJson(`/api/v1/campus/class-archive/search${buildQuery({ ...rest, termKey })}`)
+    },
+    prepareClassJsonlPreview: (semesterId, classKey, termKey) =>
       requestJson('/api/v1/import/class-jsonl', {
         method: 'POST',
-        body: JSON.stringify({ semesterId, classKey }),
+        body: JSON.stringify({ semesterId, classKey, termKey }),
       }),
-    getSchoolClassSchedule: (classKey) =>
-      requestJson(`/api/v1/campus/school-schedule/${encodeURIComponent(classKey)}`),
+    getSchoolClassSchedule: (classKey, termKey) =>
+      requestJson(
+        `/api/v1/campus/school-schedule/${encodeURIComponent(classKey)}${buildQuery({ termKey })}`,
+      ),
 
-    getRoomIndexOverview: () => requestJson('/api/v1/campus/rooms/overview'),
-    listIndexedRooms: (options) =>
-      requestJson(`/api/v1/campus/rooms${buildQuery(options ?? {})}`),
-    getRoomScheduleDetail: (roomName) =>
-      requestJson(`/api/v1/campus/rooms/detail${buildQuery({ roomName })}`),
+    getRoomIndexOverview: (termKey) =>
+      requestJson(`/api/v1/campus/rooms/overview${buildQuery({ termKey })}`),
+    listIndexedRooms: (options) => {
+      const { termKey, ...rest } = options ?? {}
+      return requestJson(`/api/v1/campus/rooms${buildQuery({ ...rest, termKey })}`)
+    },
+    getRoomScheduleDetail: (roomName, termKey) =>
+      requestJson(`/api/v1/campus/rooms/detail${buildQuery({ roomName, termKey })}`),
 
-    getForecastSourceInfo: () => requestJson('/api/v1/campus/forecast/info'),
+    getForecastSourceInfo: (termKey) =>
+      requestJson(`/api/v1/campus/forecast/info${buildQuery({ termKey })}`),
     async pickForecastReferenceJsonlFile(): Promise<ForecastSourceInfo | null> {
       const picked = await pickLocalTextFile('.jsonl,.json,.txt')
       if (!picked) return null
@@ -581,12 +657,19 @@ export function createWebScheduleApi(): ScheduleWebApi & {
     },
     clearForecastReferenceArchive: () =>
       requestJson('/api/v1/campus/forecast/reference', { method: 'DELETE' }),
-    getForecastOptions: () => requestJson('/api/v1/campus/forecast/options'),
+    getForecastOptions: (termKey) =>
+      requestJson(`/api/v1/campus/forecast/options${buildQuery({ termKey })}`),
     computeForecastSchedule: (params) =>
       requestJson('/api/v1/campus/forecast/compute', {
         method: 'POST',
         body: JSON.stringify(params),
       }),
+
+    listCampusTerms: () => requestJson<ClassArchiveTermsOverview>('/api/v1/campus/terms'),
+    getForecastTermTargets: (horizonSemesters) =>
+      requestJson<ForecastTermTarget[]>(
+        `/api/v1/campus/forecast/targets${buildQuery({ horizon: horizonSemesters })}`,
+      ),
 
     getDesktopPreferences: () => requestJson('/api/v1/preferences'),
     updateDesktopPreferences: (patch) =>

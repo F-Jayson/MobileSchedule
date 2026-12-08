@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import type {
   CalendarSubscriptionStatus,
   CloudHistorySnapshotItem,
+  CloudSyncMode,
   UserSessionSummary,
 } from '@fjnu-schedule/core'
 import {
+  ArrowLeftRight,
   CalendarPlus,
   Check,
   Copy,
@@ -19,7 +21,46 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useScheduleStore } from '@renderer/stores/scheduleStore'
-import { webAccountApi } from '../api/webScheduleApi'
+import { webAccountApi, webSyncApi } from '../api/webScheduleApi'
+import { WebScheduleShareManagerCard } from './WebScheduleShareSection'
+
+interface SyncModeOption {
+  value: CloudSyncMode
+  title: string
+  description: string
+  badge?: string
+}
+
+const SYNC_MODE_OPTIONS: SyncModeOption[] = [
+  {
+    value: 'MOBILE_TO_WEB',
+    title: '仅手机 → 网页',
+    badge: '默认 · 推荐',
+    description: '手机教务导入和本地修改自动同步到网页展示；网页端改动不会覆盖手机课表',
+  },
+  {
+    value: 'WEB_TO_MOBILE',
+    title: '仅网页 → 手机',
+    description: '以网页端课表为准单向同步到手机；手机本地修改不会覆盖网页',
+  },
+  {
+    value: 'BIDIRECTIONAL',
+    title: '手机 ⇄ 网页双向同步',
+    description: '两端改动按最新版本自动互相覆盖同步',
+  },
+]
+
+function syncModeLabel(mode: CloudSyncMode | null | undefined): string {
+  switch (mode) {
+    case 'WEB_TO_MOBILE':
+      return '仅网页 → 手机'
+    case 'BIDIRECTIONAL':
+      return '手机 ⇄ 网页双向同步'
+    case 'MOBILE_TO_WEB':
+    default:
+      return '仅手机 → 网页'
+  }
+}
 
 function formatTime(epochMs: number): string {
   return new Date(epochMs).toLocaleString('zh-CN', {
@@ -55,17 +96,21 @@ export function WebAccountHubSection() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [syncMode, setSyncMode] = useState<CloudSyncMode>('MOBILE_TO_WEB')
+  const [syncModeSaving, setSyncModeSaving] = useState<CloudSyncMode | null>(null)
 
   const loadAll = useCallback(async () => {
     try {
-      const [sub, snaps, sess] = await Promise.all([
+      const [sub, snaps, sess, meta] = await Promise.all([
         webAccountApi.getCalendarSubscription(),
         webAccountApi.listHistorySnapshots(),
         webAccountApi.listSessions(),
+        webSyncApi.getMeta(),
       ])
       setCalSub(sub)
       setSnapshots(snaps)
       setSessions(sess)
+      setSyncMode(meta.syncMode ?? 'MOBILE_TO_WEB')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -74,6 +119,47 @@ export function WebAccountHubSection() {
   useEffect(() => {
     void loadAll()
   }, [loadAll])
+
+  // 同步方向也可能被手机端修改：定期刷新 meta 保持一致
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void webSyncApi
+        .getMeta()
+        .then((meta) => setSyncMode(meta.syncMode ?? 'MOBILE_TO_WEB'))
+        .catch(() => {
+          // 静默忽略偶发网络抖动
+        })
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const changeSyncMode = useCallback(
+    async (next: CloudSyncMode) => {
+      if (busy || syncModeSaving) return
+      const previous = syncMode
+      if (next === previous) return
+      setSyncModeSaving(next)
+      setSyncMode(next)
+      setMessage(null)
+      setError(null)
+      try {
+        const meta = await webSyncApi.updateSyncMode(next)
+        const persisted = meta.syncMode ?? next
+        setSyncMode(persisted)
+        setMessage(`同步方向已保存为「${syncModeLabel(persisted)}」，手机端下次同步将按该方向执行`)
+        // 通知顶栏云同步胶囊即时更新方向短标签
+        window.dispatchEvent(
+          new CustomEvent('fjnu:sync-mode-updated', { detail: { meta: { ...meta, syncMode: persisted } } }),
+        )
+      } catch (err) {
+        setSyncMode(previous)
+        setError(err instanceof Error ? err.message : String(err))
+      } finally {
+        setSyncModeSaving(null)
+      }
+    },
+    [busy, syncMode, syncModeSaving],
+  )
 
   const runAction = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -101,7 +187,68 @@ export function WebAccountHubSection() {
         </div>
       )}
 
-      {/* 1. 动态个人日历订阅（Webcal ICS） */}
+      {/* 1. 云端同步方向设置（默认仅手机 → 网页） */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ArrowLeftRight className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <div>
+              <h2 className="text-base font-semibold">云端同步方向设置</h2>
+              <p className="text-xs text-slate-500">
+                控制手机课表与网页课表之间的覆盖方向，当前：
+                <span className="font-medium text-indigo-600 dark:text-indigo-400">
+                  {syncModeLabel(syncMode)}
+                </span>
+              </p>
+            </div>
+          </div>
+          {syncModeSaving && (
+            <span className="text-[11px] text-slate-500">正在保存…</span>
+          )}
+        </div>
+
+        <div className="grid gap-2 md:grid-cols-3">
+          {SYNC_MODE_OPTIONS.map((option) => {
+            const active = syncMode === option.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                disabled={busy || syncModeSaving !== null}
+                onClick={() => void changeSyncMode(option.value)}
+                aria-pressed={active}
+                className={`flex h-full flex-col gap-1.5 rounded-xl border px-3.5 py-3 text-left transition disabled:opacity-60 ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-50/80 ring-1 ring-indigo-400 dark:border-indigo-500 dark:bg-indigo-950/40'
+                    : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium">{option.title}</span>
+                  {active ? (
+                    <Check className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                  ) : null}
+                </div>
+                {option.badge && (
+                  <span className="w-fit rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                    {option.badge}
+                  </span>
+                )}
+                <span className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  {option.description}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <p className="mt-3 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          安全提示：非双向模式下不会出现“手机课表被网页覆盖”或“网页课表被手机覆盖”的意外，
+          需要跨端覆盖时请先在两端主动切换为「手机 ⇄ 网页双向同步」。
+        </p>
+      </section>
+
+      {/* 2. 动态个人日历订阅（Webcal ICS） */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -190,7 +337,10 @@ export function WebAccountHubSection() {
         )}
       </section>
 
-      {/* 2. 云端课表时光机（历史快照 & 一键回滚） */}
+      {/* 3. 课表分享码（SC-XXXX-XXXX-XXXX）生成与管理 */}
+      <WebScheduleShareManagerCard />
+
+      {/* 4. 云端课表时光机（历史快照 & 一键回滚） */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -272,7 +422,7 @@ export function WebAccountHubSection() {
         )}
       </section>
 
-      {/* 3. 多端登录会话管理 */}
+      {/* 5. 多端登录会话管理 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

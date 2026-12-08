@@ -22,6 +22,7 @@ import com.example.mobileschedule.data.calendar.SystemCalendarSyncManager
 import com.example.mobileschedule.data.cloud.CloudAccountConfig
 import com.example.mobileschedule.data.cloud.CloudAccountSyncManager
 import com.example.mobileschedule.data.cloud.CloudSyncDirection
+import com.example.mobileschedule.data.cloud.CloudSyncMode
 import com.example.mobileschedule.data.cloud.CloudSyncStatus
 import com.example.mobileschedule.data.cloud.WebDavBackupItem
 import com.example.mobileschedule.data.cloud.WebDavClient
@@ -132,15 +133,16 @@ class SettingsHomeViewModel @Inject constructor(
     suspend fun resolveWebScheduleUrl(): String =
         cloudAccountSyncManager.resolveWebScheduleUrl()
 
-    fun cloudDevLogin(serverOrigin: String) {
-        viewModelScope.launch {
-            cloudAccountSyncManager.devLogin(serverOrigin)
-        }
-    }
-
     fun syncCloudNow(direction: CloudSyncDirection = CloudSyncDirection.AUTO) {
         viewModelScope.launch {
             cloudAccountSyncManager.syncNow(direction)
+        }
+    }
+
+    /** 切换云端同步方向（默认「仅手机 → 网页」），立刻本地生效并在登录时上报服务端。 */
+    fun setCloudSyncMode(mode: CloudSyncMode) {
+        viewModelScope.launch {
+            cloudAccountSyncManager.updateSyncMode(mode)
         }
     }
 

@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   Smartphone,
   Sun,
+  Ticket,
   UserCheck,
   Users,
   X,
@@ -46,6 +47,7 @@ import { ORIGIN_NETWORK_ERROR_EVENT, webAuthApi, webSyncApi } from './api/webSch
 import { WebComparePage } from './components/WebComparePage'
 import { WebAccountHubSection } from './components/WebAccountHubSection'
 import { WebAdminConsole } from './components/WebAdminConsole'
+import { WebScheduleShareImportCard } from './components/WebScheduleShareSection'
 import {
   buildSwitchedOriginUrl,
   getSiteOrigins,
@@ -109,6 +111,22 @@ function readAuthErrorFromUrl(): string | null {
   return AUTH_ERROR_MESSAGES[code] ?? `登录失败（${code}），请重试。`
 }
 
+/** 云同步方向短标签（顶栏云同步胶囊展示） */
+function syncModeShortLabel(mode: CloudSyncMeta['syncMode']): string {
+  switch (mode) {
+    case 'WEB_TO_MOBILE':
+      return '网页→手机'
+    case 'BIDIRECTIONAL':
+      return '双向同步'
+    case 'MOBILE_TO_WEB':
+    default:
+      return '手机→网页'
+  }
+}
+
+/** 同步方向被「账号中心」修改后广播的全局事件名 */
+const SYNC_MODE_UPDATED_EVENT = 'fjnu:sync-mode-updated'
+
 const ADMIN_PATH = '/admin'
 
 /** 轻量 SPA 路径路由：判断当前路径是否属于管理端 */
@@ -159,6 +177,9 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const [loginProbing, setLoginProbing] = useState(false)
   const [failoverTargetOrigin, setFailoverTargetOrigin] = useState<string | null>(null)
   const [pathname, setPathname] = useState<string>(() => readInitialPath())
+  // 「课表导入」页顶部的课表分享码面板；以及未登录门禁页的免登录分享码入口
+  const [shareImportOpen, setShareImportOpen] = useState(true)
+  const [gateShareOpen, setGateShareOpen] = useState(() => readInitialTab() === 'import')
   const lastRevisionRef = useRef<number | null>(null)
   const failoverProbeInFlightRef = useRef(false)
 
@@ -279,6 +300,20 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     }
   }, [authStatus?.authenticated, checkCloudSync])
 
+  // 账号中心里切换同步方向后立刻刷新顶栏云同步胶囊（不依赖轮询）
+  useEffect(() => {
+    const handleSyncModeUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ meta?: CloudSyncMeta }>).detail
+      if (detail?.meta) {
+        setSyncMeta(detail.meta)
+        return
+      }
+      void checkCloudSync(false)
+    }
+    window.addEventListener(SYNC_MODE_UPDATED_EVENT, handleSyncModeUpdated)
+    return () => window.removeEventListener(SYNC_MODE_UPDATED_EVENT, handleSyncModeUpdated)
+  }, [checkCloudSync])
+
   const loadAuthState = useCallback(async () => {
     setAuthLoading(true)
     try {
@@ -398,6 +433,8 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const handleSelectTab = (tab: NavTab) => {
     setActiveTab(tab)
     setMobileMenuOpen(false)
+    // 未登录访客点击「课表导入」时，自动展开免登录分享码入口
+    if (tab === 'import') setGateShareOpen(true)
   }
 
   const goToAdminConsole = () => {
@@ -413,8 +450,8 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   }
 
   const renderLoginGate = () => (
-    <div className="flex h-full items-center justify-center overflow-y-auto p-6">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex h-full items-start justify-center overflow-y-auto p-6">
+      <div className="my-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-3">
           <div
             className="flex h-11 w-11 items-center justify-center rounded-2xl text-white shadow-sm"
@@ -524,6 +561,30 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
             </button>
           </div>
         </div>
+
+        {/* 免登录课表分享码入口：未登录访客也可完整预览同学的课表 */}
+        <div className="mt-4 rounded-xl border border-amber-200/80 bg-amber-50/60 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
+          <button
+            type="button"
+            onClick={() => setGateShareOpen((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-2 text-left text-[11px] font-medium text-amber-900 dark:text-amber-200"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Ticket className="h-3.5 w-3.5" />
+              已有同学的课表分享码？免登录直接预览课表
+            </span>
+            <span className="text-amber-700 dark:text-amber-300">{gateShareOpen ? '收起' : '展开'}</span>
+          </button>
+          {gateShareOpen && (
+            <div className="mt-3">
+              <WebScheduleShareImportCard
+                isAuthenticated={false}
+                onRequireLogin={() => void handleOidcLogin()}
+                className="bg-white dark:bg-slate-900"
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -552,7 +613,40 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
         case 'today':
           return <TodayPage />
         case 'import':
-          return <ImportPage />
+          return (
+            <div className="flex h-full flex-col overflow-hidden">
+              {/* 顶部：通过课表分享码预览 / 导入他人课表 */}
+              <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
+                <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    <Ticket className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    课表分享码（SC-XXXX-XXXX-XXXX）导入他人课表
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShareImportOpen((prev) => !prev)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    {shareImportOpen ? '收起分享码面板' : '展开分享码面板'}
+                  </button>
+                </div>
+              </div>
+              {shareImportOpen && (
+                <div className="shrink-0 overflow-y-auto border-b border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+                  <div className="mx-auto max-w-5xl">
+                    <WebScheduleShareImportCard
+                      isAuthenticated={isAuthenticated}
+                      onRequireLogin={() => void handleOidcLogin()}
+                      onViewSchedule={() => handleSelectTab('schedule')}
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <ImportPage />
+              </div>
+            </div>
+          )
         case 'tasks':
           return <TasksPage />
         case 'rooms':
@@ -1050,10 +1144,13 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
                 type="button"
                 disabled={syncRefreshing}
                 onClick={() => void checkCloudSync(true)}
-                title="点击立即同步手机端最新课表"
+                title={`同步方向：${syncModeShortLabel(syncMeta?.syncMode)}（点击立即刷新云端状态）`}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
                 <Cloud className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span className="hidden items-center gap-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 sm:inline-flex dark:bg-blue-950 dark:text-blue-300">
+                  {syncModeShortLabel(syncMeta?.syncMode)}
+                </span>
                 <span className="hidden sm:inline">
                   {syncMeta?.updatedBy === 'android'
                     ? `已与手机同步 · v${syncMeta.revision}`
@@ -1062,6 +1159,17 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
                       : '云同步就绪'}
                 </span>
                 <RefreshCw className={`h-3 w-3 ${syncRefreshing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            {activeTab !== 'import' && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('import')}
+                title="输入同学的课表分享码（SC-XXXX-XXXX-XXXX）预览并导入课表"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+              >
+                <Ticket className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">课表分享码</span>
               </button>
             )}
             {!isAuthenticated && authStatus?.oidcConfigured && (

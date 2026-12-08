@@ -4,6 +4,7 @@ import {
   parseTimeHmToMinutes,
   type CloudHistorySnapshotItem,
   type CloudSyncMeta,
+  type CloudSyncMode,
   type CourseArrangement,
 } from '@fjnu-schedule/core'
 import { z } from 'zod'
@@ -107,7 +108,18 @@ export interface CloudScheduleSnapshot {
 const META_REVISION_KEY = 'cloud_sync_revision'
 const META_UPDATED_AT_KEY = 'cloud_sync_updated_at'
 const META_UPDATED_BY_KEY = 'cloud_sync_updated_by'
+export const META_SYNC_MODE_KEY = 'cloud_sync_mode'
+export const CLOUD_SYNC_MODES = ['MOBILE_TO_WEB', 'WEB_TO_MOBILE', 'BIDIRECTIONAL'] as const
 const MAX_HISTORY_SNAPSHOTS = 12
+
+const DEFAULT_SYNC_MODE: CloudSyncMode = 'MOBILE_TO_WEB'
+
+function normalizeSyncMode(raw: unknown): CloudSyncMode {
+  const value = typeof raw === 'string' ? raw.trim().toUpperCase() : ''
+  return (CLOUD_SYNC_MODES as readonly string[]).includes(value)
+    ? (value as CloudSyncMode)
+    : DEFAULT_SYNC_MODE
+}
 
 const HISTORY_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS cloud_history_snapshots (
@@ -474,6 +486,19 @@ export class CloudSyncService {
     }
   }
 
+  getSyncMode(ws: UserWorkspace): CloudSyncMode {
+    const row = ws.db.get<{ value: string }>('SELECT value FROM schema_meta WHERE key = ?', [
+      META_SYNC_MODE_KEY,
+    ])
+    return normalizeSyncMode(row?.value)
+  }
+
+  setSyncMode(ws: UserWorkspace, mode: CloudSyncMode): CloudSyncMeta {
+    const nextMode = normalizeSyncMode(mode)
+    writeMeta(ws, META_SYNC_MODE_KEY, nextMode, Date.now())
+    return this.getMeta(ws)
+  }
+
   getMeta(ws: UserWorkspace): CloudSyncMeta {
     const snap = this.exportSnapshot(ws)
     const totalCourses = snap.semesters.reduce((acc, s) => acc + s.arrangements.length, 0)
@@ -484,6 +509,7 @@ export class CloudSyncService {
       contentHash: snap.contentHash,
       semesterCount: snap.semesters.length,
       totalCourses,
+      syncMode: this.getSyncMode(ws),
     }
   }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   BookOpen,
   Building2,
+  CalendarDays,
   CheckCircle2,
   Download,
   FileJson,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react'
 import type {
   ClassArchiveLoadInfo,
+  ClassArchiveTermsOverview,
   ClassTimetableSummary,
   ImportPreviewSummary,
   SchoolClassScheduleDetail,
@@ -28,6 +30,8 @@ export function SchoolSchedulePage() {
   const { setActiveTab } = useAppStore()
 
   const [archiveInfo, setArchiveInfo] = useState<ClassArchiveLoadInfo | null>(null)
+  const [termsOverview, setTermsOverview] = useState<ClassArchiveTermsOverview | null>(null)
+  const [selectedTermKey, setSelectedTermKey] = useState<string | null>(null)
   const [college, setCollege] = useState<string>('ALL')
   const [grade, setGrade] = useState<string>('ALL')
   const [keyword, setKeyword] = useState<string>('')
@@ -46,16 +50,46 @@ export function SchoolSchedulePage() {
   const allowLocalCampusImport =
     !isWebRuntime && (window.scheduleApi?.capabilities?.canManageCampusArchive ?? true)
 
+  const terms = useMemo(() => termsOverview?.terms ?? [], [termsOverview])
+  const selectedTerm = useMemo(
+    () => terms.find((item) => item.termKey === selectedTermKey) ?? null,
+    [terms, selectedTermKey],
+  )
+
+  /** 重新拉取多学期课表库总览，并在必要时同步当前选中学期 */
+  const refreshTerms = useCallback(async (preferTermKey?: string | null) => {
+    const api = window.scheduleApi
+    if (!api?.listCampusTerms) return null
+    const overview = await api.listCampusTerms()
+    setTermsOverview(overview)
+    setSelectedTermKey((prev) => {
+      const wanted = preferTermKey ?? prev
+      if (wanted && overview.terms.some((item) => item.termKey === wanted)) return wanted
+      if (overview.activeTermKey && overview.terms.some((t) => t.termKey === overview.activeTermKey)) {
+        return overview.activeTermKey
+      }
+      return overview.terms[0]?.termKey ?? null
+    })
+    return overview
+  }, [])
+
   const loadClasses = useCallback(
-    async (opts?: { college?: string; grade?: string; keyword?: string }) => {
+    async (opts?: {
+      college?: string
+      grade?: string
+      keyword?: string
+      termKey?: string | null
+    }) => {
       const api = window.scheduleApi
       if (!api) return
+      const termKey = opts?.termKey ?? selectedTermKey ?? undefined
       const rows = await api.searchClassJsonl({
         college: opts?.college ?? college,
         grade: opts?.grade ?? grade,
         keyword: opts?.keyword ?? keyword,
         onlyWithCourses: true,
         limit: 200,
+        ...(termKey ? { termKey } : {}),
       })
       setClasses(rows)
       setSelectedKey((prev) => {
@@ -63,15 +97,42 @@ export function SchoolSchedulePage() {
         return rows[0]?.key ?? null
       })
     },
-    [college, grade, keyword],
+    [college, grade, keyword, selectedTermKey],
   )
 
+  // 启动：并行加载多学期总览与当前活跃学期档案信息
+  useEffect(() => {
+    const api = window.scheduleApi
+    if (!api) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const overview = api.listCampusTerms ? await api.listCampusTerms() : null
+        if (cancelled) return
+        if (overview) {
+          setTermsOverview(overview)
+          const initial =
+            overview.activeTermKey && overview.terms.some((t) => t.termKey === overview.activeTermKey)
+              ? overview.activeTermKey
+              : overview.terms[0]?.termKey ?? null
+          setSelectedTermKey(initial)
+        }
+      } catch (err: unknown) {
+        if (!cancelled) setErrorMessage(err instanceof Error ? err.message : String(err))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // 选中学期变化时，重新加载该学期的档案信息
   useEffect(() => {
     const api = window.scheduleApi
     if (!api) return
     let cancelled = false
     api
-      .getClassJsonlInfo()
+      .getClassJsonlInfo(selectedTermKey ?? undefined)
       .then((info) => {
         if (cancelled) return
         setArchiveInfo(info)
@@ -82,7 +143,7 @@ export function SchoolSchedulePage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [selectedTermKey])
 
   useEffect(() => {
     if (!archiveInfo) {
@@ -92,10 +153,10 @@ export function SchoolSchedulePage() {
       return
     }
     const timer = window.setTimeout(() => {
-      void loadClasses({ college, grade, keyword })
+      void loadClasses({ college, grade, keyword, termKey: selectedTermKey })
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [archiveInfo, college, grade, keyword, loadClasses])
+  }, [archiveInfo, college, grade, keyword, selectedTermKey, loadClasses])
 
   useEffect(() => {
     const api = window.scheduleApi
@@ -106,7 +167,7 @@ export function SchoolSchedulePage() {
     let cancelled = false
     setLoading(true)
     api
-      .getSchoolClassSchedule(selectedKey)
+      .getSchoolClassSchedule(selectedKey, selectedTermKey ?? undefined)
       .then((res) => {
         if (!cancelled) {
           setDetail(res)
@@ -125,7 +186,7 @@ export function SchoolSchedulePage() {
     return () => {
       cancelled = true
     }
-  }, [selectedKey])
+  }, [selectedKey, selectedTermKey])
 
   const handlePickFile = async () => {
     const api = window.scheduleApi
@@ -135,7 +196,7 @@ export function SchoolSchedulePage() {
     try {
       const info = await api.pickClassJsonlFile()
       if (!info) return
-      setArchiveInfo(info)
+      await refreshTerms(null)
       setCollege('ALL')
       setGrade('ALL')
       setKeyword('')
@@ -145,6 +206,16 @@ export function SchoolSchedulePage() {
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
     }
+  }
+
+  const handleSelectTerm = (termKey: string) => {
+    if (termKey === selectedTermKey) return
+    setSelectedTermKey(termKey)
+    setCollege('ALL')
+    setGrade('ALL')
+    setKeyword('')
+    setSelectedKey(null)
+    setDetail(null)
   }
 
   const handlePrepareImport = async () => {
@@ -157,7 +228,11 @@ export function SchoolSchedulePage() {
     setErrorMessage(null)
     setStatusMessage(null)
     try {
-      const preview = await api.prepareClassJsonlPreview(activeSemester.id, detail.summary.key)
+      const preview = await api.prepareClassJsonlPreview(
+        activeSemester.id,
+        detail.summary.key,
+        selectedTermKey ?? undefined,
+      )
       setPendingPreview(preview)
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : String(err))
@@ -225,6 +300,11 @@ export function SchoolSchedulePage() {
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 全校课表浏览器
               </h2>
+              {selectedTerm && (
+                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                  {selectedTerm.termLabel}
+                </span>
+              )}
               {archiveInfo && (
                 <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                   {archiveInfo.classesWithCourses} 个有课班级 · {archiveInfo.colleges.length} 个学院
@@ -241,17 +321,56 @@ export function SchoolSchedulePage() {
           </div>
         </div>
 
-        {allowLocalCampusImport && (
-          <button
-            type="button"
-            onClick={() => void handlePickFile()}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:opacity-95"
-            style={{ backgroundColor: 'var(--brand-primary)' }}
-          >
-            <FileJson className="h-4 w-4" />
-            <span>{archiveInfo ? '切换全校课表 (.jsonl)' : '加载全校课表 (.jsonl)'}</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* 多学期下拉选择器 */}
+          {terms.length > 0 && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/50">
+              <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">学期</span>
+              <select
+                aria-label="选择学期"
+                value={selectedTermKey ?? ''}
+                onChange={(e) => handleSelectTerm(e.target.value)}
+                className="max-w-56 truncate rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                {terms.map((item) => (
+                  <option key={item.termKey} value={item.termKey}>
+                    {item.termLabel}
+                    {item.isActive ? '（默认）' : ''}
+                  </option>
+                ))}
+              </select>
+              {selectedTerm?.isActive && (
+                <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  默认
+                </span>
+              )}
+              {terms.length > 1 && (
+                <span className="shrink-0 rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                  共 {terms.length} 学期
+                </span>
+              )}
+            </div>
+          )}
+          {terms.length === 0 && (
+            <span className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400">
+              <CalendarDays className="h-3.5 w-3.5" />
+              暂未加载任何学期档案
+            </span>
+          )}
+
+          {allowLocalCampusImport && (
+            <button
+              type="button"
+              onClick={() => void handlePickFile()}
+              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:opacity-95"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              <FileJson className="h-4 w-4" />
+              <span>{archiveInfo ? '切换全校课表 (.jsonl)' : '加载全校课表 (.jsonl)'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {statusMessage && (

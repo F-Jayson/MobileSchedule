@@ -73,6 +73,7 @@ fun AdaptiveScheduleScaffold(
     onExportImage: () -> Unit = {},
     onSettings: () -> Unit = {},
     onOpenRoomFinder: () -> Unit = {},
+    onOpenCampusSchedules: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -100,6 +101,7 @@ fun AdaptiveScheduleScaffold(
                 onExportImage = onExportImage,
                 onSettings = onSettings,
                 onOpenRoomFinder = onOpenRoomFinder,
+                onOpenCampusSchedules = onOpenCampusSchedules,
             )
         }
 
@@ -155,6 +157,7 @@ private fun AdaptiveSidePanel(
     onExportImage: () -> Unit,
     onSettings: () -> Unit,
     onOpenRoomFinder: () -> Unit,
+    onOpenCampusSchedules: (String) -> Unit = {},
 ) {
     val today = state.today
     val todayDayOfWeek = today.dayOfWeek.value
@@ -419,6 +422,41 @@ private fun AdaptiveSidePanel(
             )
             Spacer(Modifier.width(4.dp))
             Text("找自习教室")
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(
+                onClick = { onOpenCampusSchedules("school") },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("adaptive_open_school_schedule"),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_schedule),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("全校课表", maxLines = 1)
+            }
+            TextButton(
+                onClick = { onOpenCampusSchedules("room") },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("adaptive_open_room_schedule"),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_calendar_manage),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("教室课表", maxLines = 1)
+            }
         }
     }
 }

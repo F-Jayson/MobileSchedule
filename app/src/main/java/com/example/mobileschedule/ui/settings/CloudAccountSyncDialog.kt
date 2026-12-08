@@ -3,6 +3,8 @@ package com.example.mobileschedule.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,9 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.data.cloud.CloudAccountConfig
 import com.example.mobileschedule.data.cloud.CloudSyncDirection
+import com.example.mobileschedule.data.cloud.CloudSyncMode
 import com.example.mobileschedule.data.cloud.CloudSyncStatus
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -53,7 +55,7 @@ fun CloudAccountSyncDialog(
     onDismiss: () -> Unit,
     onBeginOidcLogin: suspend (String) -> Result<String>,
     onResolveWebScheduleUrl: suspend () -> String = { config.normalizedOrigin },
-    onDevLogin: (String) -> Unit,
+    onSyncModeChange: (CloudSyncMode) -> Unit = {},
     onSyncNow: (CloudSyncDirection) -> Unit,
     onAutoSyncChange: (Boolean) -> Unit,
     onSaveServerOrigin: (String) -> Unit,
@@ -90,9 +92,16 @@ fun CloudAccountSyncDialog(
                 ) {
                     Text(
                         text = if (config.isLoggedIn) {
-                            "在手机端导入正方教务课表或修改课程后，将自动同步到网页端（${config.normalizedOrigin}）查看；在网页端修改也会自动同步回手机。"
+                            when (config.syncMode) {
+                                CloudSyncMode.MOBILE_TO_WEB ->
+                                    "当前为「仅手机 → 网页」单向同步：手机端导入正方教务课表或修改课程后自动同步到网页端（${config.normalizedOrigin}）展示，网页端改动不会覆盖手机课表。"
+                                CloudSyncMode.WEB_TO_MOBILE ->
+                                    "当前为「仅网页 → 手机」单向同步：以网页端（${config.normalizedOrigin}）课表为准同步到手机，手机本地修改不会覆盖网页。"
+                                CloudSyncMode.BIDIRECTIONAL ->
+                                    "当前为「手机 ⇄ 网页双向同步」：两端改动按最新版本自动互相覆盖同步（${config.normalizedOrigin}）。"
+                            }
                         } else {
-                            "本功能为可选项：不登录亦可完整离线使用手机课表。登录同一 auth.fjayson.com 账号后，手机导入的课表将自动同步到网页端查看。"
+                            "本功能为可选项：不登录亦可完整离线使用手机课表。登录同一 auth.fjayson.com 账号后，手机导入的课表将自动同步到网页端查看（默认仅手机 → 网页单向同步）。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -162,6 +171,77 @@ fun CloudAccountSyncDialog(
                     }
                 }
 
+                // 同步方向三档切换（默认「仅手机 → 网页」）
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "同步方向",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "控制手机课表与网页课表之间的覆盖方向，当前：${config.syncMode.displayLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    CloudSyncMode.entries.forEach { mode ->
+                        val selected = config.syncMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            border = if (selected) {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isSyncing) { onSyncModeChange(mode) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (mode == CloudSyncMode.MOBILE_TO_WEB) {
+                                            "${mode.displayLabel}（默认，推荐）"
+                                        } else {
+                                            mode.displayLabel
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                    Text(
+                                        text = when (mode) {
+                                            CloudSyncMode.MOBILE_TO_WEB ->
+                                                "手机教务导入和本地修改自动同步到网页展示；网页端改动不会覆盖手机课表"
+                                            CloudSyncMode.WEB_TO_MOBILE ->
+                                                "以网页端课表为准单向同步到手机；手机本地修改不会覆盖网页"
+                                            CloudSyncMode.BIDIRECTIONAL ->
+                                                "两端改动按最新版本自动互相覆盖同步"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (selected) {
+                                    Text(
+                                        text = "已选",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 when (syncStatus) {
                     is CloudSyncStatus.Syncing -> {
                         Row(
@@ -202,12 +282,18 @@ fun CloudAccountSyncDialog(
                 }
 
                 if (config.isLoggedIn) {
+                    // 主操作按当前同步方向决定文案与目标动作
+                    val primaryLabel = when (config.syncMode) {
+                        CloudSyncMode.MOBILE_TO_WEB -> "立即同步（仅手机 → 网页）"
+                        CloudSyncMode.WEB_TO_MOBILE -> "立即同步（仅网页 → 手机）"
+                        CloudSyncMode.BIDIRECTIONAL -> "立即同步（手机 ⇄ 网页）"
+                    }
                     Button(
                         onClick = { onSyncNow(CloudSyncDirection.AUTO) },
                         enabled = !isSyncing,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("立即同步（手机 ⇄ 网页）")
+                        Text(primaryLabel)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -215,19 +301,45 @@ fun CloudAccountSyncDialog(
                     ) {
                         OutlinedButton(
                             onClick = { onSyncNow(CloudSyncDirection.FORCE_PUSH) },
-                            enabled = !isSyncing,
+                            enabled = !isSyncing && config.syncMode.allowsLocalPush,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("上传覆盖云端", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = when (config.syncMode) {
+                                    CloudSyncMode.MOBILE_TO_WEB -> "上传到网页"
+                                    CloudSyncMode.WEB_TO_MOBILE -> "上传受限"
+                                    CloudSyncMode.BIDIRECTIONAL -> "上传覆盖云端"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                            )
                         }
                         OutlinedButton(
                             onClick = { onSyncNow(CloudSyncDirection.FORCE_PULL) },
-                            enabled = !isSyncing,
+                            enabled = !isSyncing && config.syncMode.allowsRemotePull,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("拉取覆盖本地", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = when (config.syncMode) {
+                                    CloudSyncMode.MOBILE_TO_WEB -> "拉取受限"
+                                    CloudSyncMode.WEB_TO_MOBILE -> "从网页拉取"
+                                    CloudSyncMode.BIDIRECTIONAL -> "拉取覆盖本地"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                            )
                         }
                     }
+                    Text(
+                        text = when (config.syncMode) {
+                            CloudSyncMode.MOBILE_TO_WEB ->
+                                "「仅手机 → 网页」单向模式已保护本地课表，不会从网页拉取覆盖手机；如需拉取请先切换同步方向。"
+                            CloudSyncMode.WEB_TO_MOBILE ->
+                                "「仅网页 → 手机」单向模式已保护网页课表，手机不会上传覆盖网页；如需上传请先切换同步方向。"
+                            CloudSyncMode.BIDIRECTIONAL ->
+                                "双向模式下两端改动按最新版本互相覆盖，请谨慎使用上方强制推拉按钮。"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     OutlinedButton(
                         onClick = {
                             if (probingRoute) return@OutlinedButton
@@ -285,18 +397,6 @@ fun CloudAccountSyncDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (probingRoute) "正在检测最优登录线路..." else "使用 fjayson 统一账号登录")
-                    }
-                    if (BuildConfig.DEBUG) {
-                        OutlinedButton(
-                            onClick = {
-                                localError = null
-                                onDevLogin(serverOriginInput)
-                            },
-                            enabled = !isSyncing,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("本地开发快捷登录（仅 Debug）")
-                        }
                     }
                 }
 

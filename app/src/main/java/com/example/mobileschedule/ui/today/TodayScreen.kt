@@ -56,6 +56,7 @@ fun TodayRoute(
     onOpenTaskCenter: () -> Unit = {},
     onImport: () -> Unit,
     onFindStudyRoom: (week: Int?, dayOfWeek: Int?, sections: List<Int>, auto: Boolean) -> Unit = { _, _, _, _ -> },
+    onOpenCampusSchedules: (String) -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -81,6 +82,7 @@ fun TodayRoute(
             val ready = (uiState as? TodayUiState.Ready)?.schedule as? TodaySchedule.Ready
             onFindStudyRoom(ready?.currentWeek, ready?.dayOfWeek, sections, true)
         },
+        onOpenCampusSchedules = onOpenCampusSchedules,
     )
 
     // Countdown Bottom Sheet
@@ -155,6 +157,7 @@ fun TodayScreen(
     onImport: () -> Unit = {},
     onOpenRoomFinder: () -> Unit = {},
     onFindRoomForSections: (List<Int>) -> Unit = {},
+    onOpenCampusSchedules: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -192,6 +195,7 @@ fun TodayScreen(
                     onImport = onImport,
                     onOpenRoomFinder = onOpenRoomFinder,
                     onFindRoomForSections = onFindRoomForSections,
+                    onOpenCampusSchedules = onOpenCampusSchedules,
                 )
             }
         }
@@ -216,6 +220,7 @@ private fun TodayContent(
     onImport: () -> Unit,
     onOpenRoomFinder: () -> Unit = {},
     onFindRoomForSections: (List<Int>) -> Unit = {},
+    onOpenCampusSchedules: (String) -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize()
@@ -340,6 +345,7 @@ private fun TodayContent(
                     onOpenTaskCenter = onOpenTaskCenter,
                     onOpenRoomFinder = onOpenRoomFinder,
                     onFindRoomForSections = onFindRoomForSections,
+                    onOpenCampusSchedules = onOpenCampusSchedules,
                 )
             }
         }
@@ -431,6 +437,7 @@ private fun TodayReadyScheduleView(
     onOpenTaskCenter: () -> Unit = {},
     onOpenRoomFinder: () -> Unit = {},
     onFindRoomForSections: (List<Int>) -> Unit = {},
+    onOpenCampusSchedules: (String) -> Unit = {},
 ) {
     val allClassesFinished = schedule.courses.isEmpty() || schedule.courses.all { it.status == CourseStatus.PAST }
     var selectedCountdownIndex by remember { mutableIntStateOf(0) }
@@ -476,6 +483,13 @@ private fun TodayReadyScheduleView(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
                 Text("找自习教室")
+            }
+            TextButton(
+                onClick = { onOpenCampusSchedules("school") },
+                modifier = Modifier.testTag("today_open_school_schedule"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("全校课表")
             }
         }
     }
