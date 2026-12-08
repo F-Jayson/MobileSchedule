@@ -24,9 +24,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 统一账号登录与网页课表双向自动同步管理器：
+ * 统一账号登录与网页课表自动同步管理器：
  * - 登录完全可选，未登录时保持零网络请求、纯离线运行；
- * - 登录后自动监听 Room 课表表变更（防抖 2.5 秒自动上传到云端），并在启动/回前台时自动检查网页端更新；
+ * - 登录后按当前 [CloudSyncMode] 自动执行：默认「仅手机 → 网页」单向推送，
+ *   可选「仅网页 → 手机」单向拉取或「手机 ⇄ 网页双向同步」；
  * - 退出登录仅清除本地凭证，绝不删除手机已有本地课表。
  */
 @Singleton
@@ -72,6 +73,8 @@ class CloudAccountSyncManager @Inject constructor(
                 lastLocalMutationAt = System.currentTimeMillis()
                 val cfg = accountStore.getConfig()
                 if (!cfg.isLoggedIn || !cfg.autoSyncEnabled) return
+                // 「仅网页 → 手机」单向模式下手机本地改动绝不推送，避免覆盖网页课表
+                if (cfg.syncMode == CloudSyncMode.WEB_TO_MOBILE) return
                 scheduleDebouncedLocalPush()
             }
         }
@@ -136,28 +139,6 @@ class CloudAccountSyncManager @Inject constructor(
         )
     }
 
-    suspend fun devLogin(serverOrigin: String): Result<CloudAccountUser> {
-        mutableSyncStatus.value = CloudSyncStatus.Syncing("正在执行本地开发登录...")
-        val validated = runCatching { client.validateServerOrigin(serverOrigin) }.getOrElse {
-            mutableSyncStatus.value = CloudSyncStatus.Error(it.localizedMessage ?: "服务器地址无效")
-            return Result.failure(it)
-        }
-        accountStore.saveServerOrigin(validated)
-        val result = client.devLogin(validated)
-        return result.fold(
-            onSuccess = { login ->
-                accountStore.saveSession(login.token, login.user, validated)
-                syncNow(CloudSyncDirection.AUTO)
-                Result.success(login.user)
-            },
-            onFailure = { err ->
-                val msg = err.localizedMessage ?: "开发登录失败"
-                mutableSyncStatus.value = CloudSyncStatus.Error(msg)
-                Result.failure(err)
-            },
-        )
-    }
-
     suspend fun logout() {
         debounceUploadJob?.cancel()
         val cfg = accountStore.getConfig()
@@ -173,6 +154,43 @@ class CloudAccountSyncManager @Inject constructor(
         if (enabled && accountStore.getConfig().isLoggedIn) {
             scope.launch { syncNow(CloudSyncDirection.AUTO) }
         }
+    }
+
+    /**
+     * 切换云端同步方向。
+     *
+     * 行为：
+     * 1. 立刻持久化到本地 [CloudAccountStore]（保证离线/未登录也可切换并立即生效）；
+     * 2. 已登录时同步上报服务端 `PUT /api/v1/sync/settings`，让网页端与其它设备感知；
+     * 3. 上报失败不覆盖本地选择，仅在状态栏提示可稍后重试。
+     */
+    suspend fun updateSyncMode(mode: CloudSyncMode): Result<CloudSyncMode> {
+        accountStore.saveSyncMode(mode)
+        val cfg = accountStore.getConfig()
+        if (!cfg.isLoggedIn) {
+            return Result.success(mode)
+        }
+        return client.updateSyncMode(cfg.normalizedOrigin, cfg.sessionToken, mode).fold(
+            onSuccess = { meta ->
+                // 以服务端返回的方向为准（服务端可能做归一化）
+                val confirmed = meta.syncMode
+                if (confirmed != mode) accountStore.saveSyncMode(confirmed)
+                mutableSyncStatus.value = CloudSyncStatus.Synced(
+                    message = "同步方向已切换为「${confirmed.displayLabel}」",
+                    revision = meta.revision,
+                    syncedAt = System.currentTimeMillis(),
+                )
+                Result.success(confirmed)
+            },
+            onFailure = { err ->
+                if (err is CloudAuthUnauthorizedException) {
+                    accountStore.clearSession()
+                }
+                val msg = err.localizedMessage ?: "同步方向已保存在本机，但上报服务端失败，稍后将自动重试"
+                mutableSyncStatus.value = CloudSyncStatus.Error(msg)
+                Result.success(mode)
+            },
+        )
     }
 
     fun saveServerOrigin(origin: String): Result<String> = runCatching {
@@ -207,7 +225,18 @@ class CloudAccountSyncManager @Inject constructor(
                 val local = CloudScheduleSnapshotMapper.exportLocalSnapshot(database)
                 val remoteMeta = client.getSyncMeta(origin, token).getOrThrow()
 
-                val action = decideSyncAction(
+                // 方向以云端为准（网页端可能已切换），但本地修改触发的推送若本地是「仅手机 → 网页」则保护本地方向
+                val effectiveMode = resolveEffectiveSyncMode(
+                    direction = direction,
+                    localMode = latestCfg.syncMode,
+                    remoteMode = remoteMeta.syncMode,
+                )
+                if (effectiveMode != latestCfg.syncMode) {
+                    accountStore.saveSyncMode(effectiveMode)
+                }
+
+                val plan = planSyncAction(
+                    syncMode = effectiveMode,
                     direction = direction,
                     local = local,
                     remote = remoteMeta,
@@ -215,6 +244,13 @@ class CloudAccountSyncManager @Inject constructor(
                     lastSyncedHash = latestCfg.lastSyncedHash,
                     lastLocalMutationAt = lastLocalMutationAt,
                 )
+
+                if (plan is ModeSyncPlan.Blocked) {
+                    mutableSyncStatus.value = CloudSyncStatus.Error(plan.message)
+                    return@withLock Result.failure(IllegalStateException(plan.message))
+                }
+
+                val (action, notice) = plan as ModeSyncPlan.Act
 
                 val finalMeta = when (action) {
                     SyncAction.NOOP -> {
@@ -224,7 +260,7 @@ class CloudAccountSyncManager @Inject constructor(
                             updatedBy = remoteMeta.updatedBy.ifBlank { "synced" },
                         )
                         mutableSyncStatus.value = CloudSyncStatus.Synced(
-                            message = "课表已是最新（云端 v${remoteMeta.revision}）",
+                            message = notice ?: "课表已是最新（云端 v${remoteMeta.revision}）",
                             revision = remoteMeta.revision,
                             syncedAt = System.currentTimeMillis(),
                         )
@@ -291,6 +327,109 @@ class CloudAccountSyncManager @Inject constructor(
     }
 
     private enum class SyncAction { NOOP, PUSH, PULL }
+
+    /** 同步方向与本次同步动作的联合决策结果。 */
+    private sealed interface ModeSyncPlan {
+        data class Act(val action: SyncAction, val notice: String? = null) : ModeSyncPlan
+        data class Blocked(val message: String) : ModeSyncPlan
+    }
+
+    /**
+     * 决定本次同步真正生效的方向：
+     * - 本地改动触发的 [CloudSyncDirection.PUSH_LOCAL_PREFERRED] 且本地明确是「仅手机 → 网页」时，优先保护本地；
+     * - 其余场景以远端（网页端）设置为准，保证网页端切换方向后手机下次同步即可感知。
+     */
+    private fun resolveEffectiveSyncMode(
+        direction: CloudSyncDirection,
+        localMode: CloudSyncMode,
+        remoteMode: CloudSyncMode,
+    ): CloudSyncMode {
+        if (direction == CloudSyncDirection.PUSH_LOCAL_PREFERRED && localMode == CloudSyncMode.MOBILE_TO_WEB) {
+            return CloudSyncMode.MOBILE_TO_WEB
+        }
+        return remoteMode
+    }
+
+    private fun planSyncAction(
+        syncMode: CloudSyncMode,
+        direction: CloudSyncDirection,
+        local: LocalSnapshotExport,
+        remote: CloudSyncMeta,
+        lastSyncedRevision: Long,
+        lastSyncedHash: String,
+        lastLocalMutationAt: Long,
+    ): ModeSyncPlan = when (syncMode) {
+        // 仅手机 → 网页：只允许推送，绝不拉取覆盖手机本地课表
+        CloudSyncMode.MOBILE_TO_WEB -> when (direction) {
+            CloudSyncDirection.FORCE_PULL -> ModeSyncPlan.Blocked(
+                "当前为“仅手机 → 网页”单向模式，已保护本地课表不被覆盖；如需从网页拉取，请先切换同步方向",
+            )
+            CloudSyncDirection.FORCE_PUSH -> ModeSyncPlan.Act(SyncAction.PUSH)
+            CloudSyncDirection.AUTO, CloudSyncDirection.PUSH_LOCAL_PREFERRED ->
+                planMobileToWeb(local, lastSyncedRevision, lastSyncedHash)
+        }
+
+        // 仅网页 → 手机：只允许拉取，绝不推送覆盖网页课表
+        CloudSyncMode.WEB_TO_MOBILE -> when (direction) {
+            CloudSyncDirection.FORCE_PUSH, CloudSyncDirection.PUSH_LOCAL_PREFERRED -> ModeSyncPlan.Blocked(
+                "当前为“仅网页 → 手机”单向模式，手机不会覆盖网页课表",
+            )
+            CloudSyncDirection.FORCE_PULL, CloudSyncDirection.AUTO ->
+                planWebToMobile(remote, lastSyncedRevision)
+        }
+
+        // 双向同步：沿用基于 revision / contentHash 的对比策略
+        CloudSyncMode.BIDIRECTIONAL -> ModeSyncPlan.Act(
+            decideSyncAction(
+                direction = direction,
+                local = local,
+                remote = remote,
+                lastSyncedRevision = lastSyncedRevision,
+                lastSyncedHash = lastSyncedHash,
+                lastLocalMutationAt = lastLocalMutationAt,
+            ),
+        )
+    }
+
+    /** 「仅手机 → 网页」：本地有变化或从未上传过时上传，否则视为已同步。 */
+    private fun planMobileToWeb(
+        local: LocalSnapshotExport,
+        lastSyncedRevision: Long,
+        lastSyncedHash: String,
+    ): ModeSyncPlan {
+        if (local.semesterCount == 0) {
+            return ModeSyncPlan.Act(
+                SyncAction.NOOP,
+                "手机本地暂无课表；仅手机 → 网页模式下不会从云端拉取覆盖手机本地课表",
+            )
+        }
+        val localChanged = lastSyncedHash.isBlank() || local.contentHash != lastSyncedHash
+        val neverPushed = lastSyncedRevision <= 0L
+        return if (localChanged || neverPushed) {
+            ModeSyncPlan.Act(SyncAction.PUSH)
+        } else {
+            ModeSyncPlan.Act(SyncAction.NOOP, "已与网页同步（仅手机 → 网页）")
+        }
+    }
+
+    /** 「仅网页 → 手机」：远端有新版本即拉取，绝不推送覆盖网页。 */
+    private fun planWebToMobile(
+        remote: CloudSyncMeta,
+        lastSyncedRevision: Long,
+    ): ModeSyncPlan {
+        if (remote.semesterCount == 0) {
+            return ModeSyncPlan.Act(
+                SyncAction.NOOP,
+                "云端暂无课表；仅网页 → 手机模式下不会把手机本地课表上传覆盖网页",
+            )
+        }
+        val remoteChanged = lastSyncedRevision <= 0L || remote.revision != lastSyncedRevision
+        return if (remoteChanged) {
+            ModeSyncPlan.Act(SyncAction.PULL)
+        } else {
+            ModeSyncPlan.Act(SyncAction.NOOP, "已与网页同步（仅网页 → 手机）")
+        }
+    }
 
     private fun decideSyncAction(
         direction: CloudSyncDirection,

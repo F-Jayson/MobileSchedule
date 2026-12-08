@@ -17,7 +17,7 @@ const CampusRoomSchema = z.object({
     .transform((v) => (v && v.trim().length > 0 ? v.trim() : '普通教室')),
   capacity: z.number().int().nullable().optional(),
   coverage: z.string().optional().default('VERIFIED'),
-})
+}).passthrough()
 
 const OccupancyCellSchema = z.object({
   week: z.number().int().min(1).max(60),
@@ -38,7 +38,7 @@ export const CampusSnapshotSchema = z.object({
   verifiedSections: z.array(z.number().int()).optional().default([]),
   rooms: z.array(CampusRoomSchema),
   occupancy: z.record(z.string(), OccupancyEntrySchema).default({}),
-})
+}).passthrough()
 
 export type CampusRoom = z.infer<typeof CampusRoomSchema>
 export type CampusSnapshot = z.infer<typeof CampusSnapshotSchema>

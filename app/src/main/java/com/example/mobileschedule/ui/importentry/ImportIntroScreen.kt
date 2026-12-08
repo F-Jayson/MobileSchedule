@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
 import androidx.compose.ui.Alignment
@@ -49,19 +51,31 @@ fun ImportIntroRoute(
     onBack: () -> Unit,
     onConfigure: (Long?) -> Unit,
     onContinue: (Long) -> Unit,
+    onShareCodeImported: () -> Unit = {},
     viewModel: SettingsHomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activeId = (state as? SettingsHomeUiState.Ready)?.activeId
     val context = LocalContext.current
     val quickImport = remember { AppPreferencesStore(context).isQuickImportEnabled() }
+    var showShareCodeDialog by remember { mutableStateOf(false) }
     ImportIntroScreen(
         state = state,
         onBack = onBack,
         onConfigure = { onConfigure(activeId) },
         onContinue = { activeId?.let(onContinue) },
         quickImport = quickImport,
+        onOpenShareCodeImport = { showShareCodeDialog = true },
     )
+    if (showShareCodeDialog) {
+        ShareCodeImportDialogHost(
+            onDismiss = { showShareCodeDialog = false },
+            onImported = {
+                showShareCodeDialog = false
+                onShareCodeImported()
+            },
+        )
+    }
 }
 
 /** Entry to the school timetable workflow with the user's selected import preference. */
@@ -73,6 +87,7 @@ fun ImportIntroScreen(
     onConfigure: () -> Unit,
     onContinue: () -> Unit,
     quickImport: Boolean = false,
+    onOpenShareCodeImport: () -> Unit = {},
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize().testTag("import_intro"),
@@ -128,6 +143,53 @@ fun ImportIntroScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+
+            // 课表分享码入口：未登录也能导入同学分享的课表
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("import_share_code_card"),
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(10.dp),
+                        ) {}
+                        Text(
+                            "推荐 · 最快导入",
+                            modifier = Modifier.padding(start = 8.dp),
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    Text(
+                        "通过课表分享码导入",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "无需登录即可导入同学分享的课表：输入 SC-XXXX-XXXX-XXXX 分享码，预览后一键写入本机课表。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onOpenShareCodeImport,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("import_share_code_button"),
+                    ) {
+                        Text("输入分享码导入", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 

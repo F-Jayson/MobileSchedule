@@ -6,6 +6,7 @@ import type {
   CampusTask,
   CampusTaskDraft,
   ClassArchiveLoadInfo,
+  ClassArchiveTermsOverview,
   ClassTimetableSummary,
   CourseArrangement,
   CourseNote,
@@ -16,6 +17,7 @@ import type {
   ForecastScheduleResult,
   ForecastSourceInfo,
   ForecastTargetOption,
+  ForecastTermTarget,
   ImportCommitReceipt,
   ImportPreviewSummary,
   IndexedRoomDetail,
@@ -119,37 +121,54 @@ export interface ScheduleWebApi {
   generateSemesterIcs(semesterId: number, reminderMinutes?: number): Promise<string>
 
   pickClassJsonlFile(): Promise<ClassArchiveLoadInfo | null>
-  getClassJsonlInfo(): Promise<ClassArchiveLoadInfo | null>
+  getClassJsonlInfo(termKey?: string): Promise<ClassArchiveLoadInfo | null>
   searchClassJsonl(options?: {
     keyword?: string
     college?: string
     grade?: string
     onlyWithCourses?: boolean
     limit?: number
+    termKey?: string
   }): Promise<ClassTimetableSummary[]>
-  prepareClassJsonlPreview(semesterId: number, classKey: string): Promise<ImportPreviewSummary>
-  getSchoolClassSchedule(classKey: string): Promise<SchoolClassScheduleDetail | null>
+  prepareClassJsonlPreview(
+    semesterId: number,
+    classKey: string,
+    termKey?: string,
+  ): Promise<ImportPreviewSummary>
+  getSchoolClassSchedule(
+    classKey: string,
+    termKey?: string,
+  ): Promise<SchoolClassScheduleDetail | null>
 
-  getRoomIndexOverview(): Promise<RoomIndexOverview>
+  getRoomIndexOverview(termKey?: string): Promise<RoomIndexOverview>
   listIndexedRooms(options?: {
     campus?: string
     building?: string
     keyword?: string
     limit?: number
+    termKey?: string
   }): Promise<IndexedRoomSummary[]>
-  getRoomScheduleDetail(roomName: string): Promise<IndexedRoomDetail | null>
+  getRoomScheduleDetail(roomName: string, termKey?: string): Promise<IndexedRoomDetail | null>
 
-  getForecastSourceInfo(): Promise<ForecastSourceInfo>
+  getForecastSourceInfo(termKey?: string): Promise<ForecastSourceInfo>
   pickForecastReferenceJsonlFile(): Promise<ForecastSourceInfo | null>
   clearForecastReferenceArchive(): Promise<ForecastSourceInfo>
-  getForecastOptions(): Promise<ForecastTargetOption[]>
+  getForecastOptions(termKey?: string): Promise<ForecastTargetOption[]>
   computeForecastSchedule(params: {
     collegeName?: string
     majorName: string
     targetGrade: number
     gradeDelta?: number
     selectedReferenceClassKey?: string | null
+    termKey?: string
+    targetTermKey?: string
+    referenceTermKey?: string
   }): Promise<ForecastScheduleResult>
+
+  /** 多学期全校课表库总览（活跃学期 + 全部已上传学期概要） */
+  listCampusTerms(): Promise<ClassArchiveTermsOverview>
+  /** 可自动复用历史同季节学期推算的前瞻目标学期列表 */
+  getForecastTermTargets(horizonSemesters?: number): Promise<ForecastTermTarget[]>
 
   getDesktopPreferences(): Promise<DesktopPreferences>
   updateDesktopPreferences(patch: Partial<DesktopPreferences>): Promise<DesktopPreferences>

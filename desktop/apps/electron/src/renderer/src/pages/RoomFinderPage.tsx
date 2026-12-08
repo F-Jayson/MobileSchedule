@@ -15,6 +15,10 @@ const WEEKDAYS = [
 
 export function RoomFinderPage() {
   const { activeWeek } = useScheduleStore()
+  // 空教室快照上传/清除仅在 Electron 离线桌面端可用；Web 端由管理端统一维护
+  const isWebRuntime = window.scheduleApi?.capabilities?.runtime === 'web'
+  const allowLocalCampusImport =
+    !isWebRuntime && (window.scheduleApi?.capabilities?.canManageCampusArchive ?? true)
   const [snapshot, setSnapshot] = useState<CampusSnapshot | null>(null)
   const [week, setWeek] = useState(activeWeek?.schedule.week ?? 1)
   const [dayOfWeek, setDayOfWeek] = useState(1)
@@ -65,7 +69,7 @@ export function RoomFinderPage() {
 
   const handlePickSnapshot = async () => {
     const api = window.scheduleApi
-    if (!api) return
+    if (!api || !allowLocalCampusImport) return
     setBusy(true)
     setError(null)
     try {
@@ -99,12 +103,14 @@ export function RoomFinderPage() {
             <div className="text-xs text-slate-500">
               {snapshot
                 ? `已载入快照：${snapshot.academicYear || '当前学年'} 第 ${snapshot.term} 学期 · 共索引 ${snapshot.rooms.length} 间教室`
-                : '支持直接导入 zfn_api 生成的 campus-snapshot-*.json 文件'}
+                : isWebRuntime
+                  ? '空教室快照由管理员在管理端统一发布，当前暂未发布'
+                  : '支持直接导入 zfn_api 生成的 campus-snapshot-*.json 文件'}
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {(window.scheduleApi?.capabilities?.canManageCampusArchive ?? true) && (
+          {allowLocalCampusImport && (
             <>
               <button
                 type="button"
@@ -137,6 +143,24 @@ export function RoomFinderPage() {
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
           {error}
+        </div>
+      )}
+
+      {!snapshot && isWebRuntime && (
+        <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/80 p-10 text-center dark:border-slate-700 dark:bg-slate-900/60">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300">
+            <Building2 className="h-7 w-7" />
+          </div>
+          <h3 className="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">
+            管理员暂未发布空教室快照
+          </h3>
+          <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            空教室离线快照（campus-snapshot-*.json）由管理员在管理端统一维护与发布，发布后本页面即可免登录按周次、节次、校区与教学楼检索空闲教室。当前暂未发布，请稍后再来查看。
+          </p>
+          <p className="mt-5 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+            <Building2 className="h-3.5 w-3.5" />
+            本页为只读查询，如需发布快照请联系管理员
+          </p>
         </div>
       )}
 

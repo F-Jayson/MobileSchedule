@@ -35,6 +35,7 @@ import androidx.compose.foundation.clickable
 import com.example.mobileschedule.data.model.AppUpdateInfo
 import com.example.mobileschedule.data.model.DownloadMirror
 import com.example.mobileschedule.data.updater.DeviceAbiMatcher
+import com.example.mobileschedule.ui.common.MarkdownText
 import java.io.File
 import java.util.Locale
 
@@ -263,10 +264,11 @@ fun UpdateDialog(
                                     .padding(12.dp)
                                     .verticalScroll(rememberScrollState()),
                             ) {
-                                Text(
-                                    state.info.releaseNotes,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                MarkdownText(
+                                    markdown = state.info.releaseNotes,
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    baseTextStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }

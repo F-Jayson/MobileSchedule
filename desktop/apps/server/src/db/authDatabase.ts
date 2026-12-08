@@ -9,6 +9,12 @@ import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 import type {
   AuthUser,
+  CampusAuditAction,
+  CampusAuditLogEntry,
+  CampusDatasetType,
+  RedeemedScheduleShare,
+  ScheduleShareSummary,
+  SharedScheduleSnapshot,
   ShareKeyPrivacyMode,
   ShareKeySummary,
   UserRole,
@@ -95,6 +101,26 @@ CREATE TABLE IF NOT EXISTS share_keys (
 CREATE INDEX IF NOT EXISTS idx_share_keys_owner ON share_keys(owner_user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_share_keys_expires ON share_keys(expires_at);
 
+CREATE TABLE IF NOT EXISTS schedule_share_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  code_hash TEXT NOT NULL UNIQUE,
+  code_preview TEXT NOT NULL,
+  owner_user_id INTEGER NOT NULL,
+  owner_nickname TEXT NOT NULL,
+  label TEXT NOT NULL,
+  semester_name TEXT NOT NULL,
+  course_count INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  max_uses INTEGER,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY(owner_user_id) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_share_codes_owner ON schedule_share_codes(owner_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_schedule_share_codes_expires ON schedule_share_codes(expires_at);
+
 CREATE TABLE IF NOT EXISTS calendar_subscriptions (
   user_id INTEGER PRIMARY KEY NOT NULL,
   token_hash TEXT NOT NULL UNIQUE,
@@ -104,6 +130,18 @@ CREATE TABLE IF NOT EXISTS calendar_subscriptions (
   updated_at INTEGER NOT NULL,
   FOREIGN KEY(user_id) REFERENCES users(id) ON UPDATE NO ACTION ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS campus_audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  operator_user_id INTEGER NOT NULL,
+  operator_nickname TEXT NOT NULL,
+  action TEXT NOT NULL,
+  dataset_type TEXT NOT NULL,
+  source_name TEXT,
+  summary TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_campus_audit_logs_created ON campus_audit_logs(created_at DESC, id DESC);
 `
 
 function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
@@ -263,6 +301,79 @@ export function normalizeShareKeyCode(raw: string): string | null {
   return `KB-${body.slice(0, 4)}-${body.slice(4, 8)}-${body.slice(8, 12)}`
 }
 
+/** 课表分享码字母表：大写字母数字，去除易混字符 0/O/1/I */
+const SCHEDULE_SHARE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+
+/** 生成课表分享码明文 `SC-XXXX-XXXX-XXXX`（与 `KB-...` 比对密钥前缀清晰区分） */
+export function generateScheduleShareCode(): string {
+  const bytes = randomBytes(12)
+  let chars = ''
+  for (let i = 0; i < 12; i += 1) {
+    chars += SCHEDULE_SHARE_ALPHABET[bytes[i]! % SCHEDULE_SHARE_ALPHABET.length]
+  }
+  return `SC-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`
+}
+
+/** 归一化分享码：容忍大小写、空格与缺失的连字符，非法时返回 null */
+export function normalizeScheduleShareCode(raw: string): string | null {
+  const cleaned = String(raw ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const body = cleaned.startsWith('SC') ? cleaned.slice(2) : cleaned
+  if (body.length !== 12) return null
+  if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/.test(body)) return null
+  return `SC-${body.slice(0, 4)}-${body.slice(4, 8)}-${body.slice(8, 12)}`
+}
+
+/** 脱敏预览：仅保留首尾段，中间段以 **** 掩码 */
+export function buildScheduleSharePreview(code: string): string {
+  const normalized = normalizeScheduleShareCode(code)
+  if (!normalized) return 'SC-****-****-****'
+  return `${normalized.slice(0, 9)}-****-${normalized.slice(14)}`
+}
+
+interface ScheduleShareRow extends Record<string, unknown> {
+  id: number
+  code_hash: string
+  code_preview: string
+  owner_user_id: number
+  owner_nickname: string
+  label: string
+  semester_name: string
+  course_count: number
+  payload_json: string
+  max_uses: number | null
+  used_count: number
+  expires_at: number
+  revoked: number
+  created_at: number
+}
+
+function hydrateScheduleShare(row: ScheduleShareRow): ScheduleShareSummary {
+  return {
+    id: Number(row.id),
+    codePreview: String(row.code_preview),
+    label: String(row.label),
+    semesterName: String(row.semester_name),
+    courseCount: Number(row.course_count),
+    maxUses: row.max_uses !== null && row.max_uses !== undefined ? Number(row.max_uses) : null,
+    usedCount: Number(row.used_count),
+    expiresAt: Number(row.expires_at),
+    revoked: Number(row.revoked) === 1,
+    createdAt: Number(row.created_at),
+  }
+}
+
+/** 容错解析快照：损坏的历史数据不应导致兑换接口 500 */
+function parseScheduleSharePayload(raw: string): SharedScheduleSnapshot | null {
+  try {
+    const parsed = JSON.parse(raw) as SharedScheduleSnapshot
+    if (!parsed || typeof parsed !== 'object') return null
+    if (!Array.isArray(parsed.courses) || !Array.isArray(parsed.sectionTimes)) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
 interface ShareKeyRow extends Record<string, unknown> {
   id: number
   key_hash: string
@@ -350,6 +461,40 @@ function hydrateUser(row: UserRow): AuthUser {
     role: row.role === 'admin' ? 'admin' : 'user',
     createdAt: Number(row.created_at),
     lastLoginAt: Number(row.last_login_at),
+  }
+}
+
+interface CampusAuditLogRow extends Record<string, unknown> {
+  id: number
+  operator_user_id: number
+  operator_nickname: string
+  action: string
+  dataset_type: string
+  source_name: string | null
+  summary: string
+  created_at: number
+}
+
+function hydrateAuditAction(value: string): CampusAuditAction {
+  return value === 'clear' ? 'clear' : 'upload'
+}
+
+function hydrateDatasetType(value: string): CampusDatasetType {
+  if (value === 'campus_snapshot') return 'campus_snapshot'
+  if (value === 'forecast_reference') return 'forecast_reference'
+  return 'class_archive'
+}
+
+function hydrateCampusAuditLog(row: CampusAuditLogRow): CampusAuditLogEntry {
+  return {
+    id: Number(row.id),
+    operatorUserId: Number(row.operator_user_id),
+    operatorNickname: String(row.operator_nickname),
+    action: hydrateAuditAction(String(row.action)),
+    datasetType: hydrateDatasetType(String(row.dataset_type)),
+    sourceName: row.source_name ? String(row.source_name) : null,
+    summary: String(row.summary),
+    createdAt: Number(row.created_at),
   }
 }
 
@@ -737,6 +882,109 @@ export class AuthDatabase {
     })
   }
 
+  // ==================== 课表分享码（SC-XXXX-XXXX-XXXX） ====================
+
+  createScheduleShare(input: {
+    ownerUserId: number
+    ownerNickname: string
+    label: string
+    snapshot: SharedScheduleSnapshot
+    ttlMs: number
+    maxUses: number | null
+  }): { code: string; summary: ScheduleShareSummary } {
+    const now = Date.now()
+    const code = generateScheduleShareCode()
+    const codeHash = hashToken(code)
+    const codePreview = buildScheduleSharePreview(code)
+    const expiresAt = now + input.ttlMs
+    const payloadJson = JSON.stringify(input.snapshot)
+    const inserted = this.adapter.run(
+      `INSERT INTO schedule_share_codes
+         (code_hash, code_preview, owner_user_id, owner_nickname, label, semester_name, course_count, payload_json, max_uses, used_count, expires_at, revoked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?)`,
+      [
+        codeHash,
+        codePreview,
+        input.ownerUserId,
+        input.ownerNickname.slice(0, 80),
+        input.label.slice(0, 60),
+        input.snapshot.semesterName.slice(0, 80),
+        input.snapshot.courses.length,
+        payloadJson,
+        input.maxUses,
+        expiresAt,
+        now,
+      ],
+    )
+    const row = this.adapter.get<ScheduleShareRow>(
+      'SELECT * FROM schedule_share_codes WHERE id = ?',
+      [inserted.lastInsertRowid],
+    )
+    return { code, summary: hydrateScheduleShare(row!) }
+  }
+
+  listScheduleSharesByOwner(ownerUserId: number): ScheduleShareSummary[] {
+    const rows = this.adapter.all<ScheduleShareRow>(
+      `SELECT * FROM schedule_share_codes
+       WHERE owner_user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 30`,
+      [ownerUserId],
+    )
+    return rows.map(hydrateScheduleShare)
+  }
+
+  revokeScheduleShare(ownerUserId: number, shareId: number): boolean {
+    const res = this.adapter.run(
+      'UPDATE schedule_share_codes SET revoked = 1 WHERE id = ? AND owner_user_id = ?',
+      [shareId, ownerUserId],
+    )
+    return res.changes > 0
+  }
+
+  /** 兑换分享码：原子校验存在性/未作废/未过期/未超次数，并递增使用次数 */
+  redeemScheduleShare(rawCode: string): RedeemedScheduleShare | null {
+    const normalized = normalizeScheduleShareCode(rawCode)
+    if (!normalized) return null
+    const codeHash = hashToken(normalized)
+    const now = Date.now()
+    return this.adapter.transaction(() => {
+      const row = this.adapter.get<ScheduleShareRow>(
+        'SELECT * FROM schedule_share_codes WHERE code_hash = ?',
+        [codeHash],
+      )
+      if (!row) return null
+      if (Number(row.revoked) === 1 || Number(row.expires_at) <= now) return null
+      if (
+        row.max_uses !== null &&
+        row.max_uses !== undefined &&
+        Number(row.used_count) >= Number(row.max_uses)
+      ) {
+        return null
+      }
+      const snapshot = parseScheduleSharePayload(String(row.payload_json))
+      if (!snapshot) return null
+      const updated = this.adapter.run(
+        'UPDATE schedule_share_codes SET used_count = used_count + 1 WHERE id = ? AND revoked = 0',
+        [Number(row.id)],
+      )
+      if (updated.changes !== 1) return null
+      return {
+        ownerLabel: String(row.owner_nickname || '同学'),
+        ownerNickname: String(row.owner_nickname || '同学'),
+        label: String(row.label),
+        semesterName: snapshot.semesterName || String(row.semester_name),
+        firstWeekMonday: snapshot.firstWeekMonday,
+        totalWeeks: snapshot.totalWeeks,
+        totalSections: snapshot.totalSections,
+        sectionTimes: snapshot.sectionTimes,
+        courses: snapshot.courses,
+        createdAt: Number(row.created_at),
+        expiresAt: Number(row.expires_at),
+      }
+    })
+  }
+
   // ==================== 动态日历订阅链接（Webcal ICS） ====================
 
   private encryptSecret(plain: string, secretSeed: string): string {
@@ -825,6 +1073,49 @@ export class AuthDatabase {
     )
     if (!row || Number(row.enabled) !== 1) return null
     return Number(row.user_id)
+  }
+
+  // ==================== 管理端校园数据集操作审计 ====================
+
+  appendCampusAuditLog(input: {
+    operatorUserId: number
+    operatorNickname: string
+    action: CampusAuditAction
+    datasetType: CampusDatasetType
+    sourceName?: string | null
+    summary: string
+  }): CampusAuditLogEntry {
+    const now = Date.now()
+    const inserted = this.adapter.run(
+      `INSERT INTO campus_audit_logs
+         (operator_user_id, operator_nickname, action, dataset_type, source_name, summary, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.operatorUserId,
+        input.operatorNickname.slice(0, 120),
+        input.action,
+        input.datasetType,
+        input.sourceName ?? null,
+        input.summary.slice(0, 500),
+        now,
+      ],
+    )
+    const row = this.adapter.get<CampusAuditLogRow>(
+      'SELECT * FROM campus_audit_logs WHERE id = ?',
+      [inserted.lastInsertRowid],
+    )
+    return hydrateCampusAuditLog(row!)
+  }
+
+  listCampusAuditLogs(limit = 50): CampusAuditLogEntry[] {
+    const safeLimit = Math.min(200, Math.max(1, Math.trunc(limit) || 50))
+    const rows = this.adapter.all<CampusAuditLogRow>(
+      `SELECT * FROM campus_audit_logs
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?`,
+      [safeLimit],
+    )
+    return rows.map(hydrateCampusAuditLog)
   }
 
   close(): void {

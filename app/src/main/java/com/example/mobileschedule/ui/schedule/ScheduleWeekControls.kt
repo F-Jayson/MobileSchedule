@@ -81,6 +81,7 @@ internal fun ScheduleSemesterHeader(
     onOpenTaskCenter: () -> Unit = {},
     onOpenCompare: () -> Unit = {},
     onOpenRoomFinder: () -> Unit = {},
+    onOpenCampusSchedules: (String) -> Unit = {},
 ) {
     val schedule = state.week.schedule
     val config = requireNotNull(state.week.semester.config)
@@ -427,6 +428,36 @@ internal fun ScheduleSemesterHeader(
                                         onOpenRoomFinder()
                                     },
                                     modifier = Modifier.testTag("schedule_menu_room_finder"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("全校课表") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_schedule),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenCampusSchedules("school")
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_school_schedule"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("教室课表") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_calendar_manage),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenCampusSchedules("room")
+                                    },
+                                    modifier = Modifier.testTag("schedule_menu_room_schedule"),
                                 )
                                 DropdownMenuItem(
                                     text = { Text("导入教务课表") },

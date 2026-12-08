@@ -37,13 +37,13 @@ class RoomFinderUiTest {
     val compose = createComposeRule()
 
     @Test
-    fun emptySnapshotOffersImport() {
+    fun emptySnapshotOffersCloudSync() {
         compose.setContent {
             MobileScheduleTheme(themeMode = AppThemeMode.LIGHT, themeColor = AppThemeColor.FJNU_CRIMSON) {
                 RoomFinderScreen(
                     state = RoomFinderUiState(status = RoomFinderStatus.Empty),
                     onBack = {},
-                    onImport = {},
+                    onSync = {},
                     onCampus = {},
                     onBuilding = {},
                     onToggleCategory = {},
@@ -57,8 +57,9 @@ class RoomFinderUiTest {
                 )
             }
         }
-        compose.onNodeWithText("还没有校园快照").assertIsDisplayed()
-        compose.onNodeWithTag("room_finder_import").assertIsDisplayed()
+        compose.onNodeWithText("还没有校园数据").assertIsDisplayed()
+        compose.onNodeWithTag("room_finder_sync").assertIsDisplayed()
+        compose.onNodeWithText("同步校园数据").assertIsDisplayed()
         saveSyntheticScreenshot(
             "campus-room-finder-empty.png",
             compose.onNodeWithTag("room_finder_page").captureToImage().asAndroidBitmap(),
@@ -130,7 +131,7 @@ class RoomFinderUiTest {
                 RoomFinderScreen(
                     state = screenState,
                     onBack = {},
-                    onImport = {},
+                    onSync = {},
                     onCampus = {},
                     onBuilding = {},
                     onToggleCategory = {},
@@ -145,6 +146,8 @@ class RoomFinderUiTest {
             }
         }
         val list = compose.onNodeWithTag("room_finder_list")
+        compose.onNodeWithTag("room_finder_sync").assertIsDisplayed()
+        compose.onNodeWithText("检查更新").assertIsDisplayed()
         list.performScrollToNode(hasText("未见排课 1 间"))
         compose.onNodeWithTag("room_finder_free_count").assertIsDisplayed()
         list.performScrollToNode(hasText("致广1-201"))

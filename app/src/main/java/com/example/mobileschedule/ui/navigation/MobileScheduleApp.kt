@@ -55,7 +55,9 @@ import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.about.AboutRoute
 import com.example.mobileschedule.ui.about.ChangelogRoute
 import com.example.mobileschedule.ui.about.LicensesRoute
+import com.example.mobileschedule.ui.campus.CampusSchedulesRoute
 import com.example.mobileschedule.ui.campus.RoomFinderRoute
+import com.example.mobileschedule.ui.campus.campusSchedulesRoute
 import com.example.mobileschedule.ui.campus.roomFinderRoute
 import com.example.mobileschedule.ui.compare.FreeTimeCompareRoute
 import com.example.mobileschedule.ui.importentry.ImportIntroRoute
@@ -305,6 +307,9 @@ private fun AppNavHost(
                 onOpenRoomFinder = { week ->
                     navController.navigate(roomFinderRoute(week, null, emptyList(), false))
                 },
+                onOpenCampusSchedules = { tab ->
+                    navController.navigate(campusSchedulesRoute(tab))
+                },
                 onImport = { navController.navigate("import") },
                 initialArrangementId = initialCourseId,
                 onClearInitialArrangementId = onClearInitialCourseId,
@@ -318,6 +323,9 @@ private fun AppNavHost(
                 onImport = { navController.navigate("import") },
                 onFindStudyRoom = { week, day, sections, auto ->
                     navController.navigate(roomFinderRoute(week, day, sections, auto))
+                },
+                onOpenCampusSchedules = { tab ->
+                    navController.navigate(campusSchedulesRoute(tab))
                 },
             )
         }
@@ -337,6 +345,14 @@ private fun AppNavHost(
             ),
         ) {
             RoomFinderRoute(onBack = { navController.popBackStack() })
+        }
+        composable(
+            route = "campus/schedules?tab={tab}",
+            arguments = listOf(
+                navArgument("tab") { type = NavType.StringType; defaultValue = "school" },
+            ),
+        ) {
+            CampusSchedulesRoute(onBack = { navController.popBackStack() })
         }
         composable("schedule/display-settings") {
             ScheduleDisplaySettingsRoute(onBack = { navController.popBackStack() })

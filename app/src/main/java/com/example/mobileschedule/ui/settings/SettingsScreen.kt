@@ -32,6 +32,7 @@ import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.R
 import com.example.mobileschedule.data.cloud.CloudAccountConfig
 import com.example.mobileschedule.data.cloud.CloudSyncDirection
+import com.example.mobileschedule.data.cloud.CloudSyncMode
 import com.example.mobileschedule.data.cloud.CloudSyncStatus
 import com.example.mobileschedule.data.model.DownloadMirror
 import com.example.mobileschedule.data.preferences.AppThemeColor
@@ -95,8 +96,8 @@ fun SettingsRoute(
         cloudSyncStatus = cloudSyncStatus,
         onBeginCloudOidcLogin = viewModel::beginCloudOidcLogin,
         onResolveWebScheduleUrl = viewModel::resolveWebScheduleUrl,
-        onCloudDevLogin = viewModel::cloudDevLogin,
         onSyncCloudNow = viewModel::syncCloudNow,
+        onCloudSyncModeChange = viewModel::setCloudSyncMode,
         onCloudAutoSyncChange = viewModel::setCloudAutoSync,
         onSaveCloudServerOrigin = viewModel::saveCloudServerOrigin,
         onLogoutCloudAccount = viewModel::logoutCloudAccount,
@@ -137,8 +138,8 @@ fun SettingsHomeScreen(
     cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.Idle,
     onBeginCloudOidcLogin: suspend (String) -> Result<String> = { Result.failure(IllegalStateException("未初始化")) },
     onResolveWebScheduleUrl: suspend () -> String = { CloudAccountConfig.DEFAULT_SERVER_ORIGIN },
-    onCloudDevLogin: (String) -> Unit = {},
     onSyncCloudNow: (CloudSyncDirection) -> Unit = {},
+    onCloudSyncModeChange: (CloudSyncMode) -> Unit = {},
     onCloudAutoSyncChange: (Boolean) -> Unit = {},
     onSaveCloudServerOrigin: (String) -> Unit = {},
     onLogoutCloudAccount: () -> Unit = {},
@@ -150,6 +151,7 @@ fun SettingsHomeScreen(
     var showThemeColorDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showCloudAccountDialog by remember { mutableStateOf(false) }
+    var showScheduleShareDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -282,6 +284,20 @@ fun SettingsHomeScreen(
                     iconTint = primaryIconTint,
                     tag = "settings_manage_schedule",
                     onClick = onManageSchedule,
+                )
+                SettingsDivider()
+                SettingsEntry(
+                    title = "分享我的课表（生成分享码）",
+                    description = if (cloudAccountConfig.isLoggedIn) {
+                        "生成 SC-XXXX-XXXX-XXXX 分享码，同学无需登录即可导入"
+                    } else {
+                        "生成分享码需先登录统一账号；导入他人课表无需登录"
+                    },
+                    iconRes = R.drawable.ic_share,
+                    iconBg = tertiaryIconBg,
+                    iconTint = tertiaryIconTint,
+                    tag = "settings_share_schedule",
+                    onClick = { showScheduleShareDialog = true },
                 )
             }
         }
@@ -472,11 +488,21 @@ fun SettingsHomeScreen(
             onDismiss = { showCloudAccountDialog = false },
             onBeginOidcLogin = onBeginCloudOidcLogin,
             onResolveWebScheduleUrl = onResolveWebScheduleUrl,
-            onDevLogin = onCloudDevLogin,
+            onSyncModeChange = onCloudSyncModeChange,
             onSyncNow = onSyncCloudNow,
             onAutoSyncChange = onCloudAutoSyncChange,
             onSaveServerOrigin = onSaveCloudServerOrigin,
             onLogout = onLogoutCloudAccount,
+        )
+    }
+
+    if (showScheduleShareDialog) {
+        ScheduleShareCodeDialogHost(
+            onDismiss = { showScheduleShareDialog = false },
+            onRequireLogin = {
+                showScheduleShareDialog = false
+                showCloudAccountDialog = true
+            },
         )
     }
 

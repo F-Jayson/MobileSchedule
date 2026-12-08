@@ -182,6 +182,7 @@ fun ScheduleRoute(
     onOpenTaskCenter: () -> Unit = {},
     onOpenCompare: () -> Unit = {},
     onOpenRoomFinder: (Int?) -> Unit = {},
+    onOpenCampusSchedules: (String) -> Unit = {},
     onImport: () -> Unit,
     initialArrangementId: Long? = null,
     onClearInitialArrangementId: () -> Unit = {},
@@ -237,6 +238,7 @@ fun ScheduleRoute(
             val week = (state as? ScheduleUiState.Ready)?.week?.schedule?.week
             onOpenRoomFinder(week)
         },
+        onOpenCampusSchedules = onOpenCampusSchedules,
         onImport = onImport,
         onRetry = viewModel::retry,
         onCreateTask = { title, content, deadline, type ->
@@ -295,6 +297,7 @@ fun ScheduleScreen(
     onOpenTaskCenter: () -> Unit = {},
     onOpenCompare: () -> Unit = {},
     onOpenRoomFinder: () -> Unit = {},
+    onOpenCampusSchedules: (String) -> Unit = {},
     onImport: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
@@ -356,6 +359,7 @@ fun ScheduleScreen(
                         onExportImage = { showExportSheet = true },
                         onSettings = onSettings,
                         onOpenRoomFinder = onOpenRoomFinder,
+                        onOpenCampusSchedules = onOpenCampusSchedules,
                     )
                 } else {
                     Column(Modifier.fillMaxSize()) {
@@ -384,6 +388,7 @@ fun ScheduleScreen(
                             onOpenTaskCenter = onOpenTaskCenter,
                             onOpenCompare = onOpenCompare,
                             onOpenRoomFinder = onOpenRoomFinder,
+                            onOpenCampusSchedules = onOpenCampusSchedules,
                         )
                         Box(Modifier.weight(1f)) {
                             WeekScheduleGrid(

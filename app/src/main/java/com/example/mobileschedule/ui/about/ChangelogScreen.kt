@@ -28,6 +28,7 @@ import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.AppUpdateInfo
 import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.common.AppPageTopBar
+import com.example.mobileschedule.ui.common.MarkdownText
 
 @Composable
 fun ChangelogRoute(
@@ -306,10 +307,10 @@ private fun ChangelogCard(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = entry.fullNotes,
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        MarkdownText(
+                            markdown = entry.fullNotes,
+                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            baseTextStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                             modifier = Modifier
                                 .padding(12.dp)
                                 .testTag("changelog_full_notes_${entry.versionName}"),

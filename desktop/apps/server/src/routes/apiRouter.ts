@@ -1,18 +1,31 @@
+import { createHash } from 'node:crypto'
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import {
   FJNU_DEFAULT_TOTAL_SECTIONS,
   convertClassEntryToParsedSchedule,
   generateSemesterIcs,
   parseZhengfangKbListResponse,
+  type AdminCampusStatus,
   type AppBootstrapInfo,
   type AuthUser,
   type CalendarSubscriptionStatus,
+  type CampusAuditAction,
+  type CampusDatasetType,
+  type CampusManifest,
   type CampusSnapshot,
+  type CampusSnapshotSummary,
   type ClassArchiveLoadInfo,
+  type ClassArchiveTermsOverview,
   type DatabaseHealthReport,
   type ForecastSourceInfo,
+  type ForecastTermTarget,
+  type RedeemedScheduleShare,
   type RedeemedShareSchedule,
   type RoomIndexOverview,
+  type ScheduleShareCreated,
+  type Semester,
+  type SharedScheduleCourseItem,
+  type SharedScheduleSnapshot,
   type ShareKeyCreated,
 } from '@fjnu-schedule/core'
 import {
@@ -130,6 +143,54 @@ function sanitizeForecastInfo(info: ForecastSourceInfo): ForecastSourceInfo {
   }
 }
 
+/** 多学期档案库总览脱敏：仅保留来源文件名，不含服务器本地路径 */
+function sanitizeTermsOverview(overview: ClassArchiveTermsOverview): ClassArchiveTermsOverview {
+  return {
+    activeTermKey: overview.activeTermKey,
+    terms: overview.terms.map((item) => ({
+      ...item,
+      sourceName: item.sourceName || null,
+    })),
+  }
+}
+
+const SemesterTermKeyParamSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-[12]$/, 'termKey 必须为 "YYYY-1" 或 "YYYY-2" 格式')
+
+/** 生成对外可见的空教室快照概要（不含服务器本地路径） */
+function buildSnapshotSummary(snapshot: CampusSnapshot | null): CampusSnapshotSummary {
+  if (!snapshot) {
+    return {
+      loaded: false,
+      academicYear: '',
+      term: 0,
+      roomCount: 0,
+      sourceName: null,
+      generatedAt: null,
+      digest: null,
+    }
+  }
+  // 快照若自带 sourceDigest（Android CampusSnapshotCodec 生成的内容摘要），优先透传给客户端，
+  // 这样 Android 端可以直接与本地快照的 sourceDigest 精准比对，避免重复下载大文件。
+  const rawRecord = snapshot as unknown as Record<string, unknown>
+  const rawSourceDigest = typeof rawRecord.sourceDigest === 'string' ? rawRecord.sourceDigest.trim() : ''
+  const rawGeneratedAt = typeof rawRecord.generatedAt === 'string' ? rawRecord.generatedAt.trim() : ''
+  const digest = rawSourceDigest.length > 0
+    ? rawSourceDigest
+    : createHash('sha256').update(JSON.stringify(snapshot)).digest('hex').slice(0, 16)
+  return {
+    loaded: true,
+    academicYear: snapshot.academicYear ?? '',
+    term: Number(snapshot.term ?? 1),
+    roomCount: snapshot.rooms.length,
+    sourceName: 'campus-snapshot.json',
+    generatedAt: rawGeneratedAt.length > 0 ? rawGeneratedAt : null,
+    digest,
+  }
+}
+
 export class HttpError extends Error {
   constructor(
     public readonly status: number,
@@ -202,14 +263,105 @@ export function createApiRouter(options: {
     return workspaces.getForUser(req.authUser.id)
   }
 
+  // ==================== 管理端校园数据集状态与公开清单 ====================
+
+  const buildTermsOverview = (): ClassArchiveTermsOverview =>
+    sanitizeTermsOverview(classArchiveService.listTerms())
+
+  const buildForecastTargets = (): ForecastTermTarget[] => classArchiveService.getForecastTermTargets()
+
+  const buildAdminCampusStatus = (): AdminCampusStatus => ({
+    classArchive: sanitizeClassArchiveInfo(classArchiveService.getInfo()),
+    roomIndex: sanitizeRoomOverview(classArchiveService.getRoomIndexOverview()),
+    snapshot: buildSnapshotSummary(campusSnapshotStore.load()),
+    forecastReference: sanitizeForecastInfo(classArchiveService.getForecastSourceInfo()),
+    auditLogs: authDb.listCampusAuditLogs(50),
+    termsOverview: buildTermsOverview(),
+    forecastTargets: buildForecastTargets(),
+  })
+
+  const buildCampusManifest = (): CampusManifest => {
+    const archiveInfo = classArchiveService.getInfo()
+    const roomOverview = classArchiveService.getRoomIndexOverview()
+    const forecastInfo = classArchiveService.getForecastSourceInfo()
+    const snapshot = campusSnapshotStore.load()
+    const latestLog = authDb.listCampusAuditLogs(1)[0] ?? null
+    return {
+      updatedAt: latestLog ? latestLog.createdAt : 0,
+      classArchive: archiveInfo
+        ? {
+            loaded: true,
+            sourceName: archiveInfo.sourceName ?? null,
+            totalClasses: archiveInfo.totalClasses,
+            classesWithCourses: archiveInfo.classesWithCourses,
+            collegeCount: archiveInfo.colleges.length,
+            totalRooms: roomOverview.loaded ? roomOverview.totalRooms : 0,
+            totalBuildings: roomOverview.loaded ? roomOverview.buildings.length : 0,
+          }
+        : null,
+      snapshot: buildSnapshotSummary(snapshot),
+      forecastReference: {
+        loaded: forecastInfo.loaded,
+        sourceName: forecastInfo.sourceName ?? null,
+        sourceMode: forecastInfo.sourceMode,
+        totalClasses: forecastInfo.totalClasses,
+        classesWithCourses: forecastInfo.classesWithCourses,
+        availableGrades: forecastInfo.availableGrades,
+      },
+      termsOverview: buildTermsOverview(),
+      forecastTargets: buildForecastTargets(),
+    }
+  }
+
+  const recordCampusAudit = (
+    req: Request,
+    input: {
+      action: CampusAuditAction
+      datasetType: CampusDatasetType
+      sourceName?: string | null
+      summary: string
+    },
+  ): void => {
+    const operator = req.authUser
+    if (!operator) return
+    authDb.appendCampusAuditLog({
+      operatorUserId: operator.id,
+      operatorNickname: operator.nickname,
+      action: input.action,
+      datasetType: input.datasetType,
+      sourceName: input.sourceName ?? null,
+      summary: input.summary,
+    })
+  }
+
   // ==================== 公共校园查询（访客与登录用户均可用） ====================
+
+  router.get('/campus/manifest', (_req, res) => {
+    res.json(buildCampusManifest())
+  })
 
   router.get('/campus/snapshot', (_req, res) => {
     res.json(campusSnapshotStore.load())
   })
 
-  router.get('/campus/class-archive/info', (_req, res) => {
-    res.json(sanitizeClassArchiveInfo(classArchiveService.getInfo()))
+  /** 多学期全校课表库总览（公开只读，脱敏） */
+  router.get('/campus/terms', (_req, res) => {
+    res.json(buildTermsOverview())
+  })
+
+  /** 可自动复用历史同季节学期推算的前瞻目标学期列表 */
+  router.get('/campus/forecast/targets', (req, res) => {
+    const { horizon } = z
+      .object({ horizon: z.coerce.number().int().min(1).max(24).optional() })
+      .parse(req.query)
+    res.json(
+      horizon ? classArchiveService.getForecastTermTargets(horizon) : buildForecastTargets(),
+    )
+  })
+
+  router.get('/campus/class-archive/info', (req, res) => {
+    const { termKey } = z.object({ termKey: SemesterTermKeyParamSchema.optional() }).parse(req.query)
+    res.json(sanitizeClassArchiveInfo(classArchiveService.getInfo(termKey)))
   })
 
   router.get('/campus/class-archive/search', (req, res) => {
@@ -223,18 +375,22 @@ export function createApiRouter(options: {
           .transform((v) => v === 'true' || v === '1')
           .optional(),
         limit: z.coerce.number().int().min(1).max(300).optional(),
+        termKey: SemesterTermKeyParamSchema.optional(),
       })
       .parse(req.query)
-    res.json(classArchiveService.search(query))
+    const { termKey, ...searchOptions } = query
+    res.json(classArchiveService.search(searchOptions, termKey))
   })
 
   router.get('/campus/school-schedule/:classKey', (req, res) => {
     const classKey = z.string().min(1).parse(req.params.classKey)
-    res.json(classArchiveService.getClassSchedule(classKey))
+    const { termKey } = z.object({ termKey: SemesterTermKeyParamSchema.optional() }).parse(req.query)
+    res.json(classArchiveService.getClassSchedule(classKey, termKey))
   })
 
-  router.get('/campus/rooms/overview', (_req, res) => {
-    res.json(sanitizeRoomOverview(classArchiveService.getRoomIndexOverview()))
+  router.get('/campus/rooms/overview', (req, res) => {
+    const { termKey } = z.object({ termKey: SemesterTermKeyParamSchema.optional() }).parse(req.query)
+    res.json(sanitizeRoomOverview(classArchiveService.getRoomIndexOverview(termKey)))
   })
 
   router.get('/campus/rooms', (req, res) => {
@@ -244,22 +400,28 @@ export function createApiRouter(options: {
         building: z.string().optional(),
         keyword: z.string().optional(),
         limit: z.coerce.number().int().min(1).max(300).optional(),
+        termKey: SemesterTermKeyParamSchema.optional(),
       })
       .parse(req.query)
-    res.json(classArchiveService.listIndexedRooms(query))
+    const { termKey, ...listOptions } = query
+    res.json(classArchiveService.listIndexedRooms(listOptions, termKey))
   })
 
   router.get('/campus/rooms/detail', (req, res) => {
-    const { roomName } = z.object({ roomName: z.string().min(1) }).parse(req.query)
-    res.json(classArchiveService.getRoomScheduleDetail(roomName))
+    const { roomName, termKey } = z
+      .object({ roomName: z.string().min(1), termKey: SemesterTermKeyParamSchema.optional() })
+      .parse(req.query)
+    res.json(classArchiveService.getRoomScheduleDetail(roomName, termKey))
   })
 
-  router.get('/campus/forecast/info', (_req, res) => {
-    res.json(sanitizeForecastInfo(classArchiveService.getForecastSourceInfo()))
+  router.get('/campus/forecast/info', (req, res) => {
+    const { termKey } = z.object({ termKey: SemesterTermKeyParamSchema.optional() }).parse(req.query)
+    res.json(sanitizeForecastInfo(classArchiveService.getForecastSourceInfo(termKey)))
   })
 
-  router.get('/campus/forecast/options', (_req, res) => {
-    res.json(classArchiveService.getForecastOptions())
+  router.get('/campus/forecast/options', (req, res) => {
+    const { termKey } = z.object({ termKey: SemesterTermKeyParamSchema.optional() }).parse(req.query)
+    res.json(classArchiveService.getForecastOptions(termKey))
   })
 
   router.post('/campus/forecast/compute', (req, res) => {
@@ -270,21 +432,38 @@ export function createApiRouter(options: {
         targetGrade: z.number().int().min(2000).max(2099),
         gradeDelta: z.number().int().min(-4).max(4).optional(),
         selectedReferenceClassKey: z.string().nullable().optional(),
+        termKey: SemesterTermKeyParamSchema.optional(),
+        referenceTermKey: SemesterTermKeyParamSchema.optional(),
+        targetTermKey: SemesterTermKeyParamSchema.optional(),
       })
       .parse(req.body)
     res.json(classArchiveService.computeForecast(input))
   })
 
   // ==================== 管理员公共校园档案上传与清理 ====================
+  // 说明：以下 /campus/* 写接口为历史兼容入口，保留原响应格式，同时写入审计日志。
 
   router.post('/campus/snapshot', requireAdmin, (req, res) => {
-    const { rawJson } = z.object({ rawJson: z.string().min(2) }).parse(req.body)
-    const saved: CampusSnapshot = campusSnapshotStore.saveRawJson(rawJson)
+    const parsed = z
+      .object({ rawJson: z.string().min(2), sourceName: z.string().max(180).optional() })
+      .parse(req.body)
+    const saved: CampusSnapshot = campusSnapshotStore.saveRawJson(parsed.rawJson)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'campus_snapshot',
+      sourceName: parsed.sourceName ?? null,
+      summary: `上传空教室快照：${saved.academicYear || '未知学年'} 第 ${saved.term ?? 1} 学期，共 ${saved.rooms.length} 间教室`,
+    })
     res.json(saved)
   })
 
-  router.delete('/campus/snapshot', requireAdmin, (_req, res) => {
+  router.delete('/campus/snapshot', requireAdmin, (req, res) => {
     campusSnapshotStore.clear()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'campus_snapshot',
+      summary: '清空空教室快照',
+    })
     res.json({ ok: true })
   })
 
@@ -296,6 +475,14 @@ export function createApiRouter(options: {
       })
       .parse(req.body)
     const info = classArchiveService.loadFromRawText(rawText, sourceName)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'class_archive',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传全校课表档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课，反建教室 ${
+        classArchiveService.getRoomIndexOverview().totalRooms
+      } 间`,
+    })
     res.json(sanitizeClassArchiveInfo(info))
   })
 
@@ -307,11 +494,184 @@ export function createApiRouter(options: {
       })
       .parse(req.body)
     const info = classArchiveService.loadForecastArchiveFromRawText(rawText, sourceName)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'forecast_reference',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传前瞻参考档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课`,
+    })
     res.json(sanitizeForecastInfo(info))
   })
 
-  router.delete('/campus/forecast/reference', requireAdmin, (_req, res) => {
-    res.json(sanitizeForecastInfo(classArchiveService.clearForecastArchive()))
+  router.delete('/campus/forecast/reference', requireAdmin, (req, res) => {
+    const info = classArchiveService.clearForecastArchive()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'forecast_reference',
+      summary: '清除独立前瞻参考档案',
+    })
+    res.json(sanitizeForecastInfo(info))
+  })
+
+  // ==================== 管理端校园数据集（统一状态 + 审计） ====================
+
+  router.get('/admin/campus/status', requireAdmin, (_req, res) => {
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.post('/admin/campus/class-archive', requireAdmin, (req, res) => {
+    const { rawText, sourceName } = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+      })
+      .parse(req.body)
+    const info = classArchiveService.loadFromRawText(rawText, sourceName)
+    const roomOverview = classArchiveService.getRoomIndexOverview()
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'class_archive',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传全校课表档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课，反建教室 ${roomOverview.totalRooms} 间`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.delete('/admin/campus/class-archive', requireAdmin, (req, res) => {
+    classArchiveService.clearMainArchive()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'class_archive',
+      summary: '清除全校课表档案与教室反建索引',
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.post('/admin/campus/snapshot', requireAdmin, (req, res) => {
+    const parsed = z
+      .object({ rawJson: z.string().min(2), sourceName: z.string().max(180).optional() })
+      .parse(req.body)
+    const saved = campusSnapshotStore.saveRawJson(parsed.rawJson)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'campus_snapshot',
+      sourceName: parsed.sourceName ?? null,
+      summary: `上传空教室快照：${saved.academicYear || '未知学年'} 第 ${saved.term ?? 1} 学期，共 ${saved.rooms.length} 间教室`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.delete('/admin/campus/snapshot', requireAdmin, (req, res) => {
+    campusSnapshotStore.clear()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'campus_snapshot',
+      summary: '清空空教室快照',
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.post('/admin/campus/forecast-reference', requireAdmin, (req, res) => {
+    const { rawText, sourceName } = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+      })
+      .parse(req.body)
+    const info = classArchiveService.loadForecastArchiveFromRawText(rawText, sourceName)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'forecast_reference',
+      sourceName: info.sourceName ?? sourceName ?? null,
+      summary: `上传前瞻参考档案：${info.totalClasses} 个班级，其中 ${info.classesWithCourses} 个班有课`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.delete('/admin/campus/forecast-reference', requireAdmin, (req, res) => {
+    classArchiveService.clearForecastArchive()
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'forecast_reference',
+      summary: '清除独立前瞻参考档案',
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  // ---- 多学期全校课表库管理（上传/覆盖、切换活跃学期、删除单学期） ----
+
+  router.post('/admin/campus/terms', requireAdmin, (req, res) => {
+    const parsed = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+        yearStart: z.number().int().min(1900).max(2098).optional(),
+        term: z.union([z.literal(1), z.literal(2)]).optional(),
+        termKey: SemesterTermKeyParamSchema.optional(),
+        setAsActive: z.boolean().optional(),
+      })
+      .parse(req.body)
+
+    const summary = classArchiveService.upsertTermFromRawText(parsed.rawText, {
+      sourceName: parsed.sourceName,
+      yearStart: parsed.yearStart,
+      term: parsed.term,
+      termKey: parsed.termKey,
+      setAsActive: parsed.setAsActive ?? true,
+    })
+    const roomOverview = classArchiveService.getRoomIndexOverview(summary.termKey)
+    const targets = classArchiveService.getForecastTermTargets()
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'class_archive',
+      sourceName: summary.sourceName ?? parsed.sourceName ?? null,
+      summary: `上传 ${summary.termLabel}（${summary.termKey}）全校课表档案：${summary.totalClasses} 个班级，其中 ${summary.classesWithCourses} 个班有课，反建教室 ${roomOverview.totalRooms} 间；当前可用前瞻目标学期 ${targets.length} 个`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.post('/admin/campus/terms/:termKey/activate', requireAdmin, (req, res, next) => {
+    const termKey = SemesterTermKeyParamSchema.parse(req.params.termKey)
+    let overview: ClassArchiveTermsOverview
+    try {
+      overview = classArchiveService.setActiveTerm(termKey)
+    } catch (err) {
+      next(new HttpError(404, err instanceof Error ? err.message : `未找到学期「${termKey}」`))
+      return
+    }
+    const activeSummary = overview.terms.find((item) => item.termKey === termKey)
+    recordCampusAudit(req, {
+      action: 'upload',
+      datasetType: 'class_archive',
+      sourceName: activeSummary?.sourceName ?? null,
+      summary: `切换默认活跃学期为 ${activeSummary?.termLabel ?? termKey}（${termKey}）`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.delete('/admin/campus/terms/:termKey', requireAdmin, (req, res, next) => {
+    const termKey = SemesterTermKeyParamSchema.parse(req.params.termKey)
+    const before = classArchiveService.listTerms().terms.find((item) => item.termKey === termKey)
+    try {
+      classArchiveService.deleteTerm(termKey)
+    } catch (err) {
+      next(new HttpError(404, err instanceof Error ? err.message : `未找到学期「${termKey}」`))
+      return
+    }
+    recordCampusAudit(req, {
+      action: 'clear',
+      datasetType: 'class_archive',
+      sourceName: before?.sourceName ?? null,
+      summary: `删除 ${before?.termLabel ?? termKey}（${termKey}）全校课表档案`,
+    })
+    res.json(buildAdminCampusStatus())
+  })
+
+  router.get('/admin/campus/audit-logs', requireAdmin, (req, res) => {
+    const { limit } = z
+      .object({ limit: z.coerce.number().int().min(1).max(200).optional() })
+      .parse(req.query)
+    res.json(authDb.listCampusAuditLogs(limit ?? 50))
   })
 
   // ==================== 个人工作区（按登录用户严格隔离） ====================
@@ -359,6 +719,15 @@ export function createApiRouter(options: {
   router.put('/sync/snapshot', requireAuth, async (req, res) => {
     const ws = await getUserWorkspace(req)
     res.json(cloudSync.applySnapshot(ws, req.body))
+  })
+
+  // 云端同步方向设置：MOBILE_TO_WEB（默认）/ WEB_TO_MOBILE / BIDIRECTIONAL
+  router.put('/sync/settings', requireAuth, async (req, res) => {
+    const ws = await getUserWorkspace(req)
+    const { syncMode } = z
+      .object({ syncMode: z.enum(['MOBILE_TO_WEB', 'WEB_TO_MOBILE', 'BIDIRECTIONAL']) })
+      .parse(req.body ?? {})
+    res.json(cloudSync.setSyncMode(ws, syncMode))
   })
 
   // ==================== 限时隐私比对密钥（不暴露账号/邮箱） ====================
@@ -459,6 +828,175 @@ export function createApiRouter(options: {
       expiresAt: redeemed.expiresAt,
     }
     res.json(payload)
+  })
+
+  // ==================== 课表分享码（SC-XXXX-XXXX-XXXX，登录生成 / 未登录可兑换） ====================
+
+  const SharedScheduleCourseSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+    teacher: z.string().max(80).nullable().optional(),
+    location: z.string().max(120).nullable().optional(),
+    dayOfWeek: z.number().int().min(1).max(7),
+    startSection: z.number().int().min(1).max(20),
+    endSection: z.number().int().min(1).max(20),
+    weeks: z.array(z.number().int().min(1).max(60)).min(1),
+    colorIndex: z.number().int().min(0).max(63).nullable().optional(),
+  })
+
+  const SharedScheduleSnapshotSchema = z.object({
+    semesterName: z.string().trim().min(1).max(80),
+    firstWeekMonday: IsoDateSchema,
+    totalWeeks: z.number().int().min(1).max(60),
+    totalSections: z.number().int().min(1).max(20),
+    sectionTimes: z.array(SectionTimeSchema).min(1).max(20),
+    courses: z.array(SharedScheduleCourseSchema).max(500),
+  })
+
+  const CreateScheduleShareSchema = z.object({
+    semesterId: PositiveIdSchema.optional(),
+    snapshot: SharedScheduleSnapshotSchema.optional(),
+    label: z.string().trim().max(40).optional(),
+    ttlMinutes: z.number().int().min(15).max(10080).default(1440),
+    maxUses: z.number().int().min(1).max(200).nullable().optional(),
+  })
+
+  /** 从分享方云端工作区导出指定/活跃学期的课表快照（仅保留课表所需字段） */
+  const buildSnapshotFromWorkspace = (
+    ws: UserWorkspace,
+    semesterId: number | null,
+  ): { semesterName: string; snapshot: SharedScheduleSnapshot } => {
+    let semester: Semester | null
+    if (semesterId !== null) {
+      semester = ws.repository.getSemester(semesterId)
+      if (!semester) {
+        throw new HttpError(404, '指定的学期不存在')
+      }
+    } else {
+      semester = ws.repository.getActiveSemester()
+      if (!semester) {
+        throw new HttpError(400, '当前云端尚无活动学期，请先导入或指定学期后再生成课表分享码')
+      }
+    }
+    if (!semester.config) {
+      throw new HttpError(400, '该学期还没有配置周次与节次，无法生成课表分享码')
+    }
+    const courses = ws.repository.listSemesterCourses(semester.id)
+    if (courses.length === 0) {
+      throw new HttpError(400, '该学期暂无课程，无法生成课表分享码')
+    }
+    const snapshot: SharedScheduleSnapshot = {
+      semesterName: semester.displayName,
+      firstWeekMonday: semester.config.firstWeekMonday,
+      totalWeeks: semester.config.totalWeeks,
+      totalSections: semester.config.totalSections,
+      sectionTimes: semester.config.sectionTimes.map((slot) => ({
+        section: slot.section,
+        start: slot.start,
+        end: slot.end,
+      })),
+      courses: courses.map<SharedScheduleCourseItem>((course) => ({
+        name: course.name,
+        teacher: course.teacher ?? null,
+        location: course.location ?? null,
+        dayOfWeek: course.dayOfWeek,
+        startSection: course.startSection,
+        endSection: course.endSection,
+        weeks: [...course.weeks].sort((a, b) => a - b),
+      })),
+    }
+    return { semesterName: semester.displayName, snapshot }
+  }
+
+  router.get('/schedule-shares', requireAuth, (req, res) => {
+    res.json(authDb.listScheduleSharesByOwner(req.authUser!.id))
+  })
+
+  router.post('/schedule-shares', requireAuth, async (req, res) => {
+    const input = CreateScheduleShareSchema.parse(req.body ?? {})
+    const owner = req.authUser!
+
+    let snapshot: SharedScheduleSnapshot
+    if (input.snapshot) {
+      // Android 端可直接上传本地已校验的快照，无需依赖云端工作区
+      const raw = input.snapshot
+      if (raw.courses.length === 0) {
+        throw new HttpError(400, '课表快照中没有课程，无法生成分享码')
+      }
+      const invalidSection = raw.sectionTimes.find(
+        (slot) => slot.section < 1 || slot.section > raw.totalSections,
+      )
+      if (invalidSection) {
+        throw new HttpError(400, '课表快照的节次时间超出总节数范围')
+      }
+      const invalidCourse = raw.courses.find(
+        (course) =>
+          course.endSection < course.startSection ||
+          course.endSection > raw.totalSections ||
+          course.weeks.some((week) => week < 1 || week > raw.totalWeeks),
+      )
+      if (invalidCourse) {
+        throw new HttpError(400, '课表快照中存在节次或周次越界的课程')
+      }
+      snapshot = {
+        semesterName: raw.semesterName,
+        firstWeekMonday: raw.firstWeekMonday,
+        totalWeeks: raw.totalWeeks,
+        totalSections: raw.totalSections,
+        sectionTimes: raw.sectionTimes.map((slot) => ({
+          section: slot.section,
+          start: slot.start,
+          end: slot.end,
+        })),
+        courses: raw.courses.map((course) => ({
+          name: course.name,
+          teacher: course.teacher ?? null,
+          location: course.location ?? null,
+          dayOfWeek: course.dayOfWeek,
+          startSection: course.startSection,
+          endSection: course.endSection,
+          weeks: [...course.weeks].sort((a, b) => a - b),
+          colorIndex: course.colorIndex ?? null,
+        })),
+      }
+    } else {
+      const ws = await getUserWorkspace(req)
+      snapshot = buildSnapshotFromWorkspace(ws, input.semesterId ?? null).snapshot
+    }
+
+    const label = input.label?.trim() || snapshot.semesterName
+    const created = authDb.createScheduleShare({
+      ownerUserId: owner.id,
+      ownerNickname: owner.nickname,
+      label,
+      snapshot,
+      ttlMs: input.ttlMinutes * 60 * 1000,
+      maxUses: input.maxUses ?? null,
+    })
+    const payload: ScheduleShareCreated = { ...created.summary, code: created.code }
+    res.status(201).json(payload)
+  })
+
+  router.delete('/schedule-shares/:shareId', requireAuth, (req, res) => {
+    const shareId = PositiveIdSchema.parse(req.params.shareId)
+    const ok = authDb.revokeScheduleShare(req.authUser!.id, shareId)
+    if (!ok) {
+      throw new HttpError(404, '该课表分享码不存在或无权作废')
+    }
+    res.json({ ok: true })
+  })
+
+  // 无需登录即可兑换课表分享码（沿用按 IP 防爆破限流）
+  router.post('/schedule-shares/redeem', async (req, res) => {
+    const ip = req.ip || 'unknown'
+    if (!checkRedeemRateLimit(ip)) {
+      throw new HttpError(429, '分享码尝试过于频繁，请 5 分钟后再试')
+    }
+    const { code } = z.object({ code: z.string().trim().min(6).max(40) }).parse(req.body ?? {})
+    const redeemed: RedeemedScheduleShare | null = authDb.redeemScheduleShare(code)
+    if (!redeemed) {
+      throw new HttpError(404, '分享码无效、已过期、已达到使用次数上限或已被分享人作废')
+    }
+    res.json(redeemed)
   })
 
   // ==================== 动态个人日历订阅（Webcal ICS） ====================

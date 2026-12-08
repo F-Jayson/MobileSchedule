@@ -20,6 +20,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
+/** 追加导入分享课表的结果：写入数量、被跳过的越界数量、是否新建了学期。 */
+data class ShareCodeAppendResult(
+    val semesterId: Long,
+    val insertedCount: Int,
+    val skippedCount: Int,
+    val createdSemester: Boolean,
+)
+
 class ScheduleManagementService private constructor(
     private val database: AppDatabase?,
     private val context: Context?,
@@ -436,6 +444,114 @@ class ScheduleManagementService private constructor(
                 db.semesterDao().advanceConfigRevision(targetSemesterId)
 
                 targetSemesterId
+            }
+        }
+    }
+
+    /** 查找同名学期，便于分享码导入时决定「替换导入」的目标。 */
+    suspend fun findSemesterIdByDisplayName(displayName: String): Long? =
+        database?.semesterDao()?.getSemesterByDisplayName(displayName.trim())?.semester?.id
+
+    /**
+     * 把分享快照中的课程**追加**到当前活跃学期。
+     *
+     * - 若尚无活跃学期（或活跃学期缺少配置），则按快照元数据新建学期、写入配置并激活；
+     * - 若已有活跃学期，则保留其原配置，只追加能容纳在该学期周次/节次范围内的课程，
+     *   越界课程会被跳过并通过 [ShareCodeAppendResult.skippedCount] 返回。
+     */
+    suspend fun appendSharedSchedule(
+        preview: SemesterImportPreview,
+    ): Result<ShareCodeAppendResult> = withContext(Dispatchers.IO) {
+        val db = checkNotNull(database) { "Database is required for appendSharedSchedule" }
+        runCatching {
+            db.withTransaction {
+                val activeId = db.semesterDao().getActiveSemesterId()
+                val active = activeId?.let { db.semesterDao().getSemester(it) }
+                if (active == null) {
+                    // 无活跃学期：按分享快照元数据创建并激活新学期后再写入课程
+                    val newId = db.semesterDao().insertSemester(
+                        SemesterEntity(displayName = generateUniqueDisplayName(db, preview.displayName.trim())),
+                    )
+                    db.semesterDao().insertConfig(
+                        SemesterConfigEntity(
+                            semesterId = newId,
+                            firstWeekMonday = preview.firstWeekMonday.toEpochDay(),
+                            totalWeeks = preview.totalWeeks,
+                            totalSections = preview.totalSections,
+                            revision = 1L,
+                        )
+                    )
+                    if (preview.sectionTimes.isNotEmpty()) {
+                        db.semesterDao().insertSectionTimes(preview.sectionTimes.map {
+                            SectionTimeEntity(
+                                semesterId = newId,
+                                section = it.section,
+                                startMinute = it.start.toSecondOfDay() / 60,
+                                endMinute = it.end.toSecondOfDay() / 60,
+                            )
+                        })
+                    }
+                    insertCoursesAndWeeks(db, newId, preview.arrangements)
+                    db.semesterDao().setActiveSemester(newId)
+                    db.semesterDao().advanceConfigRevision(newId)
+                    return@withTransaction ShareCodeAppendResult(
+                        semesterId = newId,
+                        insertedCount = preview.arrangements.size,
+                        skippedCount = 0,
+                        createdSemester = true,
+                    )
+                }
+
+                val config = active.config
+                if (config == null) {
+                    // 活跃学期缺配置：补上分享快照的配置再写入
+                    db.semesterDao().insertConfig(
+                        SemesterConfigEntity(
+                            semesterId = active.semester.id,
+                            firstWeekMonday = preview.firstWeekMonday.toEpochDay(),
+                            totalWeeks = preview.totalWeeks,
+                            totalSections = preview.totalSections,
+                            revision = 1L,
+                        )
+                    )
+                    if (preview.sectionTimes.isNotEmpty()) {
+                        db.semesterDao().insertSectionTimes(preview.sectionTimes.map {
+                            SectionTimeEntity(
+                                semesterId = active.semester.id,
+                                section = it.section,
+                                startMinute = it.start.toSecondOfDay() / 60,
+                                endMinute = it.end.toSecondOfDay() / 60,
+                            )
+                        })
+                    }
+                    insertCoursesAndWeeks(db, active.semester.id, preview.arrangements)
+                    db.semesterDao().advanceConfigRevision(active.semester.id)
+                    return@withTransaction ShareCodeAppendResult(
+                        semesterId = active.semester.id,
+                        insertedCount = preview.arrangements.size,
+                        skippedCount = 0,
+                        createdSemester = false,
+                    )
+                }
+
+                val fits = preview.arrangements.filter { item ->
+                    item.dayOfWeek in 1..7 &&
+                        item.startSection >= 1 &&
+                        item.endSection >= item.startSection &&
+                        item.endSection <= config.totalSections &&
+                        item.weeks.isNotEmpty() &&
+                        item.weeks.all { it in 1..config.totalWeeks }
+                }
+                if (fits.isNotEmpty()) {
+                    insertCoursesAndWeeks(db, active.semester.id, fits)
+                    db.semesterDao().advanceConfigRevision(active.semester.id)
+                }
+                ShareCodeAppendResult(
+                    semesterId = active.semester.id,
+                    insertedCount = fits.size,
+                    skippedCount = preview.arrangements.size - fits.size,
+                    createdSemester = false,
+                )
             }
         }
     }

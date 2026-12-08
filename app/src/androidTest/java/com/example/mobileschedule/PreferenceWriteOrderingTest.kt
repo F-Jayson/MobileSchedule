@@ -7,6 +7,9 @@ import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.mobileschedule.data.cloud.CloudAccountClient
+import com.example.mobileschedule.data.cloud.CloudAccountStore
+import com.example.mobileschedule.data.cloud.CloudAccountSyncManager
 import com.example.mobileschedule.data.local.AppDatabase
 import com.example.mobileschedule.data.repository.OfflineScheduleRepository
 import com.example.mobileschedule.data.repository.ScheduleManagementService
@@ -65,8 +68,13 @@ class PreferenceWriteOrderingTest {
         }
         try {
             instrumentation.runOnMainSync {
-                viewModel = SettingsHomeViewModel(OfflineScheduleRepository(database), context,
-                    ScheduleManagementService(database))
+                viewModel = SettingsHomeViewModel(
+                    OfflineScheduleRepository(database),
+                    context,
+                    ScheduleManagementService(database),
+                    // 本测试只关心偏好写入顺序，云端同步不会被触发，这里给一个未登录的默认实例即可。
+                    CloudAccountSyncManager(database, CloudAccountStore(context), CloudAccountClient()),
+                )
                 store.put("preferences", viewModel)
             }
             select(true)

@@ -12,6 +12,7 @@ import {
   type AppBootstrapInfo,
   type CampusSnapshot,
   type CampusTask,
+  type ClassArchiveTermsOverview,
   type ClassTimetableSummary,
   type CourseArrangement,
   type CourseNote,
@@ -20,6 +21,7 @@ import {
   type ForecastScheduleResult,
   type ForecastSourceInfo,
   type ForecastTargetOption,
+  type ForecastTermTarget,
   type ImportCommitReceipt,
   type ImportPreviewSummary,
   type IndexedRoomDetail,
@@ -474,8 +476,9 @@ export function registerIpcHandlers({
     return classArchiveService.loadFromFile(picked.filePaths[0])
   })
 
-  ipcMain.handle('import:getClassJsonlInfo', (): ClassArchiveLoadInfo | null => {
-    return classArchiveService.getInfo()
+  ipcMain.handle('import:getClassJsonlInfo', (_event, rawInput: unknown): ClassArchiveLoadInfo | null => {
+    const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
+    return classArchiveService.getInfo(input?.termKey)
   })
 
   ipcMain.handle('import:searchClassJsonl', (_event, rawInput: unknown): ClassTimetableSummary[] => {
@@ -486,23 +489,28 @@ export function registerIpcHandlers({
         grade: z.string().optional(),
         onlyWithCourses: z.boolean().optional(),
         limit: z.number().int().min(1).max(300).optional(),
+        termKey: z.string().optional(),
       })
       .optional()
       .parse(rawInput)
-    return classArchiveService.search(input ?? {})
+    const { termKey, ...searchOptions } = input ?? {}
+    return classArchiveService.search(searchOptions, termKey)
   })
 
   ipcMain.handle(
     'school:getClassSchedule',
     (_event, rawInput: unknown): SchoolClassScheduleDetail | null => {
-      const { classKey } = z.object({ classKey: z.string().min(1) }).parse(rawInput)
-      return classArchiveService.getClassSchedule(classKey)
+      const { classKey, termKey } = z
+        .object({ classKey: z.string().min(1), termKey: z.string().optional() })
+        .parse(rawInput)
+      return classArchiveService.getClassSchedule(classKey, termKey)
     },
   )
 
   // ---- 教室课表（基于全校档案倒排索引） ----
-  ipcMain.handle('roomSchedule:getOverview', (): RoomIndexOverview => {
-    return classArchiveService.getRoomIndexOverview()
+  ipcMain.handle('roomSchedule:getOverview', (_event, rawInput: unknown): RoomIndexOverview => {
+    const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
+    return classArchiveService.getRoomIndexOverview(input?.termKey)
   })
 
   ipcMain.handle(
@@ -514,24 +522,29 @@ export function registerIpcHandlers({
           building: z.string().optional(),
           keyword: z.string().optional(),
           limit: z.number().int().min(1).max(300).optional(),
+          termKey: z.string().optional(),
         })
         .optional()
         .parse(rawInput)
-      return classArchiveService.listIndexedRooms(input ?? {})
+      const { termKey, ...listOptions } = input ?? {}
+      return classArchiveService.listIndexedRooms(listOptions, termKey)
     },
   )
 
   ipcMain.handle(
     'roomSchedule:getRoomDetail',
     (_event, rawInput: unknown): IndexedRoomDetail | null => {
-      const { roomName } = z.object({ roomName: z.string().min(1) }).parse(rawInput)
-      return classArchiveService.getRoomScheduleDetail(roomName)
+      const { roomName, termKey } = z
+        .object({ roomName: z.string().min(1), termKey: z.string().optional() })
+        .parse(rawInput)
+      return classArchiveService.getRoomScheduleDetail(roomName, termKey)
     },
   )
 
   // ---- 前瞻课表（参考一年前同专业历史课表） ----
-  ipcMain.handle('forecast:getSourceInfo', (): ForecastSourceInfo => {
-    return classArchiveService.getForecastSourceInfo()
+  ipcMain.handle('forecast:getSourceInfo', (_event, rawInput: unknown): ForecastSourceInfo => {
+    const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
+    return classArchiveService.getForecastSourceInfo(input?.termKey)
   })
 
   ipcMain.handle('forecast:pickReferenceJsonlFile', async (): Promise<ForecastSourceInfo | null> => {
@@ -552,8 +565,9 @@ export function registerIpcHandlers({
     return classArchiveService.clearForecastArchive()
   })
 
-  ipcMain.handle('forecast:getOptions', (): ForecastTargetOption[] => {
-    return classArchiveService.getForecastOptions()
+  ipcMain.handle('forecast:getOptions', (_event, rawInput: unknown): ForecastTargetOption[] => {
+    const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
+    return classArchiveService.getForecastOptions(input?.termKey)
   })
 
   ipcMain.handle('forecast:compute', (_event, rawInput: unknown): ForecastScheduleResult => {
@@ -564,10 +578,29 @@ export function registerIpcHandlers({
         targetGrade: z.number().int().min(2000).max(2099),
         gradeDelta: z.number().int().min(-4).max(4).optional(),
         selectedReferenceClassKey: z.string().nullable().optional(),
+        termKey: z.string().optional(),
+        targetTermKey: z.string().optional(),
+        referenceTermKey: z.string().optional(),
       })
       .parse(rawInput)
     return classArchiveService.computeForecast(input)
   })
+
+  // ---- 多学期全校课表库（活跃学期 + 前瞻目标学期） ----
+  ipcMain.handle('campus:listTerms', (): ClassArchiveTermsOverview => {
+    return classArchiveService.listTerms()
+  })
+
+  ipcMain.handle(
+    'campus:getForecastTermTargets',
+    (_event, rawInput: unknown): ForecastTermTarget[] => {
+      const input = z
+        .object({ horizonSemesters: z.number().int().min(1).max(24).optional() })
+        .optional()
+        .parse(rawInput)
+      return classArchiveService.getForecastTermTargets(input?.horizonSemesters)
+    },
+  )
 
   ipcMain.handle(
     'import:prepareFromClassJsonl',
@@ -576,6 +609,7 @@ export function registerIpcHandlers({
         .object({
           semesterId: PositiveIdSchema,
           classKey: z.string().min(1),
+          termKey: z.string().optional(),
         })
         .parse(rawInput)
       const entry = classArchiveService.getEntry(input.classKey)

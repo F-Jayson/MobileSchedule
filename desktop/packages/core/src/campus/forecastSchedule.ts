@@ -3,13 +3,163 @@ import type {
   ClassTimetableSummary,
   ParsedClassTimetableArchive,
 } from '../importer/classTimetableJsonlParser.js'
-import { convertClassEntryToParsedSchedule } from '../importer/classTimetableJsonlParser.js'
+import {
+  buildArchiveTermKey,
+  convertClassEntryToParsedSchedule,
+  formatArchiveTermLabel,
+  parseArchiveTermKey,
+} from '../importer/classTimetableJsonlParser.js'
 import type { CourseArrangement } from '../models/schedule.js'
 
 export interface ForecastTargetOption {
   collegeName: string
   majorName: string
   availableGrades: number[]
+}
+
+// ==================== 多学期全校课表库（学期档案）模型 ====================
+
+/** 多学期全校课表库中单个学期的档案概要 */
+export interface ClassArchiveTermSummary {
+  /** 学期唯一标识，格式 "YYYY-<1|2>"，如 "2026-1" */
+  termKey: string
+  /** 学年起始年，如 "2026-1" 对应 2026（即 2026-2027 学年） */
+  yearStart: number
+  /** 学期序号：1=秋季，2=春季 */
+  term: 1 | 2
+  /** 人类可读学期标签，如 "2026-2027 学年第 1 学期" */
+  termLabel: string
+  /** 上传来源文件名 */
+  sourceName: string | null
+  totalClasses: number
+  classesWithCourses: number
+  colleges: string[]
+  grades: number[]
+  totalRooms: number
+  totalBuildings: number
+  /** 落盘时间戳（毫秒） */
+  savedAt: number
+  /** 是否为当前默认活跃学期 */
+  isActive: boolean
+}
+
+/** 多学期全校课表库总览 */
+export interface ClassArchiveTermsOverview {
+  activeTermKey: string | null
+  terms: ClassArchiveTermSummary[]
+}
+
+/** 可自动复用历史同季节学期推算的前瞻目标学期 */
+export interface ForecastTermTarget {
+  /** 目标学期标识（未来学期），如 "2027-2" */
+  targetTermKey: string
+  targetYearStart: number
+  targetTerm: 1 | 2
+  targetTermLabel: string
+  /** 相对当前活跃学期向后偏移的学期数（如 +1 表示下一学期） */
+  offsetSemesters: number
+  /** 默认绑定的历史同季节参考学期标识，如 "2026-2" */
+  defaultReferenceTermKey: string
+  defaultReferenceTermLabel: string
+  /** 默认届次差（负数，如 -1 表示参考上一届） */
+  defaultGradeDelta: number
+  /** 该目标学期可选的同季节历史参考学期（按年份倒序，最近的在最前） */
+  availableReferenceTerms: Array<{ termKey: string; termLabel: string; gradeDelta: number }>
+}
+
+/** 将学期标识解析为 { yearStart, term }；无法解析时返回 null */
+export function resolveArchiveTermKey(
+  termKey: string | null | undefined,
+): { yearStart: number; term: 1 | 2 } | null {
+  if (!termKey) return null
+  return parseArchiveTermKey(termKey)
+}
+
+/** 计算两个学期之间的绝对学期序号（yearStart * 2 + (term - 1)），用于比较新旧与偏移 */
+export function archiveTermOrdinal(yearStart: number, term: 1 | 2): number {
+  return yearStart * 2 + (term - 1)
+}
+
+/** 在学期序号上向后偏移指定学期数，返回新的 { yearStart, term } */
+export function shiftArchiveTerm(
+  yearStart: number,
+  term: 1 | 2,
+  offsetSemesters: number,
+): { yearStart: number; term: 1 | 2 } {
+  const ordinal = archiveTermOrdinal(yearStart, term) + offsetSemesters
+  const nextTerm: 1 | 2 = ordinal % 2 === 0 ? 1 : 2
+  return { yearStart: Math.floor(ordinal / 2), term: nextTerm }
+}
+
+/**
+ * 多学期前瞻目标自动推算：
+ * 以当前活跃学期（或库中最新学期）T0 为基准，向后推算 horizonSemesters 个未来学期；
+ * 对每个未来学期，在已上传的多学期全校课表库中寻找所有「同季节（term 相同）且 yearStart 更早」的历史学期作为参考源，
+ * 只要存在至少 1 个候选参考学期，该未来学期即成为可用的前瞻目标学期。
+ * 默认绑定最近的同季节历史学期，并自动计算届次差 defaultGradeDelta = -(targetYearStart - refYearStart)。
+ */
+export function buildForecastTermTargets(
+  terms: readonly ClassArchiveTermSummary[],
+  activeTermKey: string | null,
+  horizonSemesters = 4,
+): ForecastTermTarget[] {
+  const validTerms = terms
+    .filter((item) => Number.isInteger(item.yearStart) && (item.term === 1 || item.term === 2))
+    .map((item) => ({
+      ...item,
+      termKey: item.termKey || buildArchiveTermKey(item.yearStart, item.term),
+      ordinal: archiveTermOrdinal(item.yearStart, item.term),
+    }))
+  if (validTerms.length === 0) return []
+
+  // 基准学期：优先 activeTermKey，其次库中最新学期
+  const activeParsed = resolveArchiveTermKey(activeTermKey)
+  const base =
+    (activeParsed
+      ? validTerms.find(
+          (item) =>
+            item.yearStart === activeParsed.yearStart && item.term === activeParsed.term,
+        )
+      : undefined) ??
+    [...validTerms].sort((a, b) => b.ordinal - a.ordinal)[0]
+
+  const horizon = Math.max(0, Math.min(24, Math.trunc(horizonSemesters)))
+  const targets: ForecastTermTarget[] = []
+
+  for (let offset = 1; offset <= horizon; offset += 1) {
+    const shifted = shiftArchiveTerm(base.yearStart, base.term, offset)
+    const targetTermKey = buildArchiveTermKey(shifted.yearStart, shifted.term)
+
+    // 候选参考学期：同季节（term 相同）且 yearStart < 目标学年起始年
+    const candidates = validTerms
+      .filter((item) => item.term === shifted.term && item.yearStart < shifted.yearStart)
+      .sort((a, b) => b.yearStart - a.yearStart)
+
+    if (candidates.length === 0) continue
+
+    const availableReferenceTerms = candidates.map((item) => ({
+      termKey: item.termKey,
+      termLabel: item.termLabel || formatArchiveTermLabel(item.yearStart, item.term),
+      gradeDelta: -(shifted.yearStart - item.yearStart),
+    }))
+
+    // 默认绑定最近的同季节历史学期
+    const nearest = candidates[0]
+    targets.push({
+      targetTermKey,
+      targetYearStart: shifted.yearStart,
+      targetTerm: shifted.term,
+      targetTermLabel: formatArchiveTermLabel(shifted.yearStart, shifted.term),
+      offsetSemesters: offset,
+      defaultReferenceTermKey: nearest.termKey,
+      defaultReferenceTermLabel:
+        nearest.termLabel || formatArchiveTermLabel(nearest.yearStart, nearest.term),
+      defaultGradeDelta: -(shifted.yearStart - nearest.yearStart),
+      availableReferenceTerms,
+    })
+  }
+
+  return targets
 }
 
 export interface ForecastCourseItem {
@@ -32,9 +182,13 @@ export interface ForecastScheduleResult {
   notice: string
 }
 
+/** 前瞻推算数据源模式：无数据源 / 复用全校课表档案 / 独立历史参考档案 */
+export type ForecastSourceMode = 'none' | 'main_archive' | 'custom_reference'
+
 export interface ForecastSourceInfo {
   loaded: boolean
   isCustomReference: boolean
+  sourceMode: ForecastSourceMode
   filePath: string | null
   sourceName: string | null
   totalClasses: number

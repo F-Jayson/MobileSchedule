@@ -15,6 +15,8 @@ import {
   Circle,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
   MapPin,
   Plus,
   Trash2,
@@ -28,6 +30,10 @@ interface CourseDetailModalProps {
   config: SemesterConfig
   currentWeek: number
   notes: readonly CourseNote[]
+  /** 该条排课当前是否已被用户隐藏 */
+  isHidden?: boolean
+  /** 切换该条排课的隐藏状态；提供后底部操作区显示「隐藏此课程 / 取消隐藏」按钮 */
+  onToggleHidden?: (course: CourseArrangement) => void
   onClose: () => void
   onEdit: (course: CourseArrangement) => void
   onCopy: (course: CourseArrangement) => void
@@ -41,6 +47,8 @@ export function CourseDetailModal({
   config,
   currentWeek,
   notes,
+  isHidden = false,
+  onToggleHidden,
   onClose,
   onEdit,
   onCopy,
@@ -132,6 +140,13 @@ export function CourseDetailModal({
     onClose()
   }
 
+  /** 仅隐藏/恢复本地视图中的该条排课（不删数据），隐藏后课表立刻重排 */
+  const handleToggleHidden = () => {
+    if (!onToggleHidden) return
+    onToggleHidden(course)
+    onClose()
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
       <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
@@ -157,6 +172,13 @@ export function CourseDetailModal({
           {statusMessage && (
             <div className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
               {statusMessage}
+            </div>
+          )}
+
+          {isHidden && (
+            <div className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <EyeOff className="h-3.5 w-3.5 shrink-0" />
+              该课程已在当前视图中隐藏，课表不显示此条排课（数据未删除）。
             </div>
           )}
 
@@ -329,15 +351,36 @@ export function CourseDetailModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => void handleDeleteCourse()}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            删除课程
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleDeleteCourse()}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              删除课程
+            </button>
+            {onToggleHidden && (
+              <button
+                type="button"
+                onClick={handleToggleHidden}
+                title={isHidden ? '恢复显示该条排课' : '在课表中隐藏该条排课（不删除数据）'}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  isHidden
+                    ? 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {isHidden ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                {isHidden ? '取消隐藏' : '隐藏此课程'}
+              </button>
+            )}
+          </div>
           <div className="flex gap-2">
             <button
               type="button"

@@ -11,6 +11,7 @@ import {
   Compass,
   DownloadCloud,
   ExternalLink,
+  LayoutDashboard,
   LogIn,
   LogOut,
   Menu,
@@ -18,8 +19,10 @@ import {
   RefreshCw,
   Settings,
   Shield,
+  ShieldAlert,
   Smartphone,
   Sun,
+  Ticket,
   UserCheck,
   Users,
   X,
@@ -43,6 +46,8 @@ import { ForecastSchedulePage } from '@renderer/pages/ForecastSchedulePage'
 import { ORIGIN_NETWORK_ERROR_EVENT, webAuthApi, webSyncApi } from './api/webScheduleApi'
 import { WebComparePage } from './components/WebComparePage'
 import { WebAccountHubSection } from './components/WebAccountHubSection'
+import { WebAdminConsole } from './components/WebAdminConsole'
+import { WebScheduleShareImportCard } from './components/WebScheduleShareSection'
 import {
   buildSwitchedOriginUrl,
   getSiteOrigins,
@@ -106,6 +111,41 @@ function readAuthErrorFromUrl(): string | null {
   return AUTH_ERROR_MESSAGES[code] ?? `登录失败（${code}），请重试。`
 }
 
+/** 云同步方向短标签（顶栏云同步胶囊展示） */
+function syncModeShortLabel(mode: CloudSyncMeta['syncMode']): string {
+  switch (mode) {
+    case 'WEB_TO_MOBILE':
+      return '网页→手机'
+    case 'BIDIRECTIONAL':
+      return '双向同步'
+    case 'MOBILE_TO_WEB':
+    default:
+      return '手机→网页'
+  }
+}
+
+/** 同步方向被「账号中心」修改后广播的全局事件名 */
+const SYNC_MODE_UPDATED_EVENT = 'fjnu:sync-mode-updated'
+
+const ADMIN_PATH = '/admin'
+
+/** 轻量 SPA 路径路由：判断当前路径是否属于管理端 */
+function readIsAdminRoute(pathname: string): boolean {
+  return pathname === ADMIN_PATH || pathname.startsWith(`${ADMIN_PATH}/`)
+}
+
+function readInitialPath(): string {
+  return window.location.pathname || '/'
+}
+
+/** 使用 pushState 切换路径，不触发页面重载（不引入额外路由依赖） */
+function navigateTo(pathname: string, search = ''): void {
+  const target = `${pathname}${search}${window.location.hash}`
+  if (`${window.location.pathname}${window.location.search}${window.location.hash}` === target) return
+  window.history.pushState(null, '', target)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
 interface WebAppProps {
   onCapabilityUpdate: (canManageCampusArchive: boolean) => void
 }
@@ -136,27 +176,42 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const [settingsSubTab, setSettingsSubTab] = useState<'account' | 'general'>('account')
   const [loginProbing, setLoginProbing] = useState(false)
   const [failoverTargetOrigin, setFailoverTargetOrigin] = useState<string | null>(null)
+  const [pathname, setPathname] = useState<string>(() => readInitialPath())
+  // 「课表导入」页顶部的课表分享码面板；以及未登录门禁页的免登录分享码入口
+  const [shareImportOpen, setShareImportOpen] = useState(true)
+  const [gateShareOpen, setGateShareOpen] = useState(() => readInitialTab() === 'import')
   const lastRevisionRef = useRef<number | null>(null)
   const failoverProbeInFlightRef = useRef(false)
+
+  const isAdminRoute = readIsAdminRoute(pathname)
 
   useEffect(() => {
     registerFailoverServiceWorker()
   }, [])
 
-  // 从 URL 读取初始标签页
+  // 监听浏览器前进/后退与内部 pushState 触发的路径变化
   useEffect(() => {
+    const handlePopState = () => setPathname(readInitialPath())
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  // 从 URL 读取初始标签页（管理端路由不读取、不写入 ?tab=）
+  useEffect(() => {
+    if (isAdminRoute) return
     const initial = readInitialTab()
     setActiveTab(initial)
-  }, [setActiveTab])
+  }, [isAdminRoute, setActiveTab])
 
-  // 同步当前标签页到 URL 查询参数，方便分享直达链接
+  // 同步当前标签页到 URL 查询参数，方便分享直达链接（管理端路由跳过）
   useEffect(() => {
+    if (isAdminRoute) return
     const url = new URL(window.location.href)
     if (url.searchParams.get('tab') !== activeTab) {
       url.searchParams.set('tab', activeTab)
       window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
     }
-  }, [activeTab])
+  }, [activeTab, isAdminRoute])
 
   // 读取本地主题偏好
   useEffect(() => {
@@ -245,6 +300,20 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     }
   }, [authStatus?.authenticated, checkCloudSync])
 
+  // 账号中心里切换同步方向后立刻刷新顶栏云同步胶囊（不依赖轮询）
+  useEffect(() => {
+    const handleSyncModeUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ meta?: CloudSyncMeta }>).detail
+      if (detail?.meta) {
+        setSyncMeta(detail.meta)
+        return
+      }
+      void checkCloudSync(false)
+    }
+    window.addEventListener(SYNC_MODE_UPDATED_EVENT, handleSyncModeUpdated)
+    return () => window.removeEventListener(SYNC_MODE_UPDATED_EVENT, handleSyncModeUpdated)
+  }, [checkCloudSync])
+
   const loadAuthState = useCallback(async () => {
     setAuthLoading(true)
     try {
@@ -301,7 +370,7 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const handleOidcLogin = async (forcedChannel?: 'primary' | 'cdn') => {
     if (loginProbing) return
     setAuthNotice(null)
-    const returnTo = `/?tab=${encodeURIComponent(activeTab)}`
+    const returnTo = isAdminRoute ? ADMIN_PATH : `/?tab=${encodeURIComponent(activeTab)}`
     if (forcedChannel) {
       webAuthApi.startOidcLogin(returnTo, forcedChannel)
       return
@@ -359,15 +428,30 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0]
   const isAuthenticated = Boolean(authStatus?.authenticated && authStatus.user)
   const needsLoginForCurrentTab = currentNav.requiresAuth && !isAuthenticated
+  const isAdminUser = authStatus?.user?.role === 'admin'
 
   const handleSelectTab = (tab: NavTab) => {
     setActiveTab(tab)
     setMobileMenuOpen(false)
+    // 未登录访客点击「课表导入」时，自动展开免登录分享码入口
+    if (tab === 'import') setGateShareOpen(true)
+  }
+
+  const goToAdminConsole = () => {
+    setActiveTab('schedule')
+    setMobileMenuOpen(false)
+    navigateTo(ADMIN_PATH)
+  }
+
+  const goToUserHome = () => {
+    setMobileMenuOpen(false)
+    navigateTo('/', '?tab=schedule')
+    setActiveTab('schedule')
   }
 
   const renderLoginGate = () => (
-    <div className="flex h-full items-center justify-center overflow-y-auto p-6">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex h-full items-start justify-center overflow-y-auto p-6">
+      <div className="my-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-3">
           <div
             className="flex h-11 w-11 items-center justify-center rounded-2xl text-white shadow-sm"
@@ -477,6 +561,30 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
             </button>
           </div>
         </div>
+
+        {/* 免登录课表分享码入口：未登录访客也可完整预览同学的课表 */}
+        <div className="mt-4 rounded-xl border border-amber-200/80 bg-amber-50/60 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
+          <button
+            type="button"
+            onClick={() => setGateShareOpen((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-2 text-left text-[11px] font-medium text-amber-900 dark:text-amber-200"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Ticket className="h-3.5 w-3.5" />
+              已有同学的课表分享码？免登录直接预览课表
+            </span>
+            <span className="text-amber-700 dark:text-amber-300">{gateShareOpen ? '收起' : '展开'}</span>
+          </button>
+          {gateShareOpen && (
+            <div className="mt-3">
+              <WebScheduleShareImportCard
+                isAuthenticated={false}
+                onRequireLogin={() => void handleOidcLogin()}
+                className="bg-white dark:bg-slate-900"
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -505,7 +613,40 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
         case 'today':
           return <TodayPage />
         case 'import':
-          return <ImportPage />
+          return (
+            <div className="flex h-full flex-col overflow-hidden">
+              {/* 顶部：通过课表分享码预览 / 导入他人课表 */}
+              <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
+                <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    <Ticket className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    课表分享码（SC-XXXX-XXXX-XXXX）导入他人课表
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShareImportOpen((prev) => !prev)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    {shareImportOpen ? '收起分享码面板' : '展开分享码面板'}
+                  </button>
+                </div>
+              </div>
+              {shareImportOpen && (
+                <div className="shrink-0 overflow-y-auto border-b border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+                  <div className="mx-auto max-w-5xl">
+                    <WebScheduleShareImportCard
+                      isAuthenticated={isAuthenticated}
+                      onRequireLogin={() => void handleOidcLogin()}
+                      onViewSchedule={() => handleSelectTab('schedule')}
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <ImportPage />
+              </div>
+            </div>
+          )
         case 'tasks':
           return <TasksPage />
         case 'rooms':
@@ -607,6 +748,159 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     )
   }
 
+  const renderAdminRoute = () => {
+    if (authLoading) {
+      return (
+        <div className="flex h-full items-center justify-center bg-slate-50 text-xs text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+          正在检查统一账号登录状态与管理员权限...
+        </div>
+      )
+    }
+
+    if (!isAuthenticated || !authStatus?.user) {
+      return (
+        <div className="flex h-full items-center justify-center overflow-y-auto bg-slate-50 p-6 dark:bg-slate-950">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center gap-3">
+              <div
+                className="flex h-11 w-11 items-center justify-center rounded-2xl text-white shadow-sm"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <Shield className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold">校园课表管理端登录门禁</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  仅限管理员账号访问，登录后将返回本页面
+                </p>
+              </div>
+            </div>
+
+            <p className="mt-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              管理端用于统一维护全校课表档案、空教室离线快照与前瞻课表参考档案。请使用具备管理员角色的 fjayson 统一账号登录。
+            </p>
+
+            {authNotice && (
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{authNotice}</span>
+              </div>
+            )}
+
+            <div className="mt-5 space-y-2.5">
+              {authStatus?.oidcConfigured ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={loginProbing}
+                    onClick={() => void handleOidcLogin()}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:opacity-95 disabled:opacity-70"
+                    style={{ backgroundColor: 'var(--brand-primary)' }}
+                  >
+                    <LogIn className="h-4 w-4" />
+                    {loginProbing ? '正在检测最优登录线路...' : '使用 fjayson 统一账号登录'}
+                  </button>
+                  {authStatus.fallbackOidcIssuer && (
+                    <button
+                      type="button"
+                      disabled={loginProbing}
+                      onClick={() => void handleOidcLogin('cdn')}
+                      className="w-full text-center text-[11px] text-slate-500 underline-offset-2 hover:text-blue-600 hover:underline dark:text-slate-400 dark:hover:text-blue-400"
+                    >
+                      主登录页无法访问？手动切换加速登录线路（cdn-auth）
+                    </button>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  当前环境尚未配置 Keycloak OIDC 环境变量，请配置后重试或使用下方的本地开发登录。
+                </div>
+              )}
+
+              {authStatus?.devLoginEnabled && (
+                <button
+                  type="button"
+                  disabled={devLoginBusy}
+                  onClick={() => void handleDevLogin('admin')}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Shield className="h-3.5 w-3.5 text-amber-600" />
+                  本地开发登录（管理员快捷登录）
+                </button>
+              )}
+            </div>
+
+            <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={goToUserHome}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                返回用户端首页
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    if (!isAdminUser) {
+      return (
+        <div className="flex h-full items-center justify-center overflow-y-auto bg-slate-50 p-6 dark:bg-slate-950">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300">
+              <ShieldAlert className="h-6 w-6" />
+            </div>
+            <h2 className="mt-4 text-base font-semibold">403 · 无管理权限</h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              当前账号 <strong>{authStatus.user.nickname}</strong>（{authStatus.user.email || authStatus.user.subject}）不是管理员，
+              无法访问校园课表管理端。全校课表、空教室快照与前瞻参考档案均由管理员在管理端统一维护与发布。
+            </p>
+            <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+              如需管理权限，请联系站点管理员在统一账号中心为你的账号授予 admin 角色。
+            </p>
+            <div className="mt-5 space-y-2">
+              <button
+                type="button"
+                onClick={goToUserHome}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium text-white shadow-xs"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                返回用户端首页
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogout(false)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:text-rose-400 dark:hover:bg-rose-950/40"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                切换其他账号登录
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    return (
+      <WebAdminConsole
+        user={authStatus.user}
+        onReturnToUser={goToUserHome}
+        onLoggedOut={() => void handleLogout(false)}
+      />
+    )
+  }
+
+  if (isAdminRoute) {
+    return (
+      <div className="h-full w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+        {renderAdminRoute()}
+      </div>
+    )
+  }
+
   const sidebarContent = (
     <div className="flex h-full flex-col">
       <div className="mb-4 flex items-center justify-between px-2">
@@ -679,6 +973,18 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
                 退出
               </button>
             </div>
+            {authStatus?.user?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={goToAdminConsole}
+                title="进入校园课表管理端"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-white shadow-xs transition hover:opacity-95"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                管理端控制台
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-2">
@@ -838,10 +1144,13 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
                 type="button"
                 disabled={syncRefreshing}
                 onClick={() => void checkCloudSync(true)}
-                title="点击立即同步手机端最新课表"
+                title={`同步方向：${syncModeShortLabel(syncMeta?.syncMode)}（点击立即刷新云端状态）`}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
                 <Cloud className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span className="hidden items-center gap-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 sm:inline-flex dark:bg-blue-950 dark:text-blue-300">
+                  {syncModeShortLabel(syncMeta?.syncMode)}
+                </span>
                 <span className="hidden sm:inline">
                   {syncMeta?.updatedBy === 'android'
                     ? `已与手机同步 · v${syncMeta.revision}`
@@ -850,6 +1159,17 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
                       : '云同步就绪'}
                 </span>
                 <RefreshCw className={`h-3 w-3 ${syncRefreshing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            {activeTab !== 'import' && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('import')}
+                title="输入同学的课表分享码（SC-XXXX-XXXX-XXXX）预览并导入课表"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+              >
+                <Ticket className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">课表分享码</span>
               </button>
             )}
             {!isAuthenticated && authStatus?.oidcConfigured && (

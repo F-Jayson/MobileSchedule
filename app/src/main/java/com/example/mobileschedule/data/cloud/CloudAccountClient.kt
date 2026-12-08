@@ -60,6 +60,82 @@ data class RedeemedShareScheduleResult(
     val slots: List<RedeemedShareSlot>,
 )
 
+/**
+ * 课表分享码创建结果（`SC-XXXX-XXXX-XXXX`，明文仅在创建响应中出现一次）。
+ */
+data class CreatedScheduleShareResult(
+    val id: Long,
+    val code: String,
+    val codePreview: String,
+    val label: String,
+    val semesterName: String,
+    val courseCount: Int,
+    val maxUses: Int?,
+    val usedCount: Int,
+    val expiresAt: Long,
+)
+
+/** 自己创建的课表分享码概要（不含明文）。 */
+data class ScheduleShareSummaryItem(
+    val id: Long,
+    val codePreview: String,
+    val label: String,
+    val semesterName: String,
+    val courseCount: Int,
+    val maxUses: Int?,
+    val usedCount: Int,
+    val expiresAt: Long,
+    val revoked: Boolean,
+    val createdAt: Long,
+)
+
+/** 兑换得到的单条课程安排。 */
+data class RedeemedScheduleShareCourse(
+    val name: String,
+    val teacher: String?,
+    val location: String?,
+    val dayOfWeek: Int,
+    val startSection: Int,
+    val endSection: Int,
+    val weeks: Set<Int>,
+    val colorIndex: Int?,
+)
+
+/** 兑换结果：未登录访客也能拿到的完整课表快照。 */
+data class RedeemedScheduleShareResult(
+    val ownerLabel: String,
+    val label: String,
+    val semesterName: String,
+    val firstWeekMonday: String,
+    val totalWeeks: Int,
+    val totalSections: Int,
+    val sectionTimes: List<RedeemedSectionTime> = emptyList(),
+    val courses: List<RedeemedScheduleShareCourse>,
+    val createdAt: Long,
+    val expiresAt: Long,
+)
+
+/** 分享快照中的单节时间（HH:mm）。 */
+data class RedeemedSectionTime(
+    val section: Int,
+    val start: String,
+    val end: String,
+)
+
+/**
+ * 服务端公开校园快照清单（`GET /api/v1/campus/manifest` 的 `snapshot` 字段）。
+ * 该接口公开只读，不需要 Authorization，未登录的离线用户也能同步管理员发布的最新空教室快照。
+ */
+data class RemoteCampusSnapshotManifest(
+    val loaded: Boolean,
+    val academicYear: String,
+    val term: Int,
+    val roomCount: Int,
+    val sourceName: String?,
+    val generatedAt: String?,
+    val digest: String?,
+)
+
 @Singleton
 class CloudAccountClient @Inject constructor() {
 
@@ -233,28 +309,6 @@ class CloudAccountClient @Inject constructor() {
         }
     }
 
-    suspend fun devLogin(
-        rawOrigin: String,
-        nickname: String = "手机测试账号",
-        email: String = "student@fjayson.com",
-    ): Result<MobileLoginResult> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = buildJsonObject {
-                put("subject", "dev-android-user")
-                put("nickname", nickname)
-                put("email", email)
-                put("role", "user")
-            }.toString()
-            val root = executeJsonWithFailover(rawOrigin) { origin ->
-                Request.Builder()
-                    .url("$origin/api/auth/dev-login")
-                    .post(body.toRequestBody(jsonMediaType))
-                    .build()
-            }
-            parseLoginResult(root)
-        }
-    }
-
     suspend fun logout(rawOrigin: String, token: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val candidates = resolveCandidateOrigins(rawOrigin)
@@ -315,6 +369,32 @@ class CloudAccountClient @Inject constructor() {
                     .url("$origin/api/v1/sync/snapshot")
                     .header("Authorization", "Bearer $token")
                     .put(payloadJson.toRequestBody(jsonMediaType))
+                    .build()
+            }
+            parseSyncMeta(root)
+        }
+    }
+
+    /**
+     * 更新云端同步方向（PUT /api/v1/sync/settings），走主备域名自动故障转移。
+     *
+     * 服务端会把方向持久化到该用户工作区，手机端其它设备下次同步即可感知。
+     */
+    suspend fun updateSyncMode(
+        rawOrigin: String,
+        token: String,
+        syncMode: CloudSyncMode,
+        extraFallbacks: List<String> = emptyList(),
+    ): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("syncMode", syncMode.wireValue)
+            }.toString()
+            val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
+                    .url("$origin/api/v1/sync/settings")
+                    .header("Authorization", "Bearer $token")
+                    .put(body.toRequestBody(jsonMediaType))
                     .build()
             }
             parseSyncMeta(root)
@@ -413,6 +493,207 @@ class CloudAccountClient @Inject constructor() {
         }
     }
 
+    // ==================== 课表分享码（SC-XXXX-XXXX-XXXX） ====================
+
+    /**
+     * 兑换课表分享码 —— **无需登录**，未安装账号的访客也能导入同学分享的课表。
+     * 与比对密钥一致，走 kb → cdn-kb 主备域名自动故障转移。
+     */
+    suspend fun redeemScheduleShareCode(
+        rawOrigin: String,
+        code: String,
+        extraFallbacks: List<String> = emptyList(),
+    ): RedeemedScheduleShareResult = withContext(Dispatchers.IO) {
+        val body = buildJsonObject { put("code", code.trim()) }.toString()
+        val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+            Request.Builder()
+                .url("$origin/api/v1/schedule-shares/redeem")
+                .header("Cache-Control", "no-store")
+                .post(body.toRequestBody(jsonMediaType))
+                .build()
+        }
+        val courses = root["courses"]?.jsonArray.orEmpty().mapNotNull { elem ->
+            val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val day = obj["dayOfWeek"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val start = obj["startSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val end = obj["endSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val weeks = obj["weeks"]?.jsonArray.orEmpty()
+                .mapNotNull { it.jsonPrimitive.intOrNull }
+                .toSet()
+            if (day !in 1..7 || start < 1 || end < start || weeks.isEmpty()) {
+                return@mapNotNull null
+            }
+            RedeemedScheduleShareCourse(
+                name = name,
+                teacher = obj["teacher"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+                location = obj["location"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+                dayOfWeek = day,
+                startSection = start,
+                endSection = end,
+                weeks = weeks,
+                colorIndex = obj["colorIndex"]?.jsonPrimitive?.intOrNull,
+            )
+        }
+        if (courses.isEmpty()) {
+            throw IllegalStateException("该分享码对应的课表暂无可用课程")
+        }
+        val sectionTimes = root["sectionTimes"]?.jsonArray.orEmpty().mapNotNull { elem ->
+            val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val section = obj["section"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val start = obj["start"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val end = obj["end"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            RedeemedSectionTime(section, start, end)
+        }
+        RedeemedScheduleShareResult(
+            ownerLabel = root["ownerLabel"]?.jsonPrimitive?.contentOrNull ?: "同学",
+            label = root["label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            semesterName = root["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            firstWeekMonday = root["firstWeekMonday"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            totalWeeks = root["totalWeeks"]?.jsonPrimitive?.intOrNull ?: 0,
+            totalSections = root["totalSections"]?.jsonPrimitive?.intOrNull ?: 0,
+            sectionTimes = sectionTimes,
+            courses = courses,
+            createdAt = root["createdAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+            expiresAt = root["expiresAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+        )
+    }
+
+    /**
+     * 生成课表分享码（需要登录）。[snapshotJson] 为本地打包的完整课表快照，
+     * 服务端会再次校验并仅存储哈希 + 脱敏预览。
+     */
+    suspend fun createScheduleShareCode(
+        rawOrigin: String,
+        token: String,
+        label: String?,
+        ttlMinutes: Int,
+        maxUses: Int?,
+        snapshotJson: JsonObject,
+        extraFallbacks: List<String> = emptyList(),
+    ): CreatedScheduleShareResult = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            if (!label.isNullOrBlank()) put("label", label.trim())
+            put("ttlMinutes", ttlMinutes)
+            if (maxUses != null) put("maxUses", maxUses)
+            put("snapshot", snapshotJson)
+        }.toString()
+        val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+            Request.Builder()
+                .url("$origin/api/v1/schedule-shares")
+                .header("Authorization", "Bearer $token")
+                .post(body.toRequestBody(jsonMediaType))
+                .build()
+        }
+        CreatedScheduleShareResult(
+            id = root["id"]?.jsonPrimitive?.longOrNull ?: 0L,
+            code = root["code"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("服务器未返回课表分享码"),
+            codePreview = root["codePreview"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            label = root["label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            semesterName = root["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            courseCount = root["courseCount"]?.jsonPrimitive?.intOrNull ?: 0,
+            maxUses = root["maxUses"]?.jsonPrimitive?.intOrNull,
+            usedCount = root["usedCount"]?.jsonPrimitive?.intOrNull ?: 0,
+            expiresAt = root["expiresAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+        )
+    }
+
+    /** 查看自己创建过的课表分享码（仅脱敏预览）。 */
+    suspend fun listScheduleShareCodes(
+        rawOrigin: String,
+        token: String,
+        extraFallbacks: List<String> = emptyList(),
+    ): List<ScheduleShareSummaryItem> = withContext(Dispatchers.IO) {
+        val root = executeTextWithFailover(rawOrigin, extraFallbacks) { origin ->
+            Request.Builder()
+                .url("$origin/api/v1/schedule-shares")
+                .header("Authorization", "Bearer $token")
+                .header("Cache-Control", "no-store")
+                .get()
+                .build()
+        }
+        val array = runCatching { jsonParser.parseToJsonElement(root).jsonArray }.getOrNull()
+            ?: return@withContext ArrayList<ScheduleShareSummaryItem>()
+        array.mapNotNull { elem ->
+            val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+            ScheduleShareSummaryItem(
+                id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null,
+                codePreview = obj["codePreview"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                label = obj["label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                semesterName = obj["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                courseCount = obj["courseCount"]?.jsonPrimitive?.intOrNull ?: 0,
+                maxUses = obj["maxUses"]?.jsonPrimitive?.intOrNull,
+                usedCount = obj["usedCount"]?.jsonPrimitive?.intOrNull ?: 0,
+                expiresAt = obj["expiresAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+                revoked = obj["revoked"]?.jsonPrimitive?.contentOrNull == "true",
+                createdAt = obj["createdAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }
+    }
+
+    /** 立即作废自己的某个课表分享码。 */
+    suspend fun revokeScheduleShareCode(
+        rawOrigin: String,
+        token: String,
+        shareId: Long,
+        extraFallbacks: List<String> = emptyList(),
+    ): Unit = withContext(Dispatchers.IO) {
+        executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+            Request.Builder()
+                .url("$origin/api/v1/schedule-shares/$shareId")
+                .header("Authorization", "Bearer $token")
+                .delete()
+                .build()
+        }
+        Unit
+    }
+
+    /**
+     * 拉取公开的校园快照清单（无需登录）。
+     * 走 kb.fjayson.com 主域名优先、cdn-kb.fjayson.com 备用域名的自动故障转移。
+     */
+    suspend fun fetchCampusSnapshotManifest(rawOrigin: String): RemoteCampusSnapshotManifest =
+        withContext(Dispatchers.IO) {
+            val root = executeJsonWithFailover(rawOrigin) { origin ->
+                Request.Builder()
+                    .url("$origin/api/v1/campus/manifest")
+                    .header("Cache-Control", "no-store")
+                    .get()
+                    .build()
+            }
+            parseCampusSnapshotManifest(root["snapshot"] as? JsonObject)
+        }
+
+    /**
+     * 拉取公开的完整校园快照 JSON（无需登录）。服务端未发布时返回 `null` 字面量，这里统一转成 null。
+     * 同样走主域名优先、cdn 备用的故障转移。
+     */
+    suspend fun fetchCampusSnapshotRawJson(rawOrigin: String): String? = withContext(Dispatchers.IO) {
+        val raw = executeTextWithFailover(rawOrigin) { origin ->
+            Request.Builder()
+                .url("$origin/api/v1/campus/snapshot")
+                .header("Cache-Control", "no-store")
+                .get()
+                .build()
+        }.trim()
+        if (raw.isEmpty() || raw == "null") null else raw
+    }
+
+    private fun parseCampusSnapshotManifest(element: JsonObject?): RemoteCampusSnapshotManifest {
+        if (element == null) return EMPTY_CAMPUS_MANIFEST
+        return RemoteCampusSnapshotManifest(
+            loaded = element["loaded"]?.jsonPrimitive?.contentOrNull == "true",
+            academicYear = element["academicYear"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            term = element["term"]?.jsonPrimitive?.intOrNull ?: 0,
+            roomCount = element["roomCount"]?.jsonPrimitive?.intOrNull ?: 0,
+            sourceName = element["sourceName"]?.jsonPrimitive?.contentOrNull,
+            generatedAt = element["generatedAt"]?.jsonPrimitive?.contentOrNull,
+            digest = element["digest"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+        )
+    }
+
     private fun executeJsonWithFailover(
         rawOrigin: String,
         extraFallbacks: List<String> = emptyList(),
@@ -440,7 +721,41 @@ class CloudAccountClient @Inject constructor() {
         throw lastRetryableError ?: IOException("云端服务暂不可达，请检查网络后重试")
     }
 
+    /** 与 [executeJsonWithFailover] 相同的故障转移策略，但返回原始响应文本（用于快照等非对象 JSON）。 */
+    private fun executeTextWithFailover(
+        rawOrigin: String,
+        extraFallbacks: List<String> = emptyList(),
+        requestFactory: (origin: String) -> Request,
+    ): String {
+        val candidates = resolveCandidateOrigins(rawOrigin, extraFallbacks)
+        var lastRetryableError: Exception? = null
+        for ((index, origin) in candidates.withIndex()) {
+            try {
+                val result = executeRawRequest(requestFactory(origin))
+                if (index > 0) {
+                    rememberWorkingOrigin(origin)
+                } else if (origin == CloudAccountConfig.DEFAULT_SERVER_ORIGIN && stickyOrigin != null && stickyOrigin != origin) {
+                    clearStickyRoute()
+                }
+                return result
+            } catch (err: IOException) {
+                lastRetryableError = err
+                if (stickyOrigin == origin) {
+                    clearStickyRoute()
+                }
+            }
+        }
+        throw lastRetryableError ?: IOException("云端服务暂不可达，请检查网络后重试")
+    }
+
     private fun executeJsonRequest(request: Request): JsonObject {
+        val rawText = executeRawRequest(request)
+        val parsed = runCatching { jsonParser.parseToJsonElement(rawText).jsonObject }.getOrNull()
+        return parsed ?: throw IllegalStateException("服务器返回了无效的 JSON 响应")
+    }
+
+    /** 执行请求并按状态码抛出统一的异常语义，返回成功响应的原始文本。 */
+    private fun executeRawRequest(request: Request): String {
         httpClient.newCall(request).execute().use { response ->
             val rawText = response.body?.string().orEmpty()
             val parsed = runCatching { jsonParser.parseToJsonElement(rawText).jsonObject }.getOrNull()
@@ -458,7 +773,8 @@ class CloudAccountClient @Inject constructor() {
                     ?: "云端请求失败（HTTP ${response.code}）"
                 throw IllegalStateException(msg)
             }
-            return parsed ?: throw IllegalStateException("服务器返回了无效的 JSON 响应")
+            if (rawText.isBlank()) throw IllegalStateException("服务器返回了空响应")
+            return rawText
         }
     }
 
@@ -485,10 +801,21 @@ class CloudAccountClient @Inject constructor() {
         contentHash = root["contentHash"]?.jsonPrimitive?.contentOrNull.orEmpty(),
         semesterCount = root["semesterCount"]?.jsonPrimitive?.intOrNull ?: 0,
         totalCourses = root["totalCourses"]?.jsonPrimitive?.intOrNull ?: 0,
+        syncMode = CloudSyncMode.fromWire(root["syncMode"]?.jsonPrimitive?.contentOrNull),
     )
 
     companion object {
         private const val STICKY_FALLBACK_TTL_MS = 15L * 60L * 1000L
         private val RETRYABLE_GATEWAY_CODES = setOf(502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
+
+        val EMPTY_CAMPUS_MANIFEST = RemoteCampusSnapshotManifest(
+            loaded = false,
+            academicYear = "",
+            term = 0,
+            roomCount = 0,
+            sourceName = null,
+            generatedAt = null,
+            digest = null,
+        )
     }
 }

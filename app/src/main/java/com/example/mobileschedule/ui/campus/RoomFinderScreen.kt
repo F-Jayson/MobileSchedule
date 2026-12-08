@@ -1,8 +1,5 @@
 package com.example.mobileschedule.ui.campus
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,14 +57,10 @@ fun RoomFinderRoute(
     viewModel: RoomFinderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) viewModel.import(context, uri)
-    }
     RoomFinderScreen(
         state = state,
         onBack = onBack,
-        onImport = { picker.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
+        onSync = { viewModel.syncFromCloud(manual = true) },
         onCampus = viewModel::selectCampus,
         onBuilding = viewModel::selectBuilding,
         onToggleCategory = viewModel::toggleCategory,
@@ -87,7 +79,7 @@ fun RoomFinderRoute(
 fun RoomFinderScreen(
     state: RoomFinderUiState,
     onBack: () -> Unit,
-    onImport: () -> Unit,
+    onSync: () -> Unit,
     onCampus: (String) -> Unit,
     onBuilding: (String) -> Unit,
     onToggleCategory: (String) -> Unit,
@@ -115,7 +107,7 @@ fun RoomFinderScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                IntroCard(state, onImport, onToggleDiagnostics)
+                IntroCard(state, onSync, onToggleDiagnostics)
             }
             if (state.status == RoomFinderStatus.Ready) {
                 item {
@@ -154,7 +146,7 @@ fun RoomFinderScreen(
 @Composable
 private fun IntroCard(
     state: RoomFinderUiState,
-    onImport: () -> Unit,
+    onSync: () -> Unit,
     onToggleDiagnostics: () -> Unit,
 ) {
     Surface(
@@ -169,15 +161,16 @@ private fun IntroCard(
                     CircularProgressIndicator(modifier = Modifier.testTag("room_finder_loading"))
                 }
                 RoomFinderStatus.Empty -> {
-                    Text("还没有校园快照", fontWeight = FontWeight.Bold)
+                    Text("还没有校园数据", fontWeight = FontWeight.Bold)
                     Text(
-                        "用系统文件选择器导入经校验的本地快照。快照只保存场地、时间和覆盖信息，个人课表仍留在原来的位置。",
+                        "空教室数据由管理员在管理端统一维护发布。应用联网时会自动同步并离线缓存，" +
+                            "点「同步校园数据」可立即检查更新。快照只保存场地、时间和覆盖信息，个人课表仍留在原来的位置。",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 RoomFinderStatus.Damaged -> {
-                    Text("当前快照已损坏", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                    Text("重新导入一份校验通过的快照后即可查询。导入失败时不会覆盖仍可使用的版本。")
+                    Text("本地校园数据已损坏", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                    Text("点「同步校园数据」重新拉取一份校验通过的快照后即可查询；同步失败不会覆盖仍可使用的版本。")
                 }
                 RoomFinderStatus.Ready -> {
                     Text(state.snapshotLabel.orEmpty(), fontWeight = FontWeight.Bold, modifier = Modifier.testTag("room_finder_snapshot"))
@@ -191,14 +184,18 @@ private fun IntroCard(
                     }
                 }
             }
-            state.importMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("room_finder_import_message"))
+            state.syncMessage?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("room_finder_sync_message"))
             }
-            if (state.importing) {
-                CircularProgressIndicator()
+            if (state.syncing) {
+                CircularProgressIndicator(modifier = Modifier.testTag("room_finder_syncing"))
             }
-            Button(onClick = onImport, modifier = Modifier.testTag("room_finder_import")) {
-                Text(if (state.status == RoomFinderStatus.Ready) "更换快照" else "导入校园快照")
+            Button(
+                onClick = onSync,
+                enabled = !state.syncing,
+                modifier = Modifier.testTag("room_finder_sync"),
+            ) {
+                Text(if (state.status == RoomFinderStatus.Ready) "检查更新" else "同步校园数据")
             }
             if (state.diagnostics != null) {
                 TextButton(onClick = onToggleDiagnostics, modifier = Modifier.testTag("room_finder_diagnostics_toggle")) {

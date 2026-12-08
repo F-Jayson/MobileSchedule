@@ -1,6 +1,7 @@
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
@@ -9,31 +10,77 @@ import {
 import { basename, join } from 'node:path'
 import {
   buildForecastSchedule,
+  buildForecastTermTargets,
   buildRoomScheduleIndex,
   buildSchoolClassScheduleDetail,
   collectForecastOptions,
   extractGradeYear,
+  formatArchiveTermLabel,
+  inferArchiveTermFromJsonl,
+  parseArchiveTermKey,
   parseClassTimetablesJsonl,
   type ClassArchiveLoadInfo,
+  type ClassArchiveTermSummary,
+  type ClassArchiveTermsOverview,
   type ClassTimetableEntry,
   type ClassTimetableSummary,
   type ForecastScheduleResult,
   type ForecastSourceInfo,
   type ForecastTargetOption,
+  type ForecastTermTarget,
   type IndexedRoomDetail,
   type IndexedRoomSummary,
+  type InferredArchiveTerm,
   type ParsedClassTimetableArchive,
   type RoomIndexOverview,
   type RoomScheduleIndex,
   type SchoolClassScheduleDetail,
 } from '@fjnu-schedule/core'
 
-export type { ClassArchiveLoadInfo }
+export type { ClassArchiveLoadInfo, ClassArchiveTermSummary, ClassArchiveTermsOverview }
 
 interface ArchiveMeta {
   originalPath: string
   sourceName: string
   savedAt: number
+}
+
+/** 单个学期档案在内存中的完整运行时状态 */
+interface TermArchiveState {
+  termKey: string
+  yearStart: number
+  term: 1 | 2
+  termLabel: string
+  sourceName: string
+  originalPath: string
+  savedAt: number
+  archive: ParsedClassTimetableArchive
+  byKey: Map<string, ClassTimetableEntry>
+  roomIndex: RoomScheduleIndex | null
+  roomByName: Map<string, IndexedRoomDetail>
+}
+
+/** terms/index.json 中记录的单个学期元信息 */
+interface TermIndexEntry {
+  termKey: string
+  yearStart: number
+  term: 1 | 2
+  termLabel: string
+  sourceName: string
+  originalPath: string
+  savedAt: number
+  totalClasses: number
+  classesWithCourses: number
+  colleges: string[]
+  grades: number[]
+}
+
+/** terms/index.json 磁盘结构 */
+interface TermIndexFile {
+  formatVersion: number
+  activeTermKey: string | null
+  updatedAt: number
+  terms: TermIndexEntry[]
 }
 
 function writeAtomic(targetPath: string, content: string): void {
@@ -64,22 +111,31 @@ function collectArchiveGradeNumbers(archive: ParsedClassTimetableArchive): numbe
   return Array.from(set).sort((a, b) => b - a)
 }
 
+function sanitizeTermKeyInput(termKey: string): string | null {
+  const parsed = parseArchiveTermKey(termKey)
+  if (!parsed) return null
+  return `${parsed.yearStart}-${parsed.term}`
+}
+
 /**
  * 主进程全校班级课表 (.jsonl) 持久化与多维内存索引服务：
- * - 负责全校班级检索与课表预览
- * - 懒构建并缓存教室维度倒排索引（自动合并合班课程）
- * - 支持独立加载或复用全校档案作为前瞻课表推算数据源
+ * - 支持**多学期**全校课表库（terms/index.json + terms/<termKey>.jsonl）
+ * - 负责全校班级检索与课表预览（可按 termKey 指定学期，默认活跃学期）
+ * - 懒构建并缓存每学期独立的教室维度倒排索引（自动合并合班课程）
+ * - 支持独立加载或复用多学期档案作为前瞻课表推算数据源
+ * - 自动平滑迁移旧版单档案（active-class-timetables.jsonl / forecast-class-timetables.jsonl）
  */
 export class ClassTimetableArchiveService {
   private readonly storageDir: string | null
-  private currentFilePath: string | null = null
-  private currentSourceName: string | null = null
-  private archive: ParsedClassTimetableArchive | null = null
-  private byKey = new Map<string, ClassTimetableEntry>()
-  private roomIndex: RoomScheduleIndex | null = null
-  private roomByName = new Map<string, IndexedRoomDetail>()
 
-  // 可选的独立前瞻参考档案（例如上一学年春季学期课表）
+  /** 多学期档案库：termKey -> 学期运行时状态 */
+  private terms = new Map<string, TermArchiveState>()
+  private activeTermKey: string | null = null
+  /** termsOverview 内存缓存版本号（写入时自增） */
+  private cacheVersion = 0
+  private cachedOverview: { version: number; value: ClassArchiveTermsOverview } | null = null
+
+  // 可选的独立前瞻参考档案（例如手工指定上一学年春季学期课表）
   private forecastFilePath: string | null = null
   private forecastSourceName: string | null = null
   private forecastArchive: ParsedClassTimetableArchive | null = null
@@ -92,94 +148,322 @@ export class ClassTimetableArchiveService {
     }
   }
 
-  private get mainDataPath(): string | null {
+  // ---- 旧版单档案路径（仅用于平滑迁移与兼容删除） ----
+
+  private get legacyMainDataPath(): string | null {
     return this.storageDir ? join(this.storageDir, 'active-class-timetables.jsonl') : null
   }
 
-  private get mainMetaPath(): string | null {
+  private get legacyMainMetaPath(): string | null {
     return this.storageDir ? join(this.storageDir, 'active-class-timetables.meta.json') : null
   }
 
-  private get forecastDataPath(): string | null {
+  private get legacyForecastDataPath(): string | null {
     return this.storageDir ? join(this.storageDir, 'forecast-class-timetables.jsonl') : null
   }
 
-  private get forecastMetaPath(): string | null {
+  private get legacyForecastMetaPath(): string | null {
     return this.storageDir ? join(this.storageDir, 'forecast-class-timetables.meta.json') : null
   }
 
+  // ---- 多学期档案库路径 ----
+
+  private get termsDir(): string | null {
+    return this.storageDir ? join(this.storageDir, 'terms') : null
+  }
+
+  private get termsIndexPath(): string | null {
+    return this.termsDir ? join(this.termsDir, 'index.json') : null
+  }
+
+  private termDataPath(termKey: string): string | null {
+    return this.termsDir ? join(this.termsDir, `${termKey}.jsonl`) : null
+  }
+
+  // ---- 磁盘水合与迁移 ----
+
   private tryHydrateFromDisk(): void {
-    if (this.mainDataPath && existsSync(this.mainDataPath)) {
+    const hydratedTerms = this.hydrateTermsFromDisk()
+    if (!hydratedTerms) {
+      // 多学期索引不存在：尝试从旧版单档案平滑迁移为多学期库中的活跃学期
+      this.migrateLegacyMainIntoTerms()
+    }
+    // 旧版独立前瞻参考档案：先补登记为多学期库中的历史学期，再保留为 custom_reference 以保证完全向后兼容
+    this.migrateLegacyForecastIntoTerms()
+    this.hydrateLegacyForecastArchive()
+  }
+
+  /** 从 terms/index.json + terms/<termKey>.jsonl 水合多学期库，返回是否成功 */
+  private hydrateTermsFromDisk(): boolean {
+    const indexPath = this.termsIndexPath
+    if (!indexPath || !existsSync(indexPath)) return false
+    let index: TermIndexFile
+    try {
+      index = JSON.parse(readFileSync(indexPath, 'utf8').replace(/^\uFEFF/, '')) as TermIndexFile
+    } catch {
+      return false
+    }
+    if (!index || !Array.isArray(index.terms)) return false
+
+    let hydratedAny = false
+    for (const item of index.terms) {
+      const dataPath = this.termDataPath(item.termKey)
+      if (!dataPath || !existsSync(dataPath)) continue
       try {
-        const raw = readFileSync(this.mainDataPath, 'utf8').replace(/^\uFEFF/, '')
-        let meta: ArchiveMeta | null = null
-        if (this.mainMetaPath && existsSync(this.mainMetaPath)) {
-          meta = JSON.parse(
-            readFileSync(this.mainMetaPath, 'utf8').replace(/^\uFEFF/, ''),
-          ) as ArchiveMeta
-        }
-        this.applyMainArchive(
-          raw,
-          meta?.originalPath ?? this.mainDataPath,
-          meta?.sourceName ?? basename(this.mainDataPath),
-        )
+        const raw = readFileSync(dataPath, 'utf8').replace(/^\uFEFF/, '')
+        const parsed = parseClassTimetablesJsonl(raw)
+        this.installTermState({
+          termKey: item.termKey,
+          yearStart: item.yearStart,
+          term: item.term,
+          termLabel:
+            item.termLabel || formatArchiveTermLabel(item.yearStart, item.term),
+          sourceName: item.sourceName || basename(dataPath),
+          originalPath: item.originalPath || item.sourceName || basename(dataPath),
+          savedAt: item.savedAt || Date.now(),
+          archive: parsed,
+        })
+        hydratedAny = true
       } catch {
-        // 磁盘缓存损坏时静默忽略，等待用户重新选择文件
+        // 单个学期数据损坏时跳过，不影响其它学期
       }
     }
 
-    if (this.forecastDataPath && existsSync(this.forecastDataPath)) {
+    if (!hydratedAny) return false
+
+    const wantedActive = index.activeTermKey
+    if (wantedActive && this.terms.has(wantedActive)) {
+      this.activeTermKey = wantedActive
+    } else {
+      this.activeTermKey = this.pickLatestTermKey()
+    }
+    this.cacheVersion += 1
+    return true
+  }
+
+  /**
+   * 旧版 active-class-timetables.jsonl 平滑迁移为多学期库中的活跃学期。
+   * 迁移成功后保留旧文件（仅当索引写入成功才删除，避免数据丢失）。
+   */
+  private migrateLegacyMainIntoTerms(): boolean {
+    const dataPath = this.legacyMainDataPath
+    if (!dataPath || !existsSync(dataPath)) return false
+    let raw = ''
+    try {
+      raw = readFileSync(dataPath, 'utf8').replace(/^\uFEFF/, '')
+    } catch {
+      return false
+    }
+    let meta: ArchiveMeta | null = null
+    if (this.legacyMainMetaPath && existsSync(this.legacyMainMetaPath)) {
       try {
-        const raw = readFileSync(this.forecastDataPath, 'utf8').replace(/^\uFEFF/, '')
-        let meta: ArchiveMeta | null = null
-        if (this.forecastMetaPath && existsSync(this.forecastMetaPath)) {
-          meta = JSON.parse(
-            readFileSync(this.forecastMetaPath, 'utf8').replace(/^\uFEFF/, ''),
-          ) as ArchiveMeta
-        }
-        this.applyForecastArchive(
-          raw,
-          meta?.originalPath ?? this.forecastDataPath,
-          meta?.sourceName ?? basename(this.forecastDataPath),
-        )
+        meta = JSON.parse(
+          readFileSync(this.legacyMainMetaPath, 'utf8').replace(/^\uFEFF/, ''),
+        ) as ArchiveMeta
       } catch {
-        // 忽略损坏的前瞻缓存
+        meta = null
       }
     }
+    const sourceName = meta?.sourceName ?? basename(dataPath)
+    const originalPath = meta?.originalPath ?? dataPath
+    try {
+      const summary = this.upsertTermFromRawText(raw, {
+        sourceName,
+        setAsActive: true,
+        displayPath: originalPath,
+      })
+      // 迁移成功：清理旧版文件，避免下次启动重复迁移
+      for (const path of [this.legacyMainDataPath, this.legacyMainMetaPath]) {
+        if (path && existsSync(path)) unlinkSync(path)
+      }
+      return Boolean(summary.termKey)
+    } catch {
+      return false
+    }
   }
 
-  private applyMainArchive(
-    rawText: string,
-    filePath: string,
-    sourceName: string,
-  ): ClassArchiveLoadInfo {
-    const parsed = parseClassTimetablesJsonl(rawText)
-    this.currentFilePath = filePath
-    this.currentSourceName = sourceName
-    this.archive = parsed
-    this.byKey.clear()
-    for (const entry of parsed.entries) {
-      this.byKey.set(entry.key, entry)
+  /**
+   * 旧版 forecast-class-timetables.jsonl 平滑迁移为多学期库中的一个历史学期。
+   * 迁移是「补登记」：旧文件保留（由 hydrateLegacyForecastArchive 继续作为 custom_reference），
+   * 这样既让多学期前瞻目标能识别该历史学期，又 100% 保留旧版行为。
+   * 若该学期标识已被多学期库中的档案占用（例如同一文件重复上传），则跳过不覆盖。
+   */
+  private migrateLegacyForecastIntoTerms(): boolean {
+    const dataPath = this.legacyForecastDataPath
+    if (!dataPath || !existsSync(dataPath)) return false
+    let raw = ''
+    try {
+      raw = readFileSync(dataPath, 'utf8').replace(/^\uFEFF/, '')
+    } catch {
+      return false
     }
-    this.roomIndex = null
-    this.roomByName.clear()
-    return this.buildLoadInfo(parsed, filePath, sourceName, Boolean(this.storageDir))
+    let meta: ArchiveMeta | null = null
+    if (this.legacyForecastMetaPath && existsSync(this.legacyForecastMetaPath)) {
+      try {
+        meta = JSON.parse(
+          readFileSync(this.legacyForecastMetaPath, 'utf8').replace(/^\uFEFF/, ''),
+        ) as ArchiveMeta
+      } catch {
+        meta = null
+      }
+    }
+    const sourceName = meta?.sourceName ?? basename(dataPath)
+    const inferred = inferArchiveTermFromJsonl(raw, sourceName)
+    if (this.terms.has(inferred.termKey)) return false
+    try {
+      this.upsertTermFromRawText(raw, {
+        sourceName,
+        setAsActive: false,
+        displayPath: meta?.originalPath ?? sourceName,
+      })
+      return true
+    } catch {
+      return false
+    }
   }
 
-  private applyForecastArchive(
-    rawText: string,
-    filePath: string,
-    sourceName: string,
-  ): ForecastSourceInfo {
-    const parsed = parseClassTimetablesJsonl(rawText)
-    this.forecastFilePath = filePath
-    this.forecastSourceName = sourceName
-    this.forecastArchive = parsed
-    this.forecastByKey.clear()
-    for (const entry of parsed.entries) {
-      this.forecastByKey.set(entry.key, entry)
+  /** 旧版独立前瞻参考档案：若未迁移进多学期库且文件仍在，按兼容方式保留为 custom_reference */
+  private hydrateLegacyForecastArchive(): void {
+    const dataPath = this.legacyForecastDataPath
+    if (!dataPath || !existsSync(dataPath)) return
+    try {
+      const raw = readFileSync(dataPath, 'utf8').replace(/^\uFEFF/, '')
+      let meta: ArchiveMeta | null = null
+      if (this.legacyForecastMetaPath && existsSync(this.legacyForecastMetaPath)) {
+        meta = JSON.parse(
+          readFileSync(this.legacyForecastMetaPath, 'utf8').replace(/^\uFEFF/, ''),
+        ) as ArchiveMeta
+      }
+      this.applyForecastArchive(
+        raw,
+        meta?.originalPath ?? dataPath,
+        meta?.sourceName ?? basename(dataPath),
+      )
+    } catch {
+      // 忽略损坏的前瞻缓存
     }
-    return this.getForecastSourceInfo()
+  }
+
+  // ---- 内部状态维护 ----
+
+  private installTermState(input: {
+    termKey: string
+    yearStart: number
+    term: 1 | 2
+    termLabel: string
+    sourceName: string
+    originalPath: string
+    savedAt: number
+    archive: ParsedClassTimetableArchive
+  }): TermArchiveState {
+    const byKey = new Map<string, ClassTimetableEntry>()
+    for (const entry of input.archive.entries) {
+      byKey.set(entry.key, entry)
+    }
+    const state: TermArchiveState = {
+      termKey: input.termKey,
+      yearStart: input.yearStart,
+      term: input.term,
+      termLabel: input.termLabel,
+      sourceName: input.sourceName,
+      originalPath: input.originalPath,
+      savedAt: input.savedAt,
+      archive: input.archive,
+      byKey,
+      roomIndex: null,
+      roomByName: new Map(),
+    }
+    this.terms.set(input.termKey, state)
+    this.cacheVersion += 1
+    return state
+  }
+
+  private pickLatestTermKey(): string | null {
+    const list = Array.from(this.terms.values()).sort(
+      (a, b) => b.yearStart * 2 + b.term - (a.yearStart * 2 + a.term),
+    )
+    return list[0]?.termKey ?? null
+  }
+
+  /** 解析查询使用的学期 Key：显式 termKey -> 活跃学期 -> 库中最新学期 */
+  private resolveTermKey(termKey?: string | null): string | null {
+    const wanted = termKey?.trim()
+    if (wanted) {
+      const normalized = sanitizeTermKeyInput(wanted) ?? wanted
+      if (this.terms.has(normalized)) return normalized
+      return null
+    }
+    if (this.activeTermKey && this.terms.has(this.activeTermKey)) return this.activeTermKey
+    const latest = this.pickLatestTermKey()
+    this.activeTermKey = latest
+    return latest
+  }
+
+  private getTermState(termKey?: string | null): TermArchiveState | null {
+    const key = this.resolveTermKey(termKey)
+    if (!key) return null
+    return this.terms.get(key) ?? null
+  }
+
+  private buildTermSummary(state: TermArchiveState): ClassArchiveTermSummary {
+    const index = this.ensureRoomIndexFor(state)
+    const buildingSet = new Set<string>()
+    for (const room of index?.rooms ?? []) {
+      buildingSet.add(room.building)
+    }
+    return {
+      termKey: state.termKey,
+      yearStart: state.yearStart,
+      term: state.term,
+      termLabel: state.termLabel,
+      sourceName: state.sourceName || null,
+      totalClasses: state.archive.totalClasses,
+      classesWithCourses: state.archive.classesWithCourses,
+      colleges: state.archive.colleges,
+      grades: collectArchiveGradeNumbers(state.archive),
+      totalRooms: index?.totalRooms ?? 0,
+      totalBuildings: buildingSet.size,
+      savedAt: state.savedAt,
+      isActive: state.termKey === this.activeTermKey,
+    }
+  }
+
+  private buildTermIndexEntry(state: TermArchiveState): TermIndexEntry {
+    const index = this.ensureRoomIndexFor(state)
+    const buildingSet = new Set<string>()
+    for (const room of index?.rooms ?? []) {
+      buildingSet.add(room.building)
+    }
+    return {
+      termKey: state.termKey,
+      yearStart: state.yearStart,
+      term: state.term,
+      termLabel: state.termLabel,
+      sourceName: state.sourceName,
+      originalPath: state.originalPath,
+      savedAt: state.savedAt,
+      totalClasses: state.archive.totalClasses,
+      classesWithCourses: state.archive.classesWithCourses,
+      colleges: state.archive.colleges,
+      grades: collectArchiveGradeNumbers(state.archive),
+    }
+  }
+
+  /** 将多学期索引写盘（terms/index.json） */
+  private persistTermsIndex(): void {
+    const indexPath = this.termsIndexPath
+    if (!indexPath || !this.termsDir) return
+    mkdirSync(this.termsDir, { recursive: true })
+    const sorted = Array.from(this.terms.values()).sort(
+      (a, b) => b.yearStart * 2 + b.term - (a.yearStart * 2 + a.term),
+    )
+    const index: TermIndexFile = {
+      formatVersion: 1,
+      activeTermKey: this.activeTermKey,
+      updatedAt: Date.now(),
+      terms: sorted.map((state) => this.buildTermIndexEntry(state)),
+    }
+    writeAtomic(indexPath, JSON.stringify(index, null, 2))
   }
 
   private buildLoadInfo(
@@ -199,48 +483,265 @@ export class ClassTimetableArchiveService {
     }
   }
 
+  private applyForecastArchive(
+    rawText: string,
+    filePath: string,
+    sourceName: string,
+  ): ForecastSourceInfo {
+    const parsed = parseClassTimetablesJsonl(rawText, { sourceName })
+    this.forecastFilePath = filePath
+    this.forecastSourceName = sourceName
+    this.forecastArchive = parsed
+    this.forecastByKey.clear()
+    for (const entry of parsed.entries) {
+      this.forecastByKey.set(entry.key, entry)
+    }
+    return this.getForecastSourceInfo()
+  }
+
+  // ==================== 多学期档案库核心 API ====================
+
+  /** 列出多学期全校课表库总览（活跃学期 + 各学期概要，按时间倒序） */
+  listTerms(): ClassArchiveTermsOverview {
+    if (this.cachedOverview && this.cachedOverview.version === this.cacheVersion) {
+      return this.cachedOverview.value
+    }
+    const sorted = Array.from(this.terms.values()).sort(
+      (a, b) => b.yearStart * 2 + b.term - (a.yearStart * 2 + a.term),
+    )
+    const value: ClassArchiveTermsOverview = {
+      activeTermKey: this.activeTermKey,
+      terms: sorted.map((state) => this.buildTermSummary(state)),
+    }
+    this.cachedOverview = { version: this.cacheVersion, value }
+    return value
+  }
+
+  /** 当前默认活跃学期标识 */
+  getActiveTermKey(): string | null {
+    return this.activeTermKey
+  }
+
+  /**
+   * 上传/覆盖某个学期的全校课表。
+   * - 未显式传入 yearStart/term/termKey 时，自动从内容或文件名推断学期；
+   * - 自动反建该学期教室索引，并更新活跃学期与前瞻可用目标学期；
+   * - 落盘到 terms/<termKey>.jsonl 并刷新 terms/index.json。
+   */
+  upsertTermFromRawText(
+    rawText: string,
+    options?: {
+      sourceName?: string
+      yearStart?: number
+      term?: 1 | 2
+      termKey?: string
+      setAsActive?: boolean
+      displayPath?: string
+    },
+  ): ClassArchiveTermSummary {
+    const cleaned = rawText.replace(/^\uFEFF/, '')
+    const safeName = basename(options?.sourceName || 'uploaded-class-timetables.jsonl')
+    const parsed = parseClassTimetablesJsonl(cleaned, { sourceName: safeName })
+
+    const explicitKey = options?.termKey?.trim()
+      ? sanitizeTermKeyInput(options.termKey.trim()) ?? options.termKey.trim()
+      : null
+    const keyParsed = parseArchiveTermKey(explicitKey ?? '')
+
+    let inferred: InferredArchiveTerm | null = null
+    let yearStart: number
+    let term: 1 | 2
+    if (keyParsed) {
+      yearStart = keyParsed.yearStart
+      term = keyParsed.term
+    } else if (
+      options?.yearStart !== undefined &&
+      (options?.term === 1 || options?.term === 2)
+    ) {
+      yearStart = options.yearStart
+      term = options.term
+    } else {
+      inferred =
+        parsed.inferredTerm ?? inferArchiveTermFromJsonl(cleaned, safeName)
+      yearStart = inferred.yearStart
+      term = inferred.term
+    }
+    const termKey = `${yearStart}-${term}`
+    const termLabel = inferred?.termLabel ?? formatArchiveTermLabel(yearStart, term)
+    const virtualPath = options?.displayPath ?? safeName
+    const savedAt = Date.now()
+
+    this.installTermState({
+      termKey,
+      yearStart,
+      term,
+      termLabel,
+      sourceName: safeName,
+      originalPath: virtualPath,
+      savedAt,
+      archive: parsed,
+    })
+
+    // 默认行为：上传新学期的课表自动成为活跃学期（与旧版 loadFromRawText 语义一致）
+    const setAsActive = options?.setAsActive ?? true
+    if (setAsActive || !this.activeTermKey) {
+      this.activeTermKey = termKey
+    }
+
+    const dataPath = this.termDataPath(termKey)
+    if (this.storageDir && this.termsDir && dataPath) {
+      mkdirSync(this.termsDir, { recursive: true })
+      writeAtomic(dataPath, cleaned)
+    }
+    this.cacheVersion += 1
+    this.persistTermsIndex()
+
+    const state = this.terms.get(termKey)!
+    return this.buildTermSummary(state)
+  }
+
+  /** 切换默认活跃学期 */
+  setActiveTerm(termKey: string): ClassArchiveTermsOverview {
+    const normalized = sanitizeTermKeyInput(termKey) ?? termKey.trim()
+    if (!this.terms.has(normalized)) {
+      throw new Error(`未找到学期「${termKey}」的全校课表档案，请先上传该学期课表`)
+    }
+    this.activeTermKey = normalized
+    this.cacheVersion += 1
+    this.persistTermsIndex()
+    return this.listTerms()
+  }
+
+  /** 删除指定学期的全校课表档案（若删除的是活跃学期，自动回落为库中最新学期） */
+  deleteTerm(termKey: string): ClassArchiveTermsOverview {
+    const normalized = sanitizeTermKeyInput(termKey) ?? termKey.trim()
+    if (!this.terms.has(normalized)) {
+      throw new Error(`未找到学期「${termKey}」的全校课表档案`)
+    }
+    this.terms.delete(normalized)
+    const dataPath = this.termDataPath(normalized)
+    if (dataPath && existsSync(dataPath)) {
+      unlinkSync(dataPath)
+    }
+    if (this.activeTermKey === normalized) {
+      this.activeTermKey = this.pickLatestTermKey()
+    }
+    this.cacheVersion += 1
+    if (this.terms.size === 0 && this.storageDir) {
+      // 库已空：清理索引文件，避免遗留空 index.json
+      if (this.termsIndexPath && existsSync(this.termsIndexPath)) {
+        unlinkSync(this.termsIndexPath)
+      }
+    } else {
+      this.persistTermsIndex()
+    }
+    return this.listTerms()
+  }
+
+  /** 可自动复用历史学期推算的前瞻目标学期列表 */
+  getForecastTermTargets(horizonSemesters = 4): ForecastTermTarget[] {
+    const overview = this.listTerms()
+    if (overview.terms.length === 0) return []
+    return buildForecastTermTargets(
+      overview.terms,
+      overview.activeTermKey ?? this.pickLatestTermKey(),
+      horizonSemesters,
+    )
+  }
+
+  /** 依据目标学期标识解析其默认参考学期与届次差 */
+  resolveForecastTarget(
+    targetTermKey: string,
+  ): ForecastTermTarget | null {
+    const targets = this.getForecastTermTargets(24)
+    const wanted = sanitizeTermKeyInput(targetTermKey) ?? targetTermKey.trim()
+    return targets.find((item) => item.targetTermKey === wanted) ?? null
+  }
+
+  // ==================== 旧版单档案 API（100% 向后兼容） ====================
+
   loadFromFile(filePath: string): ClassArchiveLoadInfo {
     const raw = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')
     const sourceName = basename(filePath)
     return this.loadFromRawText(raw, sourceName, filePath)
   }
 
+  /**
+   * 兼容旧接口：上传全校课表并设为活跃学期。
+   * 内部走多学期库 upsertTermFromRawText，学期由内容/文件名自动推断。
+   */
   loadFromRawText(
     rawText: string,
     sourceName = 'uploaded-class-timetables.jsonl',
     displayPath?: string,
   ): ClassArchiveLoadInfo {
-    const cleaned = rawText.replace(/^\uFEFF/, '')
-    const safeName = basename(sourceName || 'uploaded-class-timetables.jsonl')
-    const virtualPath = displayPath ?? safeName
-    const info = this.applyMainArchive(cleaned, virtualPath, safeName)
-    if (this.storageDir && this.mainDataPath && this.mainMetaPath) {
-      mkdirSync(this.storageDir, { recursive: true })
-      writeAtomic(this.mainDataPath, cleaned)
-      const meta: ArchiveMeta = { originalPath: virtualPath, sourceName: safeName, savedAt: Date.now() }
-      writeAtomic(this.mainMetaPath, JSON.stringify(meta, null, 2))
-    }
-    return info
-  }
-
-  getInfo(): ClassArchiveLoadInfo | null {
-    if (!this.archive || !this.currentFilePath) return null
+    const summary = this.upsertTermFromRawText(rawText, {
+      sourceName,
+      setAsActive: true,
+      displayPath,
+    })
+    const state = this.terms.get(summary.termKey)
     return this.buildLoadInfo(
-      this.archive,
-      this.currentFilePath,
-      this.currentSourceName ?? basename(this.currentFilePath),
+      state!.archive,
+      displayPath ?? summary.sourceName ?? sourceName,
+      summary.sourceName ?? basename(sourceName),
       Boolean(this.storageDir),
     )
   }
 
-  search(options: {
-    keyword?: string
-    college?: string
-    grade?: string
-    onlyWithCourses?: boolean
-    limit?: number
-  }): ClassTimetableSummary[] {
-    if (!this.archive) return []
+  /** 兼容旧接口：返回活跃学期档案信息 */
+  getInfo(termKey?: string): ClassArchiveLoadInfo | null {
+    const state = this.getTermState(termKey)
+    if (!state) return null
+    return this.buildLoadInfo(
+      state.archive,
+      state.originalPath,
+      state.sourceName,
+      Boolean(this.storageDir),
+    )
+  }
+
+  /**
+   * 清除全校课表主档案：删除全部学期档案与磁盘持久化文件（含教室反建索引缓存）。
+   * 独立前瞻参考档案（forecast reference）不受影响。
+   */
+  clearMainArchive(): void {
+    this.terms.clear()
+    this.activeTermKey = null
+    this.cacheVersion += 1
+    if (this.termsDir) {
+      if (this.termsIndexPath && existsSync(this.termsIndexPath)) unlinkSync(this.termsIndexPath)
+      if (existsSync(this.termsDir)) {
+        for (const fileName of readdirSync(this.termsDir)) {
+          if (fileName.endsWith('.jsonl') || fileName.endsWith('.jsonl.tmp')) {
+            try {
+              unlinkSync(join(this.termsDir, fileName))
+            } catch {
+              // 忽略单个文件删除失败
+            }
+          }
+        }
+      }
+    }
+    for (const path of [this.legacyMainDataPath, this.legacyMainMetaPath]) {
+      if (path && existsSync(path)) {
+        unlinkSync(path)
+      }
+    }
+  }
+
+  search(
+    options: {
+      keyword?: string
+      college?: string
+      grade?: string
+      onlyWithCourses?: boolean
+      limit?: number
+    },
+    termKey?: string,
+  ): ClassTimetableSummary[] {
+    const state = this.getTermState(termKey)
+    if (!state) return []
     const kw = options.keyword?.trim().toLowerCase() ?? ''
     const college = options.college?.trim() ?? 'ALL'
     const grade = options.grade?.trim() ?? 'ALL'
@@ -248,7 +749,7 @@ export class ClassTimetableArchiveService {
     const limit = options.limit ?? 80
 
     const matched: ClassTimetableSummary[] = []
-    for (const entry of this.archive.entries) {
+    for (const entry of state.archive.entries) {
       if (onlyWithCourses && entry.courseCount === 0) continue
       if (college !== 'ALL' && entry.collegeName !== college) continue
       if (grade !== 'ALL') {
@@ -276,32 +777,60 @@ export class ClassTimetableArchiveService {
     return matched
   }
 
+  /** 在全库（所有学期）中按 classKey 查条目，优先活跃学期 */
   getEntry(classKey: string): ClassTimetableEntry | null {
-    return this.byKey.get(classKey) ?? this.forecastByKey.get(classKey) ?? null
+    const active = this.getTermState()
+    const ordered = active
+      ? [active, ...Array.from(this.terms.values()).filter((s) => s !== active)]
+      : Array.from(this.terms.values())
+    for (const state of ordered) {
+      const hit = state.byKey.get(classKey)
+      if (hit) return hit
+    }
+    return this.forecastByKey.get(classKey) ?? null
   }
 
-  getClassSchedule(classKey: string): SchoolClassScheduleDetail | null {
-    const entry = this.byKey.get(classKey) ?? this.forecastByKey.get(classKey)
+  getClassSchedule(classKey: string, termKey?: string): SchoolClassScheduleDetail | null {
+    const state = this.getTermState(termKey)
+    const entry = state
+      ? state.byKey.get(classKey) ?? null
+      : this.getEntry(classKey)
     if (!entry) return null
     return buildSchoolClassScheduleDetail(entry)
   }
 
   // ---- 教室维度倒排索引 ----
 
-  private ensureRoomIndex(): RoomScheduleIndex | null {
-    if (!this.archive) return null
-    if (!this.roomIndex) {
-      this.roomIndex = buildRoomScheduleIndex(this.archive)
-      this.roomByName.clear()
-      for (const room of this.roomIndex.rooms) {
-        this.roomByName.set(room.roomName, room)
+  private ensureRoomIndexFor(state: TermArchiveState): RoomScheduleIndex | null {
+    if (!state.archive) return null
+    if (!state.roomIndex) {
+      state.roomIndex = buildRoomScheduleIndex(state.archive)
+      state.roomByName.clear()
+      for (const room of state.roomIndex.rooms) {
+        state.roomByName.set(room.roomName, room)
       }
     }
-    return this.roomIndex
+    return state.roomIndex
   }
 
-  getRoomIndexOverview(): RoomIndexOverview {
-    const index = this.ensureRoomIndex()
+  private ensureRoomIndex(termKey?: string): RoomScheduleIndex | null {
+    const state = this.getTermState(termKey)
+    if (!state) return null
+    return this.ensureRoomIndexFor(state)
+  }
+
+  getRoomIndexOverview(termKey?: string): RoomIndexOverview {
+    const state = this.getTermState(termKey)
+    if (!state) {
+      return {
+        loaded: false,
+        sourceFilePath: null,
+        totalRooms: 0,
+        campuses: [],
+        buildings: [],
+      }
+    }
+    const index = this.ensureRoomIndexFor(state)
     if (!index) {
       return {
         loaded: false,
@@ -317,20 +846,23 @@ export class ClassTimetableArchiveService {
     }
     return {
       loaded: true,
-      sourceFilePath: this.currentFilePath,
+      sourceFilePath: state.originalPath,
       totalRooms: index.totalRooms,
       campuses: index.campuses,
       buildings: Array.from(buildingSet).sort(),
     }
   }
 
-  listIndexedRooms(options: {
-    campus?: string
-    building?: string
-    keyword?: string
-    limit?: number
-  }): IndexedRoomSummary[] {
-    const index = this.ensureRoomIndex()
+  listIndexedRooms(
+    options: {
+      campus?: string
+      building?: string
+      keyword?: string
+      limit?: number
+    },
+    termKey?: string,
+  ): IndexedRoomSummary[] {
+    const index = this.ensureRoomIndex(termKey)
     if (!index) return []
     const campus = options.campus?.trim() ?? 'ALL'
     const building = options.building?.trim() ?? 'ALL'
@@ -357,15 +889,22 @@ export class ClassTimetableArchiveService {
     return result
   }
 
-  getRoomScheduleDetail(roomName: string): IndexedRoomDetail | null {
-    this.ensureRoomIndex()
-    return this.roomByName.get(roomName) ?? null
+  getRoomScheduleDetail(roomName: string, termKey?: string): IndexedRoomDetail | null {
+    const state = this.getTermState(termKey)
+    if (!state) return null
+    this.ensureRoomIndexFor(state)
+    return state.roomByName.get(roomName) ?? null
   }
 
   // ---- 前瞻课表数据源与推算 ----
 
-  private getEffectiveForecastArchive(): ParsedClassTimetableArchive | null {
-    return this.forecastArchive ?? this.archive
+  /** 前瞻数据源优先级：独立参考档案 > 指定 termKey 学期 > 活跃学期 */
+  private getEffectiveForecastArchive(termKey?: string): ParsedClassTimetableArchive | null {
+    if (!termKey?.trim()) {
+      if (this.forecastArchive) return this.forecastArchive
+    }
+    const state = this.getTermState(termKey)
+    return state?.archive ?? this.forecastArchive ?? null
   }
 
   loadForecastArchiveFromFile(filePath: string): ForecastSourceInfo {
@@ -383,11 +922,19 @@ export class ClassTimetableArchiveService {
     const safeName = basename(sourceName || 'uploaded-forecast-timetables.jsonl')
     const virtualPath = displayPath ?? safeName
     const info = this.applyForecastArchive(cleaned, virtualPath, safeName)
-    if (this.storageDir && this.forecastDataPath && this.forecastMetaPath) {
+    if (this.storageDir) {
       mkdirSync(this.storageDir, { recursive: true })
-      writeAtomic(this.forecastDataPath, cleaned)
-      const meta: ArchiveMeta = { originalPath: virtualPath, sourceName: safeName, savedAt: Date.now() }
-      writeAtomic(this.forecastMetaPath, JSON.stringify(meta, null, 2))
+      const dataPath = this.legacyForecastDataPath
+      const metaPath = this.legacyForecastMetaPath
+      if (dataPath && metaPath) {
+        writeAtomic(dataPath, cleaned)
+        const meta: ArchiveMeta = {
+          originalPath: virtualPath,
+          sourceName: safeName,
+          savedAt: Date.now(),
+        }
+        writeAtomic(metaPath, JSON.stringify(meta, null, 2))
+      }
     }
     return info
   }
@@ -397,22 +944,22 @@ export class ClassTimetableArchiveService {
     this.forecastFilePath = null
     this.forecastSourceName = null
     this.forecastByKey.clear()
-    if (this.forecastDataPath && existsSync(this.forecastDataPath)) {
-      unlinkSync(this.forecastDataPath)
-    }
-    if (this.forecastMetaPath && existsSync(this.forecastMetaPath)) {
-      unlinkSync(this.forecastMetaPath)
+    for (const path of [this.legacyForecastDataPath, this.legacyForecastMetaPath]) {
+      if (path && existsSync(path)) unlinkSync(path)
     }
     return this.getForecastSourceInfo()
   }
 
-  getForecastSourceInfo(): ForecastSourceInfo {
-    const isCustom = Boolean(this.forecastArchive)
-    const active = this.getEffectiveForecastArchive()
+  getForecastSourceInfo(termKey?: string): ForecastSourceInfo {
+    const wanted = termKey?.trim()
+    const isCustom = !wanted && Boolean(this.forecastArchive)
+    const state = this.getTermState(wanted || undefined)
+    const active = isCustom ? this.forecastArchive : state?.archive ?? this.forecastArchive
     if (!active) {
       return {
         loaded: false,
         isCustomReference: false,
+        sourceMode: 'none',
         filePath: null,
         sourceName: null,
         totalClasses: 0,
@@ -421,11 +968,14 @@ export class ClassTimetableArchiveService {
         availableGrades: [],
       }
     }
-    const filePath = isCustom ? this.forecastFilePath : this.currentFilePath
-    const sourceName = isCustom ? this.forecastSourceName : this.currentSourceName
+    const filePath = isCustom ? this.forecastFilePath : state?.originalPath ?? this.forecastFilePath
+    const sourceName = isCustom
+      ? this.forecastSourceName
+      : state?.sourceName ?? this.forecastSourceName
     return {
       loaded: true,
       isCustomReference: isCustom,
+      sourceMode: isCustom ? 'custom_reference' : 'main_archive',
       filePath,
       sourceName: sourceName ?? (filePath ? basename(filePath) : null),
       totalClasses: active.totalClasses,
@@ -435,23 +985,66 @@ export class ClassTimetableArchiveService {
     }
   }
 
-  getForecastOptions(): ForecastTargetOption[] {
-    const active = this.getEffectiveForecastArchive()
+  getForecastOptions(termKey?: string): ForecastTargetOption[] {
+    const active = this.getEffectiveForecastArchive(termKey)
     if (!active) return []
     return collectForecastOptions(active)
   }
 
+  /**
+   * 前瞻推算核心入口。
+   * - 传入 targetTermKey 时自动从 getForecastTermTargets() 解析默认参考学期与届次差；
+   * - 传入 referenceTermKey 时显式指定参考学期（优先级高于 targetTermKey 的默认值）；
+   * - 都不传时沿用旧行为：独立参考档案优先，否则使用活跃学期。
+   */
   computeForecast(params: {
     collegeName?: string
     majorName: string
     targetGrade: number
     gradeDelta?: number
     selectedReferenceClassKey?: string | null
+    termKey?: string
+    referenceTermKey?: string
+    targetTermKey?: string
   }): ForecastScheduleResult {
-    const active = this.getEffectiveForecastArchive()
-    if (!active) {
+    let archive: ParsedClassTimetableArchive | null = null
+    let gradeDelta = params.gradeDelta
+
+    const referenceTermKey = params.referenceTermKey?.trim() || undefined
+    const targetTermKey = params.targetTermKey?.trim() || undefined
+
+    if (referenceTermKey) {
+      archive = this.getEffectiveForecastArchive(referenceTermKey)
+      if (!archive) {
+        throw new Error(`未找到参考学期「${referenceTermKey}」的全校课表档案，请先上传该学期课表`)
+      }
+    } else if (targetTermKey) {
+      const target = this.resolveForecastTarget(targetTermKey)
+      if (!target) {
+        throw new Error(
+          `未找到目标学期「${targetTermKey}」可用的历史同季节参考学期，请先上传对应季节的历届全校课表`,
+        )
+      }
+      archive = this.getEffectiveForecastArchive(target.defaultReferenceTermKey)
+      if (!archive) {
+        throw new Error(
+          `未找到目标学期「${targetTermKey}」默认参考学期「${target.defaultReferenceTermKey}」的全校课表档案`,
+        )
+      }
+      if (gradeDelta === undefined) gradeDelta = target.defaultGradeDelta
+    } else {
+      archive = this.getEffectiveForecastArchive(params.termKey)
+    }
+
+    if (!archive) {
       throw new Error('请先加载全校课表 JSONL 档案或选择历史学期参考档案')
     }
-    return buildForecastSchedule(active, params)
+    return buildForecastSchedule(archive, {
+      collegeName: params.collegeName,
+      majorName: params.majorName,
+      targetGrade: params.targetGrade,
+      gradeDelta,
+      selectedReferenceClassKey: params.selectedReferenceClassKey,
+    })
   }
 }

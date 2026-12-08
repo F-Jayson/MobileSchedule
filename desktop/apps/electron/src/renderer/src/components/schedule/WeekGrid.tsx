@@ -2,6 +2,8 @@ import {
   addDaysIso,
   determineCourseSlotState,
   findSectionTime,
+  laneHorizontalStyle,
+  layoutOverlappingIntervals,
   type ActiveWeekBundle,
   type CourseArrangement,
 } from '@fjnu-schedule/core'
@@ -12,6 +14,11 @@ interface WeekGridProps {
   bundle: ActiveWeekBundle
   showWeekend: boolean
   showNonCurrentWeek: boolean
+  /**
+   * 用户自定义隐藏的课程排课 ID 集合。被隐藏的课程不参与渲染、也不占用分栏槽位，
+   * 因此隐藏重叠课程中的任意一门后，剩余课程会自动恢复 100% 满宽。
+   */
+  hiddenCourseIds?: ReadonlySet<number>
   onSelectCourse: (course: CourseArrangement) => void
   onCreateAtCell: (dayOfWeek: number, startSection: number) => void
 }
@@ -19,10 +26,16 @@ interface WeekGridProps {
 const WEEKDAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const ROW_HEIGHT = 62
 
+interface DayGridEntry {
+  course: CourseArrangement
+  isActive: boolean
+}
+
 export function WeekGrid({
   bundle,
   showWeekend,
   showNonCurrentWeek,
+  hiddenCourseIds,
   onSelectCourse,
   onCreateAtCell,
 }: WeekGridProps) {
@@ -31,6 +44,9 @@ export function WeekGrid({
 
   const days = showWeekend ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5]
   const sections = Array.from({ length: config.totalSections }, (_, i) => i + 1)
+  const isHidden = (course: CourseArrangement): boolean =>
+    hiddenCourseIds?.has(course.id) ?? false
+
   const activeIds = new Set(bundle.schedule.arrangements.map((c) => c.id))
   const nonCurrentCourses = showNonCurrentWeek
     ? bundle.schedule.allArrangements.filter((c) => !activeIds.has(c.id))
@@ -137,8 +153,26 @@ export function WeekGrid({
           {days.map((day) => {
             const dateIso = addDaysIso(bundle.schedule.monday, day - 1)
             const isToday = dateIso === bundle.today
-            const dayActiveCourses = bundle.schedule.arrangements.filter((c) => c.dayOfWeek === day)
-            const dayInactiveCourses = nonCurrentCourses.filter((c) => c.dayOfWeek === day)
+
+            // 隐藏的课程先被剔除，避免占用分栏槽位
+            const entries: DayGridEntry[] = [
+              ...bundle.schedule.arrangements
+                .filter((c) => c.dayOfWeek === day && !isHidden(c))
+                .map((course) => ({ course, isActive: true })),
+              ...nonCurrentCourses
+                .filter((c) => c.dayOfWeek === day && !isHidden(c))
+                .map((course) => ({ course, isActive: false })),
+            ]
+
+            // 与 ReadOnlyWeekGrid 一致的连通块分列算法：同时间段重叠课程并排展示
+            const positioned = layoutOverlappingIntervals(
+              entries.map((entry) => ({
+                entry,
+                startSection: entry.course.startSection,
+                endSection: entry.course.endSection,
+                isActive: entry.isActive,
+              })),
+            )
 
             return (
               <div
@@ -158,57 +192,78 @@ export function WeekGrid({
                   />
                 ))}
 
-                {/* 非本周虚化课程 */}
-                {dayInactiveCourses.map((course) => {
-                  const slot = determineCourseSlotState(bundle.schedule.week, course.weeks)
+                {positioned.map(({ item, lane, laneCount }) => {
+                  const { course } = item.entry
+                  const isActive = item.entry.isActive
                   const top = (course.startSection - 1) * ROW_HEIGHT + 2
                   const height = (course.endSection - course.startSection + 1) * ROW_HEIGHT - 4
-                  return (
-                    <button
-                      key={`inactive-${course.id}`}
-                      type="button"
-                      onClick={() => onSelectCourse(course)}
-                      style={{ top, height }}
-                      className="absolute inset-x-1 z-10 flex flex-col overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-100/70 p-1.5 text-left text-slate-500 opacity-70 transition hover:opacity-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400"
-                    >
-                      <span className="line-clamp-2 text-[11px] font-medium leading-tight">
-                        [非本周] {course.name}
-                      </span>
-                      {slot.kind === 'inactive' && (
-                        <span className="mt-0.5 truncate text-[10px]">{slot.weekDescription}</span>
-                      )}
-                    </button>
-                  )
-                })}
+                  const horizontal = laneHorizontalStyle(lane, laneCount)
+                  const stacked = laneCount >= 2
 
-                {/* 本周有效课程卡片 */}
-                {dayActiveCourses.map((course) => {
+                  if (!isActive) {
+                    const slot = determineCourseSlotState(bundle.schedule.week, course.weeks)
+                    return (
+                      <button
+                        key={`inactive-${course.id}`}
+                        type="button"
+                        onClick={() => onSelectCourse(course)}
+                        style={{ top, height, ...horizontal }}
+                        title={`[非本周] ${course.name}`}
+                        className={`absolute z-10 flex flex-col overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-100/70 text-left text-slate-500 opacity-70 transition hover:opacity-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400 ${
+                          stacked ? 'p-1' : 'p-1.5'
+                        }`}
+                      >
+                        <span
+                          className={`line-clamp-2 font-medium leading-tight ${
+                            stacked ? 'text-[10px]' : 'text-[11px]'
+                          }`}
+                        >
+                          [非本周] {course.name}
+                        </span>
+                        {slot.kind === 'inactive' && (
+                          <span className="mt-0.5 truncate text-[10px]">{slot.weekDescription}</span>
+                        )}
+                      </button>
+                    )
+                  }
+
                   const color = resolveCourseColor(course.name, bundle.courseNotes)
                   const taskCount = bundle.unfinishedTaskCounts[course.id] ?? 0
-                  const top = (course.startSection - 1) * ROW_HEIGHT + 2
-                  const height = (course.endSection - course.startSection + 1) * ROW_HEIGHT - 4
 
                   return (
                     <button
                       key={course.id}
                       type="button"
                       onClick={() => onSelectCourse(course)}
-                      style={{ top, height }}
-                      className={`group absolute inset-x-1 z-20 flex flex-col justify-between overflow-hidden rounded-xl border p-2 text-left shadow-2xs transition-all hover:z-30 hover:shadow-md ${color.cardClass}`}
+                      style={{ top, height, ...horizontal }}
+                      title={`${course.name}${course.location ? ` · ${course.location}` : ''}`}
+                      className={`group absolute z-20 flex flex-col justify-between overflow-hidden border text-left shadow-2xs transition-all hover:z-30 hover:shadow-md ${color.cardClass} ${
+                        stacked
+                          ? 'rounded-lg p-1.5'
+                          : 'rounded-xl p-2'
+                      }`}
                     >
                       <div className="min-w-0">
                         <div className="flex items-start justify-between gap-1">
-                          <span className="line-clamp-2 text-xs font-semibold leading-snug">
+                          <span
+                            className={`line-clamp-2 font-semibold leading-snug ${
+                              stacked ? 'text-[11px]' : 'text-xs'
+                            }`}
+                          >
                             {course.name}
                           </span>
                           {taskCount > 0 && (
-                            <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                            <span
+                              className={`shrink-0 rounded-full bg-rose-500 font-bold text-white ${
+                                stacked ? 'px-1 py-0 text-[9px]' : 'px-1.5 py-0.2 text-[10px]'
+                              }`}
+                            >
                               {taskCount}
                             </span>
                           )}
                         </div>
                       </div>
-                      <div className="mt-1 space-y-0.5 text-[10px] opacity-85">
+                      <div className="mt-0.5 space-y-0.5 text-[10px] opacity-85">
                         {course.location && (
                           <div className="flex items-center gap-0.5 truncate">
                             <MapPin className="h-2.5 w-2.5 shrink-0" />
