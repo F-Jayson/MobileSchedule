@@ -33,7 +33,11 @@ export interface OidcProviderAdapter {
   getEndSessionUrl?(postLogoutRedirectUri: string): Promise<string | null>
 }
 
-export function createKeycloakOidcAdapter(settings: OidcConfig): OidcProviderAdapter {
+export function createKeycloakOidcAdapter(settings: {
+  issuerUrl: URL
+  clientId: string
+  clientSecret: string
+}): OidcProviderAdapter {
   let discoveryPromise: Promise<oidc.Configuration> | undefined
 
   function getClient(): Promise<oidc.Configuration> {
@@ -115,6 +119,46 @@ export function createKeycloakOidcAdapter(settings: OidcConfig): OidcProviderAda
   }
 }
 
+export function normalizeCanonicalIssuer(rawIssuer: string, oidcConfig: OidcConfig | null): string {
+  const cleaned = rawIssuer.trim().replace(/\/+$/, '')
+  if (!oidcConfig) return cleaned
+  const canonicalPrimary = oidcConfig.issuerUrl.href.replace(/\/+$/, '')
+  if (cleaned === canonicalPrimary) return canonicalPrimary
+  if (oidcConfig.fallbackIssuerUrl) {
+    const canonicalFallback = oidcConfig.fallbackIssuerUrl.href.replace(/\/+$/, '')
+    if (cleaned === canonicalFallback) {
+      return canonicalPrimary
+    }
+  }
+  return cleaned
+}
+
+export function resolveRequestOrigin(req: Request, config: ServerConfig): URL {
+  const defaultOrigin = config.oidc?.publicOrigin ?? new URL(config.clientOrigin)
+  const rawForwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim()
+  const rawHost = rawForwardedHost || req.get('host')?.trim()
+  if (!rawHost) return defaultOrigin
+  const rawProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  const protocol =
+    rawProto === 'https' || rawProto === 'http'
+      ? `${rawProto}:`
+      : defaultOrigin.protocol
+  try {
+    const candidate = new URL(`${protocol}//${rawHost}`)
+    if (config.allowedOrigins.has(candidate.origin)) {
+      return candidate
+    }
+    // 兼容源站 HTTP 反代场景：若配置中允许同主机的 HTTPS 源则优先匹配 HTTPS
+    const httpsCandidate = new URL(`https://${rawHost}`)
+    if (config.allowedOrigins.has(httpsCandidate.origin)) {
+      return httpsCandidate
+    }
+  } catch {
+    /* ignore malformed host */
+  }
+  return defaultOrigin
+}
+
 export function sanitizeReturnPath(value: unknown, origin: URL): string {
   if (
     typeof value !== 'string' ||
@@ -159,7 +203,16 @@ export function extractRequestToken(req: Request, sessionCookieName: string): st
     const bearer = authHeader.replace(/^Bearer\s+/i, '').trim()
     if (bearer.length >= 32 && bearer.length <= 128) return bearer
   }
-  return readCookie(req, sessionCookieName)
+  const primary = readCookie(req, sessionCookieName)
+  if (primary) return primary
+  // 平滑兼容从单域 __Host- 迁移至共享域 __Secure-（或反之）期间的存量浏览器会话
+  if (sessionCookieName === '__Secure-schedule-session') {
+    return readCookie(req, '__Host-schedule-session')
+  }
+  if (sessionCookieName === '__Host-schedule-session') {
+    return readCookie(req, '__Secure-schedule-session')
+  }
+  return null
 }
 
 function renderMobileHandoffHtml(deepLinkUrl: string): string {
@@ -220,15 +273,23 @@ export interface AuthCookieNames {
   sessionCookie: string
   oidcFlowCookie: string
   secure: boolean
+  sessionDomain: string | null
 }
 
 export function resolveAuthCookieNames(config: ServerConfig): AuthCookieNames {
   const publicUrl = config.oidc?.publicOrigin ?? new URL(config.clientOrigin)
   const secure = publicUrl.protocol === 'https:'
+  // RFC 6265bis: __Host- 前缀禁止携带 Domain 属性；共享父域登录态时切换为 __Secure- 前缀
+  const sessionDomain = secure && config.sessionCookieDomain ? config.sessionCookieDomain : null
   return {
-    sessionCookie: secure ? '__Host-schedule-session' : 'schedule-session-dev',
+    sessionCookie: secure
+      ? sessionDomain
+        ? '__Secure-schedule-session'
+        : '__Host-schedule-session'
+      : 'schedule-session-dev',
     oidcFlowCookie: secure ? '__Host-schedule-oidc' : 'schedule-oidc-dev',
     secure,
+    sessionDomain,
   }
 }
 
@@ -258,25 +319,46 @@ export function createAuthRouter(options: {
   config: ServerConfig
   authDb: AuthDatabase
   oidcAdapter?: OidcProviderAdapter | null
+  fallbackOidcAdapter?: OidcProviderAdapter | null
 }) {
   const { config, authDb } = options
   const router = Router()
   const cookieNames = resolveAuthCookieNames(config)
-  const baseCookie: CookieOptions = {
+  const flowBaseCookie: CookieOptions = {
     httpOnly: true,
     secure: cookieNames.secure,
     sameSite: 'lax',
     path: '/',
   }
+  const sessionBaseCookie: CookieOptions = {
+    ...flowBaseCookie,
+    ...(cookieNames.sessionDomain ? { domain: cookieNames.sessionDomain } : {}),
+  }
   const sessionTtlMs = config.sessionTtlDays * 24 * 60 * 60 * 1000
-  const publicOrigin = config.oidc?.publicOrigin ?? new URL(config.clientOrigin)
-  const callbackUrl = new URL(`${API_PREFIX}/callback`, publicOrigin)
-  const adapter =
+  const defaultPublicOrigin = config.oidc?.publicOrigin ?? new URL(config.clientOrigin)
+
+  const primaryAdapter =
     options.oidcAdapter !== undefined
       ? options.oidcAdapter
       : config.oidc
-        ? createKeycloakOidcAdapter(config.oidc)
+        ? createKeycloakOidcAdapter({
+            issuerUrl: config.oidc.issuerUrl,
+            clientId: config.oidc.clientId,
+            clientSecret: config.oidc.clientSecret,
+          })
         : null
+
+  const fallbackAdapter =
+    options.fallbackOidcAdapter !== undefined
+      ? options.fallbackOidcAdapter
+      : config.oidc?.fallbackIssuerUrl
+        ? createKeycloakOidcAdapter({
+            issuerUrl: config.oidc.fallbackIssuerUrl,
+            clientId: config.oidc.clientId,
+            clientSecret: config.oidc.clientSecret,
+          })
+        : null
+
   const rateLimit = createSlidingRateLimiter(30, 5 * 60 * 1000)
 
   router.use((_req, res, next) => {
@@ -293,16 +375,20 @@ export function createAuthRouter(options: {
     const payload: AuthSessionStatus = {
       authenticated: Boolean(user),
       user,
-      oidcConfigured: Boolean(adapter && config.oidc),
+      oidcConfigured: Boolean(primaryAdapter && config.oidc),
       oidcIssuer: config.oidc?.issuerUrl.href ?? null,
       accountCenterUrl: config.oidc?.accountCenterUrl ?? null,
       devLoginEnabled: config.devAuthEnabled,
+      primaryOrigin: defaultPublicOrigin.origin,
+      fallbackOrigin: config.fallbackPublicOrigin?.origin ?? null,
+      fallbackOidcIssuer: config.oidc?.fallbackIssuerUrl?.href ?? null,
+      fallbackAccountCenterUrl: config.oidc?.fallbackAccountCenterUrl ?? null,
     }
     res.json(payload)
   })
 
   router.get('/oidc/start', async (req, res) => {
-    if (!adapter || !config.oidc) {
+    if (!primaryAdapter || !config.oidc) {
       res.redirect(303, '/?authError=oidc_not_configured')
       return
     }
@@ -324,7 +410,9 @@ export function createAuthRouter(options: {
       return
     }
 
-    const returnTo = sanitizeReturnPath(req.query.returnTo, publicOrigin)
+    const requestOrigin = resolveRequestOrigin(req, config)
+    const callbackUrl = new URL(`${API_PREFIX}/callback`, requestOrigin)
+    const returnTo = sanitizeReturnPath(req.query.returnTo, requestOrigin)
     const rawBrowserKey = randomBytes(32).toString('base64url')
     const browserHash = createHash('sha256').update(rawBrowserKey).digest('hex')
     const state = oidc.randomState()
@@ -332,18 +420,41 @@ export function createAuthRouter(options: {
     const pkceVerifier = oidc.randomPKCECodeVerifier()
     const codeChallenge = await oidc.calculatePKCECodeChallenge(pkceVerifier)
 
+    const requestedAuth = String(req.query.auth ?? '').trim().toLowerCase()
+    const preferFallback =
+      (requestedAuth === 'cdn' || requestedAuth === 'fallback') && Boolean(fallbackAdapter)
+
+    let selectedChannel: 'primary' | 'fallback' = preferFallback ? 'fallback' : 'primary'
     let authorizationUrl: URL
     try {
-      authorizationUrl = await adapter.buildAuthorizationUrl({
+      const chosenAdapter = selectedChannel === 'fallback' && fallbackAdapter ? fallbackAdapter : primaryAdapter
+      authorizationUrl = await chosenAdapter.buildAuthorizationUrl({
         redirectUri: callbackUrl.href,
         state,
         nonce,
         codeChallenge,
       })
     } catch (err) {
-      console.warn('[schedule-oidc] Identity provider authorization endpoint unavailable', err)
-      res.redirect(303, '/?authError=idp_unavailable')
-      return
+      // 主线路 auth 异常时，服务端同步尝试自动回退到备用 cdn-auth
+      if (selectedChannel === 'primary' && fallbackAdapter) {
+        try {
+          selectedChannel = 'fallback'
+          authorizationUrl = await fallbackAdapter.buildAuthorizationUrl({
+            redirectUri: callbackUrl.href,
+            state,
+            nonce,
+            codeChallenge,
+          })
+        } catch (fallbackErr) {
+          console.warn('[schedule-oidc] Both primary and fallback IdP unavailable', err, fallbackErr)
+          res.redirect(303, '/?authError=idp_unavailable')
+          return
+        }
+      } else {
+        console.warn('[schedule-oidc] Identity provider authorization endpoint unavailable', err)
+        res.redirect(303, '/?authError=idp_unavailable')
+        return
+      }
     }
 
     authDb.createOidcFlow({
@@ -354,19 +465,21 @@ export function createAuthRouter(options: {
       returnTo,
       mode,
       mobileCodeChallenge: mode === 'mobile' ? rawMobileChallenge : null,
+      authChannel: selectedChannel,
+      callbackOrigin: requestOrigin.origin,
       expiresAt: Date.now() + FLOW_TTL_MS,
     })
 
     res
       .cookie(cookieNames.oidcFlowCookie, rawBrowserKey, {
-        ...baseCookie,
+        ...flowBaseCookie,
         maxAge: FLOW_TTL_MS,
       })
       .redirect(303, authorizationUrl.href)
   })
 
   router.get('/oidc/callback', async (req, res) => {
-    if (!adapter || !config.oidc) {
+    if (!primaryAdapter || !config.oidc) {
       res.redirect(303, '/?authError=oidc_not_configured')
       return
     }
@@ -378,26 +491,34 @@ export function createAuthRouter(options: {
       !state ||
       state.length > 128
     ) {
-      res.clearCookie(cookieNames.oidcFlowCookie, baseCookie).redirect(303, '/?authError=expired')
+      res.clearCookie(cookieNames.oidcFlowCookie, flowBaseCookie).redirect(303, '/?authError=expired')
       return
     }
 
     const browserHash = createHash('sha256').update(rawBrowserKey).digest('hex')
     const flow = authDb.claimOidcFlow(browserHash, state)
     if (!flow) {
-      res.clearCookie(cookieNames.oidcFlowCookie, baseCookie).redirect(303, '/?authError=expired')
+      res.clearCookie(cookieNames.oidcFlowCookie, flowBaseCookie).redirect(303, '/?authError=expired')
       return
     }
 
+    const flowOrigin =
+      flow.callbackOrigin && config.allowedOrigins.has(flow.callbackOrigin)
+        ? new URL(flow.callbackOrigin)
+        : resolveRequestOrigin(req, config)
+    const flowCallbackUrl = new URL(`${API_PREFIX}/callback`, flowOrigin)
     const queryIndex = req.originalUrl.indexOf('?')
-    const fullCallbackUrl = new URL(callbackUrl.href)
+    const fullCallbackUrl = new URL(flowCallbackUrl.href)
     if (queryIndex >= 0) {
       fullCallbackUrl.search = req.originalUrl.slice(queryIndex + 1)
     }
 
+    const activeAdapter =
+      flow.authChannel === 'fallback' && fallbackAdapter ? fallbackAdapter : primaryAdapter
+
     let claims: OidcClaimsResult
     try {
-      claims = await adapter.exchangeCode({
+      claims = await activeAdapter.exchangeCode({
         callbackUrl: fullCallbackUrl,
         pkceVerifier: flow.pkceVerifier,
         expectedState: flow.state,
@@ -407,14 +528,15 @@ export function createAuthRouter(options: {
       console.warn('[schedule-oidc] Authorization code verification failed', err)
       authDb.deleteOidcFlow(browserHash)
       res
-        .clearCookie(cookieNames.oidcFlowCookie, baseCookie)
+        .clearCookie(cookieNames.oidcFlowCookie, flowBaseCookie)
         .redirect(303, '/?authError=verification_failed')
       return
     }
 
+    const canonicalIssuer = normalizeCanonicalIssuer(claims.issuer, config.oidc)
     const role = resolveUserRole(config, claims.subject, claims.email)
     const user = authDb.upsertUser({
-      issuer: claims.issuer,
+      issuer: canonicalIssuer,
       subject: claims.subject,
       nickname: claims.nickname,
       email: claims.email,
@@ -426,7 +548,7 @@ export function createAuthRouter(options: {
       const { rawTicket } = authDb.createMobileTicket(user.id, flow.mobileCodeChallenge)
       const deepLink = `mobileschedule://auth/callback?ticket=${encodeURIComponent(rawTicket)}`
       res
-        .clearCookie(cookieNames.oidcFlowCookie, baseCookie)
+        .clearCookie(cookieNames.oidcFlowCookie, flowBaseCookie)
         .type('html')
         .send(renderMobileHandoffHtml(deepLink))
       return
@@ -438,9 +560,9 @@ export function createAuthRouter(options: {
     })
 
     res
-      .clearCookie(cookieNames.oidcFlowCookie, baseCookie)
+      .clearCookie(cookieNames.oidcFlowCookie, flowBaseCookie)
       .cookie(cookieNames.sessionCookie, session.rawToken, {
-        ...baseCookie,
+        ...sessionBaseCookie,
         maxAge: sessionTtlMs,
       })
       .redirect(303, flow.returnTo)
@@ -475,13 +597,24 @@ export function createAuthRouter(options: {
       authDb.revokeSession(token)
     }
     const wantGlobal = req.query.global === '1' || req.body?.global === true
+    const requestedAuth = String(req.query.auth ?? req.body?.auth ?? '').trim().toLowerCase()
+    const requestOrigin = resolveRequestOrigin(req, config)
+    const chosenAdapter =
+      (requestedAuth === 'cdn' || requestedAuth === 'fallback') && fallbackAdapter
+        ? fallbackAdapter
+        : primaryAdapter
     let endSessionUrl: string | null = null
-    if (wantGlobal && adapter?.getEndSessionUrl) {
-      endSessionUrl = await adapter.getEndSessionUrl(publicOrigin.href)
+    if (wantGlobal && chosenAdapter?.getEndSessionUrl) {
+      endSessionUrl = await chosenAdapter.getEndSessionUrl(requestOrigin.href)
     }
-    res
-      .clearCookie(cookieNames.sessionCookie, baseCookie)
-      .json({ ok: true, endSessionUrl })
+    res.clearCookie(cookieNames.sessionCookie, sessionBaseCookie)
+    if (cookieNames.secure) {
+      res.clearCookie('__Host-schedule-session', flowBaseCookie)
+      if (cookieNames.sessionDomain) {
+        res.clearCookie('__Secure-schedule-session', sessionBaseCookie)
+      }
+    }
+    res.json({ ok: true, endSessionUrl })
   })
 
   if (config.devAuthEnabled) {
@@ -510,7 +643,7 @@ export function createAuthRouter(options: {
       })
       res
         .cookie(cookieNames.sessionCookie, session.rawToken, {
-          ...baseCookie,
+          ...sessionBaseCookie,
           maxAge: sessionTtlMs,
         })
         .json({ ok: true, user, token: session.rawToken, expiresAt: session.expiresAt })

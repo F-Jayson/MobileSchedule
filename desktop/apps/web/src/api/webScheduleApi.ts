@@ -29,15 +29,31 @@ export class ApiError extends Error {
   }
 }
 
+export const ORIGIN_NETWORK_ERROR_EVENT = 'fjnu:origin-network-error'
+
+function notifyOriginNetworkError(reason: string): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent(ORIGIN_NETWORK_ERROR_EVENT, { detail: { reason } }))
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    credentials: 'include',
-    headers: {
-      ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(init?.headers ?? {}),
-    },
-    ...init,
-  })
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      credentials: 'include',
+      headers: {
+        ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.headers ?? {}),
+      },
+      ...init,
+    })
+  } catch (err) {
+    notifyOriginNetworkError(err instanceof Error ? err.message : '网络请求失败')
+    throw err
+  }
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    notifyOriginNetworkError(`HTTP ${res.status}`)
+  }
   const text = await res.text()
   let parsed: unknown = null
   if (text) {
@@ -178,9 +194,10 @@ export const webAuthApi = {
   getSessionStatus(): Promise<AuthSessionStatus> {
     return requestJson<AuthSessionStatus>('/api/auth/me')
   },
-  startOidcLogin(returnTo?: string): void {
+  startOidcLogin(returnTo?: string, authChannel: 'primary' | 'cdn' = 'primary'): void {
     const target = returnTo || `${window.location.pathname}${window.location.search}`
-    window.location.href = `/api/auth/oidc/start?returnTo=${encodeURIComponent(target)}`
+    const authParam = authChannel === 'cdn' ? '&auth=cdn' : ''
+    window.location.href = `/api/auth/oidc/start?returnTo=${encodeURIComponent(target)}${authParam}`
   },
   async devLogin(input?: {
     subject?: string

@@ -21,7 +21,7 @@ import {
   DesktopPreferencesSchema,
 } from '@fjnu-schedule/storage'
 import { z, ZodError } from 'zod'
-import { extractRequestToken, resolveAuthCookieNames } from '../auth/oidcRouter.js'
+import { extractRequestToken, resolveAuthCookieNames, resolveRequestOrigin } from '../auth/oidcRouter.js'
 import type { ServerConfig } from '../config.js'
 import type { AuthDatabase } from '../db/authDatabase.js'
 import type { CloudSyncService } from '../services/cloudSyncService.js'
@@ -150,7 +150,6 @@ export function createApiRouter(options: {
   const { config, authDb, workspaces, cloudSync, campusSnapshotStore, classArchiveService } = options
   const router = Router()
   const cookieNames = resolveAuthCookieNames(config)
-  const publicOrigin = (config.oidc?.publicOrigin ?? new URL(config.clientOrigin)).origin
   const calendarSecretSeed =
     config.webDavEncryptionKey || config.oidc?.clientSecret || `fjnu-cal:${config.dataDir}`
 
@@ -464,27 +463,28 @@ export function createApiRouter(options: {
 
   // ==================== 动态个人日历订阅（Webcal ICS） ====================
 
-  const buildCalendarStatus = (userId: number): CalendarSubscriptionStatus => {
+  const buildCalendarStatus = (req: Request, userId: number): CalendarSubscriptionStatus => {
     const sub = authDb.getCalendarSubscription(userId, calendarSecretSeed)
+    const origin = resolveRequestOrigin(req, config).origin
     return {
       enabled: sub.enabled,
-      subscriptionUrl: sub.enabled && sub.token ? `${publicOrigin}/api/v1/calendar/sub/${sub.token}.ics` : null,
+      subscriptionUrl: sub.enabled && sub.token ? `${origin}/api/v1/calendar/sub/${sub.token}.ics` : null,
       updatedAt: sub.updatedAt,
     }
   }
 
   router.get('/account/calendar-subscription', requireAuth, (req, res) => {
-    res.json(buildCalendarStatus(req.authUser!.id))
+    res.json(buildCalendarStatus(req, req.authUser!.id))
   })
 
   router.post('/account/calendar-subscription/enable', requireAuth, (req, res) => {
     authDb.enableOrRotateCalendarSubscription(req.authUser!.id, calendarSecretSeed, false)
-    res.json(buildCalendarStatus(req.authUser!.id))
+    res.json(buildCalendarStatus(req, req.authUser!.id))
   })
 
   router.post('/account/calendar-subscription/rotate', requireAuth, (req, res) => {
     authDb.enableOrRotateCalendarSubscription(req.authUser!.id, calendarSecretSeed, true)
-    res.json(buildCalendarStatus(req.authUser!.id))
+    res.json(buildCalendarStatus(req, req.authUser!.id))
   })
 
   router.delete('/account/calendar-subscription', requireAuth, (req, res) => {

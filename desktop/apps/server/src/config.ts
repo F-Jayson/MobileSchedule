@@ -2,10 +2,12 @@ import { resolve } from 'node:path'
 
 export interface OidcConfig {
   issuerUrl: URL
+  fallbackIssuerUrl: URL | null
   publicOrigin: URL
   clientId: string
   clientSecret: string
   accountCenterUrl: string
+  fallbackAccountCenterUrl: string | null
 }
 
 export interface ServerConfig {
@@ -14,6 +16,9 @@ export interface ServerConfig {
   port: number
   trustProxy: boolean
   clientOrigin: string
+  fallbackPublicOrigin: URL | null
+  allowedOrigins: Set<string>
+  sessionCookieDomain: string | null
   dataDir: string
   webDistDir: string | null
   sessionTtlDays: number
@@ -56,6 +61,15 @@ function parsePublicUrl(value: string, label: string, nodeEnv: string): URL {
   return url
 }
 
+function parseCookieDomain(value: string | undefined): string | null {
+  const trimmed = value?.trim().toLowerCase()
+  if (!trimmed) return null
+  if (!/^\.?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/u.test(trimmed)) {
+    throw new Error(`Invalid SESSION_COOKIE_DOMAIN: ${trimmed}`)
+  }
+  return trimmed
+}
+
 function deriveAccountCenterUrl(issuerUrl: URL, explicitUrl: string | undefined): string {
   if (explicitUrl?.trim()) {
     return explicitUrl.trim()
@@ -73,6 +87,14 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const port = Math.max(1, Math.min(65535, Number(env.PORT || 5280) || 5280))
   const trustProxy = parseBool(env.TRUST_PROXY, false)
   const clientOrigin = env.CLIENT_ORIGIN?.trim() || 'http://localhost:5175'
+  const rawFallbackPublicOrigin = env.FALLBACK_PUBLIC_ORIGIN?.trim()
+  const fallbackPublicOrigin = rawFallbackPublicOrigin
+    ? parsePublicUrl(rawFallbackPublicOrigin, 'FALLBACK_PUBLIC_ORIGIN', nodeEnv)
+    : null
+  if (fallbackPublicOrigin && fallbackPublicOrigin.pathname !== '/') {
+    throw new Error('FALLBACK_PUBLIC_ORIGIN must be a single site origin without path')
+  }
+  const sessionCookieDomain = parseCookieDomain(env.SESSION_COOKIE_DOMAIN)
   const dataDir = resolve(env.DATA_DIR?.trim() || resolve(process.cwd(), 'data'))
   const webDistDir = env.WEB_DIST_DIR?.trim() ? resolve(env.WEB_DIST_DIR.trim()) : null
   const sessionTtlDays = Math.max(1, Math.min(90, Number(env.SESSION_TTL_DAYS || 30) || 30))
@@ -94,6 +116,13 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     if (Buffer.byteLength(issuerUrl.href) > 512) {
       throw new Error('SCHEDULE_OIDC_ISSUER is too long')
     }
+    const rawFallbackIssuer = env.SCHEDULE_OIDC_FALLBACK_ISSUER?.trim()
+    const fallbackIssuerUrl = rawFallbackIssuer
+      ? parsePublicUrl(rawFallbackIssuer, 'SCHEDULE_OIDC_FALLBACK_ISSUER', nodeEnv)
+      : null
+    if (fallbackIssuerUrl && Buffer.byteLength(fallbackIssuerUrl.href) > 512) {
+      throw new Error('SCHEDULE_OIDC_FALLBACK_ISSUER is too long')
+    }
     const publicOrigin = parsePublicUrl(
       env.SCHEDULE_OIDC_PUBLIC_ORIGIN?.trim() || clientOrigin,
       'SCHEDULE_OIDC_PUBLIC_ORIGIN',
@@ -104,11 +133,31 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     }
     oidc = {
       issuerUrl,
+      fallbackIssuerUrl,
       publicOrigin,
       clientId,
       clientSecret,
       accountCenterUrl: deriveAccountCenterUrl(issuerUrl, env.SCHEDULE_OIDC_ACCOUNT_URL),
+      fallbackAccountCenterUrl: fallbackIssuerUrl
+        ? deriveAccountCenterUrl(fallbackIssuerUrl, env.SCHEDULE_OIDC_FALLBACK_ACCOUNT_URL)
+        : null,
     }
+  }
+
+  const allowedOrigins = new Set<string>()
+  const addOrigin = (raw: string | undefined | null) => {
+    if (!raw?.trim()) return
+    try {
+      allowedOrigins.add(new URL(raw.trim()).origin)
+    } catch {
+      /* ignore invalid */
+    }
+  }
+  addOrigin(clientOrigin)
+  addOrigin(oidc?.publicOrigin.origin)
+  addOrigin(fallbackPublicOrigin?.origin)
+  for (const extra of parseCsvSet(env.ALLOWED_PUBLIC_ORIGINS, false)) {
+    addOrigin(extra)
   }
 
   const adminSubs = parseCsvSet(env.SCHEDULE_ADMIN_SUBS, false)
@@ -122,6 +171,9 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     port,
     trustProxy,
     clientOrigin,
+    fallbackPublicOrigin,
+    allowedOrigins,
+    sessionCookieDomain,
     dataDir,
     webDistDir,
     sessionTtlDays,

@@ -27,6 +27,9 @@ data class CloudAccountConfig(
 
     companion object {
         const val DEFAULT_SERVER_ORIGIN = "https://kb.fjayson.com"
+        const val DEFAULT_FALLBACK_SERVER_ORIGIN = "https://cdn-kb.fjayson.com"
+        const val DEFAULT_AUTH_ISSUER = "https://auth.fjayson.com/realms/fjayson"
+        const val DEFAULT_FALLBACK_AUTH_ISSUER = "https://cdn-auth.fjayson.com/realms/fjayson"
     }
 }
 

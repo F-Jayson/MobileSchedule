@@ -17,6 +17,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -24,6 +25,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 class CloudAuthUnauthorizedException(message: String) : Exception(message)
+
+private class RetryableCloudGatewayException(
+    val statusCode: Int,
+    message: String,
+) : IOException(message)
 
 data class MobileLoginResult(
     val token: String,
@@ -58,13 +64,25 @@ data class RedeemedShareScheduleResult(
 class CloudAccountClient @Inject constructor() {
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val probeClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.SECONDS)
+        .writeTimeout(3, TimeUnit.SECONDS)
         .build()
 
     private val jsonParser = Json { ignoreUnknownKeys = true }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    @Volatile
+    private var stickyOrigin: String? = null
+
+    @Volatile
+    private var stickyExpiresAt: Long = 0L
 
     fun validateServerOrigin(rawOrigin: String): String {
         val trimmed = rawOrigin.trim().trimEnd('/')
@@ -79,28 +97,138 @@ class CloudAccountClient @Inject constructor() {
         return trimmed
     }
 
-    fun buildMobileOidcStartUrl(rawOrigin: String, codeChallenge: String): String {
+    /**
+     * 解析有序候选节点列表：
+     * - 始终优先尝试不带 cdn- 前缀的主域名（kb.fjayson.com），失败再尝试加速域名（cdn-kb.fjayson.com）；
+     * - 若近期刚触发过故障切换（15 分钟粘性窗口内），优先走当前已验证可用的节点避免重复等待超时，
+     *   窗口过期后自动恢复主域名优先。
+     */
+    fun resolveCandidateOrigins(
+        rawOrigin: String,
+        extraFallbacks: List<String> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis(),
+    ): List<String> {
+        val primary = validateServerOrigin(rawOrigin)
+        val baseList = LinkedHashSet<String>()
+        if (primary.equals(CloudAccountConfig.DEFAULT_FALLBACK_SERVER_ORIGIN, ignoreCase = true)) {
+            baseList.add(CloudAccountConfig.DEFAULT_SERVER_ORIGIN)
+            baseList.add(CloudAccountConfig.DEFAULT_FALLBACK_SERVER_ORIGIN)
+        } else {
+            baseList.add(primary)
+            if (primary.equals(CloudAccountConfig.DEFAULT_SERVER_ORIGIN, ignoreCase = true)) {
+                baseList.add(CloudAccountConfig.DEFAULT_FALLBACK_SERVER_ORIGIN)
+            }
+        }
+        for (extra in extraFallbacks) {
+            runCatching { validateServerOrigin(extra) }.getOrNull()?.let { baseList.add(it) }
+        }
+        val candidates = baseList.toList()
+        val currentSticky = stickyOrigin
+        if (currentSticky != null && nowMillis < stickyExpiresAt && currentSticky in candidates) {
+            return listOf(currentSticky) + candidates.filter { it != currentSticky }
+        }
+        return candidates
+    }
+
+    fun clearStickyRoute() {
+        stickyOrigin = null
+        stickyExpiresAt = 0L
+    }
+
+    fun currentActiveOrigin(rawOrigin: String): String {
+        val candidates = resolveCandidateOrigins(rawOrigin)
+        return candidates.firstOrNull() ?: rawOrigin.trim().trimEnd('/')
+    }
+
+    fun buildMobileOidcStartUrl(
+        rawOrigin: String,
+        codeChallenge: String,
+        authChannel: String? = null,
+    ): String {
         val origin = validateServerOrigin(rawOrigin)
         val encodedChallenge = URLEncoder.encode(codeChallenge, "UTF-8")
-        return "$origin/api/auth/oidc/start?mode=mobile&code_challenge=$encodedChallenge"
+        val authQuery = if (authChannel == "cdn" || authChannel == "fallback") "&auth=cdn" else ""
+        return "$origin/api/auth/oidc/start?mode=mobile&code_challenge=$encodedChallenge$authQuery"
+    }
+
+    /**
+     * 登录前双路短超时探活：
+     * 1) 优先探测不带 cdn- 前缀的 kb.fjayson.com，不可达再试 cdn-kb.fjayson.com；
+     * 2) 优先探测不带 cdn- 前缀的 auth.fjayson.com，不可达再携带 auth=cdn 走 cdn-auth.fjayson.com。
+     */
+    suspend fun resolveMobileOidcStartUrl(
+        rawOrigin: String,
+        codeChallenge: String,
+    ): String = withContext(Dispatchers.IO) {
+        val candidates = resolveCandidateOrigins(rawOrigin)
+        val workingOrigin = resolveReachableOriginFrom(candidates) ?: candidates.first()
+        if (workingOrigin != candidates.first()) {
+            rememberWorkingOrigin(workingOrigin)
+        }
+        val authChannel = resolveBestAuthChannel()
+        buildMobileOidcStartUrl(workingOrigin, codeChallenge, authChannel)
+    }
+
+    suspend fun resolveReachableWebOrigin(rawOrigin: String): String = withContext(Dispatchers.IO) {
+        val candidates = resolveCandidateOrigins(rawOrigin)
+        resolveReachableOriginFrom(candidates) ?: candidates.first()
+    }
+
+    private fun resolveReachableOriginFrom(candidates: List<String>): String? {
+        if (candidates.size <= 1) return candidates.firstOrNull()
+        for (origin in candidates) {
+            if (probeUrlOk("$origin/api/health")) {
+                return origin
+            }
+        }
+        return null
+    }
+
+    private fun resolveBestAuthChannel(): String {
+        val primaryDiscovery = "${CloudAccountConfig.DEFAULT_AUTH_ISSUER}/.well-known/openid-configuration"
+        if (probeUrlOk(primaryDiscovery)) {
+            return "primary"
+        }
+        val fallbackDiscovery = "${CloudAccountConfig.DEFAULT_FALLBACK_AUTH_ISSUER}/.well-known/openid-configuration"
+        if (probeUrlOk(fallbackDiscovery)) {
+            return "cdn"
+        }
+        return "primary"
+    }
+
+    private fun probeUrlOk(url: String): Boolean {
+        val req = Request.Builder()
+            .url(url)
+            .header("Cache-Control", "no-store")
+            .get()
+            .build()
+        return runCatching {
+            probeClient.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    private fun rememberWorkingOrigin(origin: String) {
+        stickyOrigin = origin
+        stickyExpiresAt = System.currentTimeMillis() + STICKY_FALLBACK_TTL_MS
     }
 
     suspend fun exchangeMobileTicket(
         rawOrigin: String,
         ticket: String,
         codeVerifier: String,
+        extraFallbacks: List<String> = emptyList(),
     ): Result<MobileLoginResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val origin = validateServerOrigin(rawOrigin)
             val body = buildJsonObject {
                 put("ticket", ticket)
                 put("codeVerifier", codeVerifier)
             }.toString()
-            val req = Request.Builder()
-                .url("$origin/api/auth/mobile/exchange")
-                .post(body.toRequestBody(jsonMediaType))
-                .build()
-            val root = executeJsonRequest(req)
+            val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
+                    .url("$origin/api/auth/mobile/exchange")
+                    .post(body.toRequestBody(jsonMediaType))
+                    .build()
+            }
             parseLoginResult(root)
         }
     }
@@ -111,72 +239,87 @@ class CloudAccountClient @Inject constructor() {
         email: String = "student@fjayson.com",
     ): Result<MobileLoginResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val origin = validateServerOrigin(rawOrigin)
             val body = buildJsonObject {
                 put("subject", "dev-android-user")
                 put("nickname", nickname)
                 put("email", email)
                 put("role", "user")
             }.toString()
-            val req = Request.Builder()
-                .url("$origin/api/auth/dev-login")
-                .post(body.toRequestBody(jsonMediaType))
-                .build()
-            val root = executeJsonRequest(req)
+            val root = executeJsonWithFailover(rawOrigin) { origin ->
+                Request.Builder()
+                    .url("$origin/api/auth/dev-login")
+                    .post(body.toRequestBody(jsonMediaType))
+                    .build()
+            }
             parseLoginResult(root)
         }
     }
 
     suspend fun logout(rawOrigin: String, token: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val origin = validateServerOrigin(rawOrigin)
-            val req = Request.Builder()
-                .url("$origin/api/auth/logout")
-                .header("Authorization", "Bearer $token")
-                .post("{}".toRequestBody(jsonMediaType))
-                .build()
-            httpClient.newCall(req).execute().use { /* best-effort logout */ }
+            val candidates = resolveCandidateOrigins(rawOrigin)
+            for (origin in candidates) {
+                val req = Request.Builder()
+                    .url("$origin/api/auth/logout")
+                    .header("Authorization", "Bearer $token")
+                    .post("{}".toRequestBody(jsonMediaType))
+                    .build()
+                val ok = runCatching { httpClient.newCall(req).execute().use { it.code < 500 } }.getOrDefault(false)
+                if (ok) break
+            }
         }
     }
 
-    suspend fun getSyncMeta(rawOrigin: String, token: String): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
+    suspend fun getSyncMeta(
+        rawOrigin: String,
+        token: String,
+        extraFallbacks: List<String> = emptyList(),
+    ): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
         runCatching {
-            val origin = validateServerOrigin(rawOrigin)
-            val req = Request.Builder()
-                .url("$origin/api/v1/sync/meta")
-                .header("Authorization", "Bearer $token")
-                .get()
-                .build()
-            val root = executeJsonRequest(req)
+            val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
+                    .url("$origin/api/v1/sync/meta")
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+            }
             parseSyncMeta(root)
         }
     }
 
-    suspend fun pullSnapshot(rawOrigin: String, token: String): Result<JsonObject> = withContext(Dispatchers.IO) {
+    suspend fun pullSnapshot(
+        rawOrigin: String,
+        token: String,
+        extraFallbacks: List<String> = emptyList(),
+    ): Result<JsonObject> = withContext(Dispatchers.IO) {
         runCatching {
-            val origin = validateServerOrigin(rawOrigin)
-            val req = Request.Builder()
-                .url("$origin/api/v1/sync/snapshot")
-                .header("Authorization", "Bearer $token")
-                .get()
-                .build()
-            executeJsonRequest(req)
+            executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
+                    .url("$origin/api/v1/sync/snapshot")
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+            }
         }
     }
 
-    suspend fun pushSnapshot(rawOrigin: String, token: String, payloadJson: String): Result<CloudSyncMeta> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val origin = validateServerOrigin(rawOrigin)
-                val req = Request.Builder()
+    suspend fun pushSnapshot(
+        rawOrigin: String,
+        token: String,
+        payloadJson: String,
+        extraFallbacks: List<String> = emptyList(),
+    ): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
                     .url("$origin/api/v1/sync/snapshot")
                     .header("Authorization", "Bearer $token")
                     .put(payloadJson.toRequestBody(jsonMediaType))
                     .build()
-                val root = executeJsonRequest(req)
-                parseSyncMeta(root)
             }
+            parseSyncMeta(root)
         }
+    }
 
     suspend fun createShareKey(
         rawOrigin: String,
@@ -185,21 +328,22 @@ class CloudAccountClient @Inject constructor() {
         privacyMode: String = "BUSY_ONLY",
         maxUses: Int? = 5,
         label: String? = null,
+        extraFallbacks: List<String> = emptyList(),
     ): Result<CreatedShareKeyResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val origin = validateServerOrigin(rawOrigin)
             val body = buildJsonObject {
                 if (!label.isNullOrBlank()) put("label", label.trim())
                 put("ttlMinutes", ttlMinutes)
                 put("privacyMode", privacyMode)
                 if (maxUses != null) put("maxUses", maxUses)
             }.toString()
-            val req = Request.Builder()
-                .url("$origin/api/v1/share-keys")
-                .header("Authorization", "Bearer $token")
-                .post(body.toRequestBody(jsonMediaType))
-                .build()
-            val root = executeJsonRequest(req)
+            val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
+                    .url("$origin/api/v1/share-keys")
+                    .header("Authorization", "Bearer $token")
+                    .post(body.toRequestBody(jsonMediaType))
+                    .build()
+            }
             CreatedShareKeyResult(
                 id = root["id"]?.jsonPrimitive?.longOrNull ?: 0L,
                 key = root["key"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -211,56 +355,90 @@ class CloudAccountClient @Inject constructor() {
         }
     }
 
-    suspend fun revokeShareKey(rawOrigin: String, token: String, shareKeyId: Long): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val origin = validateServerOrigin(rawOrigin)
-                val req = Request.Builder()
+    suspend fun revokeShareKey(
+        rawOrigin: String,
+        token: String,
+        shareKeyId: Long,
+        extraFallbacks: List<String> = emptyList(),
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
                     .url("$origin/api/v1/share-keys/$shareKeyId")
                     .header("Authorization", "Bearer $token")
                     .delete()
                     .build()
-                executeJsonRequest(req)
-                Unit
             }
+            Unit
         }
+    }
 
-    suspend fun redeemShareKey(rawOrigin: String, key: String): Result<RedeemedShareScheduleResult> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val origin = validateServerOrigin(rawOrigin)
-                val body = buildJsonObject { put("key", key.trim()) }.toString()
-                val req = Request.Builder()
+    suspend fun redeemShareKey(
+        rawOrigin: String,
+        key: String,
+        extraFallbacks: List<String> = emptyList(),
+    ): Result<RedeemedShareScheduleResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject { put("key", key.trim()) }.toString()
+            val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
+                Request.Builder()
                     .url("$origin/api/v1/compare/redeem")
                     .post(body.toRequestBody(jsonMediaType))
                     .build()
-                val root = executeJsonRequest(req)
-                val ownerLabel = root["ownerLabel"]?.jsonPrimitive?.contentOrNull ?: "同学"
-                val semesterName = root["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val privacyMode = root["privacyMode"]?.jsonPrimitive?.contentOrNull ?: "BUSY_ONLY"
-                val slots = root["arrangements"]?.jsonArray.orEmpty().mapNotNull { elem ->
-                    val obj = elem.jsonObject
-                    val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "已排课"
-                    val day = obj["dayOfWeek"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-                    val start = obj["startSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-                    val end = obj["endSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-                    val weeks = obj["weeks"]?.jsonArray.orEmpty()
-                        .mapNotNull { it.jsonPrimitive.intOrNull }
-                        .toSet()
-                    if (day in 1..7 && start >= 1 && end >= start && weeks.isNotEmpty()) {
-                        RedeemedShareSlot(name, day, start, end, weeks)
-                    } else {
-                        null
-                    }
+            }
+            val ownerLabel = root["ownerLabel"]?.jsonPrimitive?.contentOrNull ?: "同学"
+            val semesterName = root["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val privacyMode = root["privacyMode"]?.jsonPrimitive?.contentOrNull ?: "BUSY_ONLY"
+            val slots = root["arrangements"]?.jsonArray.orEmpty().mapNotNull { elem ->
+                val obj = elem.jsonObject
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "已排课"
+                val day = obj["dayOfWeek"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                val start = obj["startSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                val end = obj["endSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                val weeks = obj["weeks"]?.jsonArray.orEmpty()
+                    .mapNotNull { it.jsonPrimitive.intOrNull }
+                    .toSet()
+                if (day in 1..7 && start >= 1 && end >= start && weeks.isNotEmpty()) {
+                    RedeemedShareSlot(name, day, start, end, weeks)
+                } else {
+                    null
                 }
-                RedeemedShareScheduleResult(
-                    ownerLabel = ownerLabel,
-                    semesterName = semesterName,
-                    privacyMode = privacyMode,
-                    slots = slots,
-                )
+            }
+            RedeemedShareScheduleResult(
+                ownerLabel = ownerLabel,
+                semesterName = semesterName,
+                privacyMode = privacyMode,
+                slots = slots,
+            )
+        }
+    }
+
+    private fun executeJsonWithFailover(
+        rawOrigin: String,
+        extraFallbacks: List<String> = emptyList(),
+        requestFactory: (origin: String) -> Request,
+    ): JsonObject {
+        val candidates = resolveCandidateOrigins(rawOrigin, extraFallbacks)
+        var lastRetryableError: Exception? = null
+        for ((index, origin) in candidates.withIndex()) {
+            try {
+                val result = executeJsonRequest(requestFactory(origin))
+                if (index > 0) {
+                    // 故障切换到备用线路成功后短暂粘滞，避免连续请求反复等待超时
+                    rememberWorkingOrigin(origin)
+                } else if (origin == CloudAccountConfig.DEFAULT_SERVER_ORIGIN && stickyOrigin != null && stickyOrigin != origin) {
+                    clearStickyRoute()
+                }
+                return result
+            } catch (err: IOException) {
+                lastRetryableError = err
+                if (stickyOrigin == origin) {
+                    clearStickyRoute()
+                }
             }
         }
+        throw lastRetryableError ?: IOException("云端服务暂不可达，请检查网络后重试")
+    }
 
     private fun executeJsonRequest(request: Request): JsonObject {
         httpClient.newCall(request).execute().use { response ->
@@ -269,6 +447,11 @@ class CloudAccountClient @Inject constructor() {
             if (response.code == 401) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull ?: "登录状态已失效，请重新登录"
                 throw CloudAuthUnauthorizedException(msg)
+            }
+            if (response.code in RETRYABLE_GATEWAY_CODES) {
+                val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
+                    ?: "云端节点暂时不可用（HTTP ${response.code}）"
+                throw RetryableCloudGatewayException(response.code, msg)
             }
             if (!response.isSuccessful) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
@@ -303,4 +486,9 @@ class CloudAccountClient @Inject constructor() {
         semesterCount = root["semesterCount"]?.jsonPrimitive?.intOrNull ?: 0,
         totalCourses = root["totalCourses"]?.jsonPrimitive?.intOrNull ?: 0,
     )
+
+    companion object {
+        private const val STICKY_FALLBACK_TTL_MS = 15L * 60L * 1000L
+        private val RETRYABLE_GATEWAY_CODES = setOf(502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
+    }
 }

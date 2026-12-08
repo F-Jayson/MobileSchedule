@@ -6,7 +6,12 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FJNU_DEFAULT_SECTION_TIMES } from '@fjnu-schedule/core'
 import { createScheduleServer, type ScheduleServerContext } from '../src/app.js'
-import { sanitizeReturnPath, type OidcProviderAdapter } from '../src/auth/oidcRouter.js'
+import {
+  normalizeCanonicalIssuer,
+  resolveAuthCookieNames,
+  sanitizeReturnPath,
+  type OidcProviderAdapter,
+} from '../src/auth/oidcRouter.js'
 import { loadServerConfig } from '../src/config.js'
 
 const SAMPLE_CLASS_JSONL = JSON.stringify({
@@ -686,5 +691,35 @@ describe('Schedule Fullstack Server', () => {
       headers: { Authorization: `Bearer ${bearer}` },
     })
     expect(androidAfterRevoke.status).toBe(401)
+  })
+
+  it('normalizes fallback cdn-auth issuer to canonical primary issuer and emits shared __Secure cookie domain', () => {
+    const config = loadServerConfig({
+      NODE_ENV: 'production',
+      CLIENT_ORIGIN: 'https://kb.fjayson.com',
+      FALLBACK_PUBLIC_ORIGIN: 'https://cdn-kb.fjayson.com',
+      SESSION_COOKIE_DOMAIN: '.fjayson.com',
+      SCHEDULE_OIDC_ISSUER: 'https://auth.fjayson.com/realms/fjayson',
+      SCHEDULE_OIDC_FALLBACK_ISSUER: 'https://cdn-auth.fjayson.com/realms/fjayson',
+      SCHEDULE_OIDC_CLIENT_ID: 'fjnu-schedule',
+      SCHEDULE_OIDC_CLIENT_SECRET: 'super-secret',
+      SCHEDULE_OIDC_PUBLIC_ORIGIN: 'https://kb.fjayson.com',
+    })
+
+    // RFC 6265bis: shared domain cookie uses __Secure- prefix while OIDC flow cookie remains host-bound __Host-
+    const cookies = resolveAuthCookieNames(config)
+    expect(cookies.sessionCookie).toBe('__Secure-schedule-session')
+    expect(cookies.sessionDomain).toBe('.fjayson.com')
+    expect(cookies.oidcFlowCookie).toBe('__Host-schedule-oidc')
+    expect(config.allowedOrigins.has('https://kb.fjayson.com')).toBe(true)
+    expect(config.allowedOrigins.has('https://cdn-kb.fjayson.com')).toBe(true)
+
+    // Fallback cdn-auth issuer normalizes to canonical auth issuer so user accounts never split
+    expect(
+      normalizeCanonicalIssuer('https://cdn-auth.fjayson.com/realms/fjayson/', config.oidc),
+    ).toBe('https://auth.fjayson.com/realms/fjayson')
+    expect(
+      normalizeCanonicalIssuer('https://auth.fjayson.com/realms/fjayson', config.oidc),
+    ).toBe('https://auth.fjayson.com/realms/fjayson')
   })
 })

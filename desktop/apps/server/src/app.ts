@@ -50,10 +50,14 @@ export async function createScheduleServer(
     next()
   })
 
-  // 开发模式下支持前后端分端口 CORS 联调
-  const allowedOrigins = new Set<string>([config.clientOrigin])
+  // 支持开发联调以及主/备多域名（如 kb.fjayson.com & cdn-kb.fjayson.com）CORS
+  const allowedOrigins = new Set<string>(config.allowedOrigins)
+  allowedOrigins.add(config.clientOrigin)
   if (config.oidc?.publicOrigin) {
     allowedOrigins.add(config.oidc.publicOrigin.origin)
+  }
+  if (config.fallbackPublicOrigin) {
+    allowedOrigins.add(config.fallbackPublicOrigin.origin)
   }
   app.use(
     cors({
@@ -72,11 +76,14 @@ export async function createScheduleServer(
 
   app.get('/api/health', (_req, res) => {
     res.set('Cache-Control', 'no-store')
+    res.set('Access-Control-Allow-Origin', '*')
     res.json({
       ok: true,
       service: 'fjnu-schedule-server',
       authEngine: authDb.engine,
       oidcConfigured: Boolean(config.oidc),
+      primaryOrigin: config.oidc?.publicOrigin.origin ?? config.clientOrigin,
+      fallbackOrigin: config.fallbackPublicOrigin?.origin ?? null,
       campusArchiveLoaded: Boolean(classArchiveService.getInfo()),
       campusSnapshotLoaded: Boolean(campusSnapshotStore.load()),
       timestamp: Date.now(),
@@ -111,7 +118,7 @@ export async function createScheduleServer(
         index: false,
         maxAge: '7d',
         setHeaders(res, filePath) {
-          if (filePath.endsWith('index.html')) {
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw-failover.js')) {
             res.setHeader('Cache-Control', 'no-cache')
           }
         },

@@ -164,4 +164,59 @@ class CloudAccountClientTest {
         assertEquals("已排课", redeemed.slots[0].courseName)
         assertEquals(setOf(1, 2, 3), redeemed.slots[0].weeks)
     }
+
+    @Test
+    fun `resolveCandidateOrigins always prefers non-cdn primary before cdn fallback`() {
+        assertEquals(
+            listOf("https://kb.fjayson.com", "https://cdn-kb.fjayson.com"),
+            client.resolveCandidateOrigins("https://kb.fjayson.com"),
+        )
+        assertEquals(
+            listOf("https://kb.fjayson.com", "https://cdn-kb.fjayson.com"),
+            client.resolveCandidateOrigins("https://cdn-kb.fjayson.com"),
+        )
+        assertEquals(
+            "https://cdn-kb.fjayson.com/api/auth/oidc/start?mode=mobile&code_challenge=xyz&auth=cdn",
+            client.buildMobileOidcStartUrl("https://cdn-kb.fjayson.com", "xyz", "cdn"),
+        )
+    }
+
+    @Test
+    fun `getSyncMeta automatically fails over to fallback node when primary returns 502`() = runTest {
+        val fallbackServer = MockWebServer()
+        fallbackServer.start()
+        try {
+            server.enqueue(MockResponse().setResponseCode(502).setBody("Bad Gateway"))
+            fallbackServer.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(
+                        """
+                        {
+                          "revision": 12,
+                          "updatedAt": 1733560000000,
+                          "updatedBy": "web",
+                          "contentHash": "abc123",
+                          "semesterCount": 1,
+                          "totalCourses": 6
+                        }
+                        """.trimIndent(),
+                    ),
+            )
+
+            val primaryOrigin = server.url("/").toString().trimEnd('/')
+            val fallbackOrigin = fallbackServer.url("/").toString().trimEnd('/')
+            val res = client.getSyncMeta(
+                rawOrigin = primaryOrigin,
+                token = "tok_abcdefghijklmnopqrstuvwxyz123456",
+                extraFallbacks = listOf(fallbackOrigin),
+            )
+            assertTrue(res.isSuccess)
+            assertEquals(12L, res.getOrThrow().revision)
+            assertEquals(1, server.requestCount)
+            assertEquals(1, fallbackServer.requestCount)
+        } finally {
+            fallbackServer.shutdown()
+        }
+    }
 }

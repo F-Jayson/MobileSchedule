@@ -89,7 +89,7 @@ class CloudAccountSyncManager @Inject constructor(
         }
     }
 
-    fun beginOidcLogin(serverOrigin: String): Result<String> = runCatching {
+    suspend fun beginOidcLogin(serverOrigin: String): Result<String> = runCatching {
         val validated = client.validateServerOrigin(serverOrigin)
         accountStore.saveServerOrigin(validated)
         val verifierBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -104,7 +104,12 @@ class CloudAccountSyncManager @Inject constructor(
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
         )
         accountStore.savePendingPkceVerifier(codeVerifier)
-        client.buildMobileOidcStartUrl(validated, codeChallenge)
+        client.resolveMobileOidcStartUrl(validated, codeChallenge)
+    }
+
+    suspend fun resolveWebScheduleUrl(): String {
+        val origin = accountStore.getConfig().normalizedOrigin
+        return client.resolveReachableWebOrigin(origin)
     }
 
     suspend fun completeOidcLogin(ticket: String): Result<CloudAccountUser> {

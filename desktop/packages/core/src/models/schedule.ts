@@ -384,6 +384,10 @@ export interface AuthSessionStatus {
   oidcIssuer: string | null
   accountCenterUrl: string | null
   devLoginEnabled: boolean
+  primaryOrigin?: string | null
+  fallbackOrigin?: string | null
+  fallbackOidcIssuer?: string | null
+  fallbackAccountCenterUrl?: string | null
 }
 
 export interface RuntimeCapabilities {

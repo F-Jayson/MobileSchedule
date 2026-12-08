@@ -40,9 +40,17 @@ import { SettingsPage } from '@renderer/pages/SettingsPage'
 import { SchoolSchedulePage } from '@renderer/pages/SchoolSchedulePage'
 import { RoomSchedulePage } from '@renderer/pages/RoomSchedulePage'
 import { ForecastSchedulePage } from '@renderer/pages/ForecastSchedulePage'
-import { webAuthApi, webSyncApi } from './api/webScheduleApi'
+import { ORIGIN_NETWORK_ERROR_EVENT, webAuthApi, webSyncApi } from './api/webScheduleApi'
 import { WebComparePage } from './components/WebComparePage'
 import { WebAccountHubSection } from './components/WebAccountHubSection'
+import {
+  buildSwitchedOriginUrl,
+  getSiteOrigins,
+  probeCorsEndpoint,
+  registerFailoverServiceWorker,
+  resolveBestAccountCenterUrl,
+  resolveBestAuthChannel,
+} from './utils/networkFailover'
 
 const NAV_ITEMS: Array<{
   id: NavTab
@@ -126,7 +134,14 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const [syncMeta, setSyncMeta] = useState<CloudSyncMeta | null>(null)
   const [syncRefreshing, setSyncRefreshing] = useState(false)
   const [settingsSubTab, setSettingsSubTab] = useState<'account' | 'general'>('account')
+  const [loginProbing, setLoginProbing] = useState(false)
+  const [failoverTargetOrigin, setFailoverTargetOrigin] = useState<string | null>(null)
   const lastRevisionRef = useRef<number | null>(null)
+  const failoverProbeInFlightRef = useRef(false)
+
+  useEffect(() => {
+    registerFailoverServiceWorker()
+  }, [])
 
   // 从 URL 读取初始标签页
   useEffect(() => {
@@ -262,9 +277,52 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     void loadAuthState()
   }, [loadAuthState])
 
-  const handleOidcLogin = () => {
+  // 当当前域名的 API 请求出现网络失败或 502/503/504 时，自动探测备选域名并提示一键无感切换
+  useEffect(() => {
+    const handleOriginError = () => {
+      if (failoverProbeInFlightRef.current) return
+      const { alternateOrigin } = getSiteOrigins(authStatus)
+      if (!alternateOrigin) return
+      failoverProbeInFlightRef.current = true
+      void probeCorsEndpoint(`${alternateOrigin}/api/health`, 3000)
+        .then((healthy) => {
+          if (healthy) {
+            setFailoverTargetOrigin(alternateOrigin)
+          }
+        })
+        .finally(() => {
+          failoverProbeInFlightRef.current = false
+        })
+    }
+    window.addEventListener(ORIGIN_NETWORK_ERROR_EVENT, handleOriginError)
+    return () => window.removeEventListener(ORIGIN_NETWORK_ERROR_EVENT, handleOriginError)
+  }, [authStatus])
+
+  const handleOidcLogin = async (forcedChannel?: 'primary' | 'cdn') => {
+    if (loginProbing) return
     setAuthNotice(null)
-    webAuthApi.startOidcLogin(`/?tab=${encodeURIComponent(activeTab)}`)
+    const returnTo = `/?tab=${encodeURIComponent(activeTab)}`
+    if (forcedChannel) {
+      webAuthApi.startOidcLogin(returnTo, forcedChannel)
+      return
+    }
+    setLoginProbing(true)
+    try {
+      const { channel, usedFallback } = await resolveBestAuthChannel(authStatus, 2500)
+      if (usedFallback) {
+        setAuthNotice('主认证线路暂不可达，已自动切换至加速线路 cdn-auth.fjayson.com 登录...')
+      }
+      webAuthApi.startOidcLogin(returnTo, channel)
+    } finally {
+      setLoginProbing(false)
+    }
+  }
+
+  const handleOpenAccountCenter = async () => {
+    const url = await resolveBestAccountCenterUrl(authStatus, 2500)
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
   }
 
   const handleDevLogin = async (role: 'admin' | 'user') => {
@@ -345,15 +403,28 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
 
         <div className="mt-5 space-y-2.5">
           {authStatus?.oidcConfigured ? (
-            <button
-              type="button"
-              onClick={handleOidcLogin}
-              className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:opacity-95"
-              style={{ backgroundColor: 'var(--brand-primary)' }}
-            >
-              <LogIn className="h-4 w-4" />
-              使用 fjayson 统一账号登录
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={loginProbing}
+                onClick={() => void handleOidcLogin()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:opacity-95 disabled:opacity-70"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <LogIn className="h-4 w-4" />
+                {loginProbing ? '正在检测最优登录线路...' : '使用 fjayson 统一账号登录'}
+              </button>
+              {authStatus.fallbackOidcIssuer && (
+                <button
+                  type="button"
+                  disabled={loginProbing}
+                  onClick={() => void handleOidcLogin('cdn')}
+                  className="w-full text-center text-[11px] text-slate-500 underline-offset-2 hover:text-blue-600 hover:underline dark:text-slate-400 dark:hover:text-blue-400"
+                >
+                  主登录页无法访问？手动切换加速登录线路（cdn-auth）
+                </button>
+              )}
+            </>
           ) : (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
               当前环境尚未配置 Keycloak OIDC 环境变量（<code>SCHEDULE_OIDC_ISSUER</code> /{' '}
@@ -590,15 +661,14 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
             </div>
             <div className="flex items-center gap-1.5">
               {authStatus.accountCenterUrl && (
-                <a
-                  href={authStatus.accountCenterUrl}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => void handleOpenAccountCenter()}
                   className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                 >
                   <ExternalLink className="h-3 w-3" />
                   账号中心
-                </a>
+                </button>
               )}
               <button
                 type="button"
@@ -618,12 +688,13 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
             {authStatus?.oidcConfigured ? (
               <button
                 type="button"
-                onClick={handleOidcLogin}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white"
+                disabled={loginProbing}
+                onClick={() => void handleOidcLogin()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-70"
                 style={{ backgroundColor: 'var(--brand-primary)' }}
               >
                 <LogIn className="h-3.5 w-3.5" />
-                统一账号登录
+                {loginProbing ? '检测线路中...' : '统一账号登录'}
               </button>
             ) : authStatus?.devLoginEnabled ? (
               <button
@@ -701,6 +772,22 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
           )}
           <span>{themeMode === 'light' ? '深色模式' : '浅色模式'}</span>
         </button>
+        {(() => {
+          const { alternateOrigin, isFallbackSite } = getSiteOrigins(authStatus)
+          if (!alternateOrigin) return null
+          return (
+            <a
+              href={buildSwitchedOriginUrl(alternateOrigin)}
+              className="flex w-full items-center justify-between rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 text-[11px] text-slate-600 transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300 dark:hover:bg-slate-800"
+              title={`切换至 ${alternateOrigin}（共享登录状态）`}
+            >
+              <span>{isFallbackSite ? '当前：加速线路' : '当前：主线路'}</span>
+              <span className="font-medium text-blue-600 dark:text-blue-400">
+                {isFallbackSite ? '切回主域' : '切加速域'}
+              </span>
+            </a>
+          )
+        })()}
       </div>
     </div>
   )
@@ -768,16 +855,40 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
             {!isAuthenticated && authStatus?.oidcConfigured && (
               <button
                 type="button"
-                onClick={handleOidcLogin}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-white"
+                disabled={loginProbing}
+                onClick={() => void handleOidcLogin()}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-white disabled:opacity-70"
                 style={{ backgroundColor: 'var(--brand-primary)' }}
               >
                 <LogIn className="h-3.5 w-3.5" />
-                登录
+                {loginProbing ? '检测中' : '登录'}
               </button>
             )}
           </div>
         </header>
+        {failoverTargetOrigin && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
+            <span className="flex items-center gap-1.5">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              检测到当前线路连接异常，备用线路 <code>{new URL(failoverTargetOrigin).host}</code> 可正常访问（切换后保持登录态）。
+            </span>
+            <div className="flex items-center gap-2">
+              <a
+                href={buildSwitchedOriginUrl(failoverTargetOrigin)}
+                className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-700"
+              >
+                立即切换线路
+              </a>
+              <button
+                type="button"
+                onClick={() => setFailoverTargetOrigin(null)}
+                className="rounded-lg px-2 py-1 text-[11px] text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/40"
+              >
+                忽略
+              </button>
+            </div>
+          </div>
+        )}
         <section className="min-h-0 flex-1 overflow-hidden">{renderContent()}</section>
       </main>
     </div>

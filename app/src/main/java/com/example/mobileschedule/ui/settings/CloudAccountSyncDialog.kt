@@ -30,7 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,7 +51,8 @@ fun CloudAccountSyncDialog(
     config: CloudAccountConfig,
     syncStatus: CloudSyncStatus,
     onDismiss: () -> Unit,
-    onBeginOidcLogin: (String) -> Result<String>,
+    onBeginOidcLogin: suspend (String) -> Result<String>,
+    onResolveWebScheduleUrl: suspend () -> String = { config.normalizedOrigin },
     onDevLogin: (String) -> Unit,
     onSyncNow: (CloudSyncDirection) -> Unit,
     onAutoSyncChange: (Boolean) -> Unit,
@@ -57,11 +60,13 @@ fun CloudAccountSyncDialog(
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var serverOriginInput by remember(config.serverOrigin) { mutableStateOf(config.serverOrigin) }
     var showServerEditor by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var probingRoute by remember { mutableStateOf(false) }
 
-    val isSyncing = syncStatus is CloudSyncStatus.Syncing
+    val isSyncing = syncStatus is CloudSyncStatus.Syncing || probingRoute
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -225,17 +230,25 @@ fun CloudAccountSyncDialog(
                     }
                     OutlinedButton(
                         onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(config.normalizedOrigin)),
-                                )
-                            }.onFailure {
-                                Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                            if (probingRoute) return@OutlinedButton
+                            coroutineScope.launch {
+                                probingRoute = true
+                                val targetUrl = runCatching { onResolveWebScheduleUrl() }
+                                    .getOrDefault(config.normalizedOrigin)
+                                probingRoute = false
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)),
+                                    )
+                                }.onFailure {
+                                    Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
+                        enabled = !isSyncing,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("在浏览器查看网页课表")
+                        Text(if (probingRoute) "正在检测可用线路..." else "在浏览器查看网页课表")
                     }
                     HorizontalDivider()
                     TextButton(
@@ -251,21 +264,27 @@ fun CloudAccountSyncDialog(
                 } else {
                     Button(
                         onClick = {
+                            if (probingRoute) return@Button
                             localError = null
-                            onBeginOidcLogin(serverOriginInput).onSuccess { url ->
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                }.onFailure {
-                                    localError = "无法拉起系统浏览器完成登录，请检查浏览器应用"
+                            coroutineScope.launch {
+                                probingRoute = true
+                                val result = onBeginOidcLogin(serverOriginInput)
+                                probingRoute = false
+                                result.onSuccess { url ->
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }.onFailure {
+                                        localError = "无法拉起系统浏览器完成登录，请检查浏览器应用"
+                                    }
+                                }.onFailure { err ->
+                                    localError = err.localizedMessage ?: "无法发起统一账号登录"
                                 }
-                            }.onFailure { err ->
-                                localError = err.localizedMessage ?: "无法发起统一账号登录"
                             }
                         },
                         enabled = !isSyncing,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("使用 fjayson 统一账号登录")
+                        Text(if (probingRoute) "正在检测最优登录线路..." else "使用 fjayson 统一账号登录")
                     }
                     if (BuildConfig.DEBUG) {
                         OutlinedButton(

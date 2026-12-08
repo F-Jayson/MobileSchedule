@@ -126,8 +126,11 @@ class SettingsHomeViewModel @Inject constructor(
     val cloudAccountConfig: StateFlow<CloudAccountConfig> = cloudAccountSyncManager.accountConfig
     val cloudSyncStatus: StateFlow<CloudSyncStatus> = cloudAccountSyncManager.syncStatus
 
-    fun beginCloudOidcLogin(serverOrigin: String): Result<String> =
+    suspend fun beginCloudOidcLogin(serverOrigin: String): Result<String> =
         cloudAccountSyncManager.beginOidcLogin(serverOrigin)
+
+    suspend fun resolveWebScheduleUrl(): String =
+        cloudAccountSyncManager.resolveWebScheduleUrl()
 
     fun cloudDevLogin(serverOrigin: String) {
         viewModelScope.launch {

@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS oidc_flows (
   return_to TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'web',
   mobile_code_challenge TEXT,
+  auth_channel TEXT NOT NULL DEFAULT 'primary',
+  callback_origin TEXT,
   callback_used INTEGER NOT NULL DEFAULT 0,
   expires_at INTEGER NOT NULL
 );
@@ -318,6 +320,8 @@ export interface OidcFlowRecord {
   returnTo: string
   mode: 'web' | 'mobile'
   mobileCodeChallenge: string | null
+  authChannel: 'primary' | 'fallback'
+  callbackOrigin: string | null
   callbackUsed: boolean
   expiresAt: number
 }
@@ -330,6 +334,8 @@ interface OidcFlowRow extends Record<string, unknown> {
   return_to: string
   mode?: string
   mobile_code_challenge?: string | null
+  auth_channel?: string | null
+  callback_origin?: string | null
   callback_used: number
   expires_at: number
 }
@@ -370,6 +376,12 @@ export class AuthDatabase {
     }
     if (!colNames.has('mobile_code_challenge')) {
       adapter.exec('ALTER TABLE oidc_flows ADD COLUMN mobile_code_challenge TEXT')
+    }
+    if (!colNames.has('auth_channel')) {
+      adapter.exec("ALTER TABLE oidc_flows ADD COLUMN auth_channel TEXT NOT NULL DEFAULT 'primary'")
+    }
+    if (!colNames.has('callback_origin')) {
+      adapter.exec('ALTER TABLE oidc_flows ADD COLUMN callback_origin TEXT')
     }
     return new AuthDatabase(adapter, dbPath)
   }
@@ -473,6 +485,8 @@ export class AuthDatabase {
     returnTo: string
     mode?: 'web' | 'mobile'
     mobileCodeChallenge?: string | null
+    authChannel?: 'primary' | 'fallback'
+    callbackOrigin?: string | null
     expiresAt: number
   }): void {
     const now = Date.now()
@@ -480,8 +494,8 @@ export class AuthDatabase {
       this.adapter.run('DELETE FROM oidc_flows WHERE expires_at <= ?', [now])
       this.adapter.run(
         `INSERT OR REPLACE INTO oidc_flows
-           (browser_hash, state, nonce, pkce_verifier, return_to, mode, mobile_code_challenge, callback_used, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+           (browser_hash, state, nonce, pkce_verifier, return_to, mode, mobile_code_challenge, auth_channel, callback_origin, callback_used, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
         [
           flow.browserHash,
           flow.state,
@@ -490,6 +504,8 @@ export class AuthDatabase {
           flow.returnTo,
           flow.mode ?? 'web',
           flow.mobileCodeChallenge ?? null,
+          flow.authChannel ?? 'primary',
+          flow.callbackOrigin ?? null,
           flow.expiresAt,
         ],
       )
@@ -519,6 +535,8 @@ export class AuthDatabase {
         returnTo: String(row.return_to),
         mode: row.mode === 'mobile' ? 'mobile' : 'web',
         mobileCodeChallenge: row.mobile_code_challenge ? String(row.mobile_code_challenge) : null,
+        authChannel: row.auth_channel === 'fallback' ? 'fallback' : 'primary',
+        callbackOrigin: row.callback_origin ? String(row.callback_origin) : null,
         callbackUsed: Number(row.callback_used) === 1,
         expiresAt: Number(row.expires_at),
       }
