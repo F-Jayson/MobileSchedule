@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.KeyboardType
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.importer.ZhengfangImportPreviewSummary
 import com.example.mobileschedule.data.importer.ZhengfangParseDiagnostic
 import com.example.mobileschedule.data.importer.ZhengfangParseErrorCode
@@ -96,14 +98,14 @@ fun OnlineImportPreviewScreen(
         state.summary.parsedCount == state.summary.readCount && state.summary.errorCount == 0
     if (coverageOpen && canVerifyCoverage && summary != null) {
         AlertDialog(onDismissRequest = { coverageOpen = false },
-            title = { Text("核实本次完整学期课表") },
+            title = { Text(stringResource(R.string.online_preview_038)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("请先用学校官方发布的完整学期课表逐条核对本次读取的 " +
+                    Text(stringResource(R.string.online_preview_037) +
                         "${summary.readCount} 条课程安排，确认没有其他安排。此确认仅适用于当前读取和来源学期。")
                     OutlinedTextField(value = matchedCountText,
                         onValueChange = { matchedCountText = it.filter(Char::isDigit).take(5) },
-                        label = { Text("已逐条核对的安排数") }, singleLine = true,
+                        label = { Text(stringResource(R.string.online_preview_036)) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.testTag("preview_verified_count"))
                 }
@@ -114,38 +116,38 @@ fun OnlineImportPreviewScreen(
                 matchedCountText = ""
                 onConfirmFullCoverage(count)
             }, enabled = matchedCountText.toIntOrNull() == summary.readCount,
-                modifier = Modifier.testTag("preview_verify_confirm")) { Text("确认本次完整覆盖") } },
-            dismissButton = { TextButton(onClick = { coverageOpen = false }) { Text("取消") } },
+                modifier = Modifier.testTag("preview_verify_confirm")) { Text(stringResource(R.string.online_preview_035)) } },
+            dismissButton = { TextButton(onClick = { coverageOpen = false }) { Text(stringResource(R.string.online_preview_031)) } },
         )
     }
     if (confirmationOpen && canAskConfirmation && summary?.replacementScope != null &&
         summary.replaceCount != null) {
         AlertDialog(onDismissRequest = { confirmationOpen = false },
-            title = { Text("确认替换并保存课表") },
+            title = { Text(stringResource(R.string.online_preview_034)) },
             text = { Text("学校：福建师范大学\n来源学期：${summary.sourceTermLabel ?: summary.sourceTermId} " +
                 "（${summary.replacementScope.sourceTermId}）\n将替换此学校、此来源学期已有的 " +
                 "${summary.replaceCount} 条课程安排，并保存 ${summary.pendingSaveCount} 条；" +
-                "其他来源和学期不受影响。") },
+                stringResource(R.string.online_preview_033)) },
             confirmButton = { TextButton(onClick = {
                 confirmationOpen = false
                 onConfirm()
-            }, modifier = Modifier.testTag("preview_dialog_confirm")) { Text("确认替换并保存") } },
+            }, modifier = Modifier.testTag("preview_dialog_confirm")) { Text(stringResource(R.string.online_preview_032)) } },
             dismissButton = { TextButton(onClick = { confirmationOpen = false },
-                modifier = Modifier.testTag("preview_dialog_cancel")) { Text("取消") } },
+                modifier = Modifier.testTag("preview_dialog_cancel")) { Text(stringResource(R.string.online_preview_031)) } },
             modifier = Modifier.testTag("preview_confirm_dialog"))
     }
     Scaffold(modifier = Modifier.fillMaxSize().testTag("online_import_preview"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("导入预览") },
+                title = { Text(stringResource(R.string.online_preview_030)) },
                 navigationIcon = {
                     TextButton(
                         onClick = if (state is OnlineImportPreviewState.Saved) onOpenSchedule else onBack,
                         enabled = state !is OnlineImportPreviewState.Saving,
                         modifier = Modifier.testTag("preview_back"),
                     ) {
-                        Text(if (state is OnlineImportPreviewState.Saved) "完成" else "返回")
+                        Text(if (state is OnlineImportPreviewState.Saved) stringResource(R.string.online_preview_029) else stringResource(R.string.online_preview_028))
                     }
                 },
             )
@@ -154,11 +156,11 @@ fun OnlineImportPreviewScreen(
             if (summary != null) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(when (state) {
-                        is OnlineImportPreviewState.Saving -> "正在事务保存，请勿重复操作。"
+                        is OnlineImportPreviewState.Saving -> stringResource(R.string.online_preview_027)
                         is OnlineImportPreviewState.Saved -> "已保存 ${state.receipt.savedCount} 条课程安排。"
                         is OnlineImportPreviewState.SaveFailed -> state.message
-                        else -> if (summary.canCommit) "校验通过，请核对替换范围后确认保存。"
-                            else "校验未通过，不能确认保存。旧课表保持不变。"
+                        else -> if (summary.canCommit) stringResource(R.string.online_preview_026)
+                            else stringResource(R.string.online_preview_025)
                     },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -168,7 +170,7 @@ fun OnlineImportPreviewScreen(
                     }, enabled = canAskConfirmation || state is OnlineImportPreviewState.Saved,
                         modifier = Modifier.fillMaxWidth().testTag("preview_confirm")) {
                         Text(when (state) {
-                            is OnlineImportPreviewState.Saved -> "查看周课表"
+                            is OnlineImportPreviewState.Saved -> stringResource(R.string.online_preview_024)
                             is OnlineImportPreviewState.SaveFailed -> "再次确认保存 ${summary.pendingSaveCount} 条课程安排"
                             else -> "确认保存 ${summary.pendingSaveCount} 条课程安排"
                         })
@@ -180,22 +182,22 @@ fun OnlineImportPreviewScreen(
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
             .padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (state) {
-                OnlineImportPreviewState.Idle -> Text("本次读取结果已失效，请返回重新读取。")
+                OnlineImportPreviewState.Idle -> Text(stringResource(R.string.online_preview_023))
                 OnlineImportPreviewState.Loading -> {
                     CircularProgressIndicator()
-                    Text("正在校验课程安排与本地替换范围…")
+                    Text(stringResource(R.string.online_preview_022))
                 }
                 is OnlineImportPreviewState.Error -> {
                     Text(state.message, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("preview_error"))
-                    TextButton(onClick = onReadAgain) { Text("返回重新读取") }
+                    TextButton(onClick = onReadAgain) { Text(stringResource(R.string.online_preview_009)) }
                     TextButton(onClick = onOpenSchedule, modifier = Modifier.testTag("preview_leave")) {
-                        Text("放弃导入并返回课表")
+                        Text(stringResource(R.string.online_preview_019))
                     }
                 }
                 is OnlineImportPreviewState.Saving -> {
                     CircularProgressIndicator(modifier = Modifier.testTag("preview_saving"))
-                    Text("正在保存课程安排并更新活动学期…")
+                    Text(stringResource(R.string.online_preview_021))
                     PreviewSummaryContent(state.summary, onReadAgain = null, targetSemesterName = targetSemesterName)
                 }
                 is OnlineImportPreviewState.Saved -> {
@@ -212,17 +214,17 @@ fun OnlineImportPreviewScreen(
                         modifier = Modifier.testTag("preview_save_error"))
                     PreviewSummaryContent(state.summary, onReadAgain, targetSemesterName = targetSemesterName)
                     TextButton(onClick = onOpenSchedule, modifier = Modifier.testTag("preview_leave")) {
-                        Text("放弃导入并返回课表")
+                        Text(stringResource(R.string.online_preview_019))
                     }
                 }
                 is OnlineImportPreviewState.Ready -> {
                     PreviewSummaryContent(state.summary, onReadAgain, targetSemesterName = targetSemesterName)
                     if (canVerifyCoverage) TextButton(onClick = { coverageOpen = true },
                         modifier = Modifier.testTag("preview_verify_full")) {
-                        Text("已与学校官方完整学期课表逐条核对")
+                        Text(stringResource(R.string.online_preview_020))
                     }
                     TextButton(onClick = onOpenSchedule, modifier = Modifier.testTag("preview_leave")) {
-                        Text("放弃导入并返回课表")
+                        Text(stringResource(R.string.online_preview_019))
                     }
                 }
             }
@@ -244,21 +246,21 @@ private fun PreviewSummaryContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PreviewStatTile(
-            label = "有效课程",
+            label = stringResource(R.string.online_preview_018),
             value = "${summary.validCount}",
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.weight(1f),
         )
         PreviewStatTile(
-            label = "重复跳过",
+            label = stringResource(R.string.online_preview_017),
             value = "${summary.duplicateCount}",
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.weight(1f),
         )
         PreviewStatTile(
-            label = "异常错误",
+            label = stringResource(R.string.online_preview_016),
             value = "${summary.errorCount}",
             containerColor = if (summary.errorCount > 0) MaterialTheme.colorScheme.errorContainer
             else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -275,7 +277,7 @@ private fun PreviewSummaryContent(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("福建师范大学 · 正方教务", modifier = Modifier.testTag("preview_school"),
+            Text(stringResource(R.string.online_preview_015), modifier = Modifier.testTag("preview_school"),
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium)
             Text("来源学期：${summary.sourceTermLabel ?: "未确认"}" +
@@ -313,8 +315,8 @@ private fun PreviewSummaryContent(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("校验与提示", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            Text(if (summary.issues.isEmpty()) "无校验问题" else
+            Text(stringResource(R.string.online_preview_014), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Text(if (summary.issues.isEmpty()) stringResource(R.string.online_preview_013) else
                 summary.issues.joinToString("\n") { issueText(it, summary.parseDiagnostics) },
                 modifier = Modifier.testTag("preview_issues"),
                 style = MaterialTheme.typography.bodyMedium,
@@ -344,7 +346,7 @@ private fun PreviewSummaryContent(
                         modifier = Modifier.testTag("preview_mode_list"),
                     ) {
                         Text(
-                            "列表",
+                            stringResource(R.string.online_preview_012),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (!previewAsGrid) FontWeight.Bold else FontWeight.Normal,
                             color = if (!previewAsGrid) MaterialTheme.colorScheme.onPrimaryContainer
@@ -360,7 +362,7 @@ private fun PreviewSummaryContent(
                         modifier = Modifier.testTag("preview_mode_grid"),
                     ) {
                         Text(
-                            "迷你课表",
+                            stringResource(R.string.online_preview_011),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (previewAsGrid) FontWeight.Bold else FontWeight.Normal,
                             color = if (previewAsGrid) MaterialTheme.colorScheme.onPrimaryContainer
@@ -372,7 +374,7 @@ private fun PreviewSummaryContent(
             }
         }
         if (summary.arrangements.isEmpty()) {
-            Text("没有可预览的有效课程安排。", color = MaterialTheme.colorScheme.outline)
+            Text(stringResource(R.string.online_preview_010), color = MaterialTheme.colorScheme.outline)
         } else if (previewAsGrid) {
             PreviewMiniWeekGrid(summary.arrangements)
         } else {
@@ -383,7 +385,7 @@ private fun PreviewSummaryContent(
     if (onReadAgain != null) {
         TextButton(onClick = onReadAgain,
             modifier = Modifier.testTag("preview_read_again")) {
-            Text("返回重新读取", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.online_preview_009), fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -424,8 +426,8 @@ private fun PreviewStatTile(
 @Composable
 private fun PreviewMiniWeekGrid(arrangements: List<PreviewArrangement>) {
     val isDark = LocalIsDarkTheme.current
-    val dayLabels = listOf("一", "二", "三", "四", "五", "六", "日")
-    val slotLabels = listOf("1-2", "3-4", "5-6", "7-8", "晚")
+    val dayLabels = listOf(stringResource(R.string.online_preview_008), stringResource(R.string.online_preview_007), stringResource(R.string.online_preview_006), stringResource(R.string.online_preview_005), stringResource(R.string.online_preview_004), stringResource(R.string.online_preview_003), stringResource(R.string.online_preview_002))
+    val slotLabels = listOf("1-2", "3-4", "5-6", "7-8", stringResource(R.string.online_preview_001))
 
     fun overlaps(course: PreviewArrangement, slot: Int): Boolean {
         val (s, e) = when (slot) {

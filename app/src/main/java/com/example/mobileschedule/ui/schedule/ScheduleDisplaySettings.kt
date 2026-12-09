@@ -37,10 +37,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
 import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.common.AppChevronIcon
@@ -243,9 +245,9 @@ fun ScheduleDisplaySettingsScreen(
                                 wallpaperUpdatedAt = metadata.updatedAt,
                             )
                         )
-                        android.widget.Toast.makeText(context, "课表背景壁纸已设置", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, context.getString(R.string.schedule_display_038), android.widget.Toast.LENGTH_SHORT).show()
                     } else {
-                        android.widget.Toast.makeText(context, "壁纸设置失败，请选择其他图片重试", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, context.getString(R.string.schedule_display_037), android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -257,7 +259,7 @@ fun ScheduleDisplaySettingsScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("课表显示设置", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.schedule_display_036), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "display_settings_back")
                 },
@@ -278,7 +280,7 @@ fun ScheduleDisplaySettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    "课程名称始终显示。这里仅调整周课表卡片与网格排版；点开课程仍可查看完整教师和地点。",
+                    stringResource(R.string.schedule_display_035),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
@@ -301,8 +303,8 @@ fun ScheduleDisplaySettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("显示教室 / 地点", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                            Text("在网格中的课程卡片显示教室或教学楼", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                            Text(stringResource(R.string.schedule_display_034), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.schedule_display_033), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                         }
                         Switch(
                             checked = options.showLocation,
@@ -319,8 +321,8 @@ fun ScheduleDisplaySettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("显示教师", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                            Text("在网格中的课程卡片显示主讲教师姓名", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                            Text(stringResource(R.string.schedule_display_032), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.schedule_display_031), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                         }
                         Switch(
                             checked = options.showTeacher,
@@ -337,8 +339,8 @@ fun ScheduleDisplaySettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("显示课程全名", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                            Text("关闭时过长名称截断并显示为省略号，开启时完整显示课程名称", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                            Text(stringResource(R.string.schedule_display_030), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.schedule_display_029), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                         }
                         Switch(
                             checked = options.showFullCourseName,
@@ -355,8 +357,8 @@ fun ScheduleDisplaySettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("显示非本周课程", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                            Text("以半透明及虚线细边框显示本周不上课但在其他周有课的课程", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                            Text(stringResource(R.string.schedule_display_028), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.schedule_display_027), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                         }
                         Switch(
                             checked = options.showNonCurrentWeekCourses,
@@ -376,7 +378,7 @@ fun ScheduleDisplaySettingsScreen(
             ) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column {
-                        Text("周末列显示模式", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.schedule_display_026), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                         Text(
                             options.weekendDisplayMode.subtitle,
                             style = MaterialTheme.typography.bodySmall,
@@ -427,15 +429,15 @@ fun ScheduleDisplaySettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("每周起始日", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.schedule_display_025), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                if (options.firstDayOfWeek == DayOfWeek.SUNDAY) "周日为第一列（周日~周六）" else "周一为第一列（周一~周日）",
+                                if (options.firstDayOfWeek == DayOfWeek.SUNDAY) stringResource(R.string.schedule_display_024) else stringResource(R.string.schedule_display_023),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline,
                             )
                         }
                         Text(
-                            if (options.firstDayOfWeek == DayOfWeek.SUNDAY) "周日" else "周一",
+                            if (options.firstDayOfWeek == DayOfWeek.SUNDAY) stringResource(R.string.schedule_display_022) else stringResource(R.string.schedule_display_021),
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("display_first_day_entry"),
@@ -458,11 +460,11 @@ fun ScheduleDisplaySettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("课表背景壁纸", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.schedule_display_020), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 if (options.wallpaperPath != null) {
-                                    if (options.isWallpaperDark) "已启用自定义壁纸 · 识别为暗色基调" else "已启用自定义壁纸 · 识别为亮色基调"
-                                } else "未设置壁纸（系统默认纯色背景）",
+                                    if (options.isWallpaperDark) stringResource(R.string.schedule_display_019) else stringResource(R.string.schedule_display_018)
+                                } else stringResource(R.string.schedule_display_017),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline,
                             )
@@ -485,9 +487,9 @@ fun ScheduleDisplaySettingsScreen(
                             modifier = Modifier.weight(1f).testTag("display_pick_wallpaper_button"),
                         ) {
                             Text(
-                                if (isProcessingWallpaper) "处理中…"
-                                else if (options.wallpaperPath == null) "选择背景壁纸"
-                                else "更换壁纸"
+                                if (isProcessingWallpaper) stringResource(R.string.schedule_display_016)
+                                else if (options.wallpaperPath == null) stringResource(R.string.schedule_display_015)
+                                else stringResource(R.string.schedule_display_014)
                             )
                         }
                         if (options.wallpaperPath != null) {
@@ -501,12 +503,12 @@ fun ScheduleDisplaySettingsScreen(
                                             wallpaperUpdatedAt = 0L,
                                         )
                                     )
-                                    android.widget.Toast.makeText(context, "已恢复默认无壁纸", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, context.getString(R.string.schedule_display_013), android.widget.Toast.LENGTH_SHORT).show()
                                 },
                                 enabled = !isProcessingWallpaper,
                                 modifier = Modifier.weight(1f).testTag("display_clear_wallpaper_button"),
                             ) {
-                                Text("恢复默认无壁纸")
+                                Text(stringResource(R.string.schedule_display_012))
                             }
                         }
                     }
@@ -521,7 +523,7 @@ fun ScheduleDisplaySettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "课程卡片不透明度",
+                                stringResource(R.string.schedule_display_011),
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
@@ -544,7 +546,7 @@ fun ScheduleDisplaySettingsScreen(
                             modifier = Modifier.fillMaxWidth().testTag("display_card_opacity_slider"),
                         )
                         Text(
-                            "调低不透明度可透出壁纸细节，卡片自动呈现 Material 3 磨砂表面与 WCAG 高对比度文字。",
+                            stringResource(R.string.schedule_display_010),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                         )
@@ -568,16 +570,16 @@ fun ScheduleDisplaySettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("导出本周课表长图", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.schedule_display_009), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "离线渲染超清 2x/3x 课表长图，支持暗黑壁纸与纯白打印风格",
+                            stringResource(R.string.schedule_display_008),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "导出",
+                            stringResource(R.string.schedule_display_007),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelLarge,
@@ -594,7 +596,7 @@ fun ScheduleDisplaySettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        "显示设置保存失败，请重试。",
+                        stringResource(R.string.schedule_display_006),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(14.dp).testTag("display_settings_error"),
                     )
@@ -608,7 +610,7 @@ fun ScheduleDisplaySettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    "未单独配置节次时间时，课表显示第1至8节预设时间；学期中已配置的时间优先。",
+                    stringResource(R.string.schedule_display_005),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.padding(14.dp),
@@ -620,7 +622,7 @@ fun ScheduleDisplaySettingsScreen(
     if (showFirstDayDialog) {
         AlertDialog(
             onDismissRequest = { showFirstDayDialog = false },
-            title = { Text("选择每周起始日", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.schedule_display_004), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -641,7 +643,7 @@ fun ScheduleDisplaySettingsScreen(
                                 showFirstDayDialog = false
                             },
                         )
-                        Text("周一为第一天（默认）", modifier = Modifier.padding(start = 8.dp))
+                        Text(stringResource(R.string.schedule_display_003), modifier = Modifier.padding(start = 8.dp))
                     }
 
                     Row(
@@ -662,13 +664,13 @@ fun ScheduleDisplaySettingsScreen(
                                 showFirstDayDialog = false
                             },
                         )
-                        Text("周日为第一天", modifier = Modifier.padding(start = 8.dp))
+                        Text(stringResource(R.string.schedule_display_002), modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showFirstDayDialog = false }) {
-                    Text("取消")
+                    Text(stringResource(R.string.schedule_display_001))
                 }
             },
         )

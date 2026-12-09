@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,7 +90,7 @@ fun WidgetSettingsRoute(
             store.save(options)
             scope.launch {
                 ScheduleWidgetUpdater.updateAllWidgets(context)
-                snackbarHostState.showSnackbar("小组件配置已保存并同步至桌面！")
+                snackbarHostState.showSnackbar(context.getString(R.string.widget_settings_064))
             }
         },
         onReset = {
@@ -98,7 +99,7 @@ fun WidgetSettingsRoute(
             store.save(def)
             scope.launch {
                 ScheduleWidgetUpdater.updateAllWidgets(context)
-                snackbarHostState.showSnackbar("已恢复为默认样式")
+                snackbarHostState.showSnackbar(context.getString(R.string.widget_settings_063))
             }
         },
         onBack = onBack,
@@ -126,7 +127,7 @@ fun WidgetSettingsScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("桌面小组件定制", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.widget_settings_062), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "widget_settings_back")
                 },
@@ -135,7 +136,7 @@ fun WidgetSettingsScreen(
                         onClick = onReset,
                         modifier = Modifier.testTag("widget_btn_reset"),
                     ) {
-                        Text("恢复默认")
+                        Text(stringResource(R.string.widget_settings_061))
                     }
                 },
             )
@@ -153,9 +154,9 @@ fun WidgetSettingsScreen(
             // 1. 实时预览区
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("实时预览效果", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.widget_settings_060), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "预览底衬采用渐变壁纸模拟桌面环境，可直观查看透明度与文字对比度效果。",
+                        stringResource(R.string.widget_settings_059),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline,
                     )
@@ -166,7 +167,7 @@ fun WidgetSettingsScreen(
 
             // 2. 背景与颜色定制
             item {
-                WidgetSettingSection(title = "背景颜色与透明度") {
+                WidgetSettingSection(title = stringResource(R.string.widget_settings_058)) {
                     // 跟随系统主题开关
                     Row(
                         modifier = Modifier
@@ -176,9 +177,9 @@ fun WidgetSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("跟随系统深浅外观", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.widget_settings_057), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "浅色模式采用明亮白色，深色模式采用沉浸黑色",
+                                stringResource(R.string.widget_settings_056),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.outline,
                             )
@@ -195,7 +196,7 @@ fun WidgetSettingsScreen(
                             modifier = Modifier.padding(vertical = 8.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         )
-                        Text("预设颜色", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.widget_settings_055), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
                         PresetColorsGrid(
                             selectedHex = options.customColorHex,
@@ -220,7 +221,7 @@ fun WidgetSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("背景不透明度", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.widget_settings_054), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                         Text(
                             "${(options.opacity * 100).toInt()}%",
                             fontWeight = FontWeight.Bold,
@@ -238,7 +239,7 @@ fun WidgetSettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        listOf(0.0f to "全透 (0%)", 0.35f to "35%", 0.65f to "65%", 1.0f to "纯色 (100%)").forEach { (v, label) ->
+                        listOf(0.0f to stringResource(R.string.widget_settings_053), 0.35f to "35%", 0.65f to "65%", 1.0f to stringResource(R.string.widget_settings_052)).forEach { (v, label) ->
                             OutlinedButton(
                                 onClick = { onOptionsChange(options.copy(opacity = v)) },
                                 modifier = Modifier.weight(1f),
@@ -253,8 +254,8 @@ fun WidgetSettingsScreen(
 
             // 3. 样式与排版
             item {
-                WidgetSettingSection(title = "外观与排版样式") {
-                    Text("小组件圆角弧度", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                WidgetSettingSection(title = stringResource(R.string.widget_settings_051)) {
+                    Text(stringResource(R.string.widget_settings_050), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(8.dp))
                     CornerRadiusSelector(
                         selected = options.cornerRadius,
@@ -266,9 +267,9 @@ fun WidgetSettingsScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                     )
 
-                    Text("文字对比度模式", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.widget_settings_049), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "“自动适配”将根据背景亮度自动切换深浅文字；高透明时优先白色保证壁纸可读性。",
+                        stringResource(R.string.widget_settings_048),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline,
                     )
@@ -282,35 +283,35 @@ fun WidgetSettingsScreen(
 
             // 4. 展示内容开关
             item {
-                WidgetSettingSection(title = "小组件卡片内容") {
+                WidgetSettingSection(title = stringResource(R.string.widget_settings_047)) {
                     // 显示地点
                     ContentToggleRow(
-                        title = "显示教室 / 地点",
-                        subtitle = "在课程卡片副标题中显示上课教学楼与教室",
+                        title = stringResource(R.string.widget_settings_046),
+                        subtitle = stringResource(R.string.widget_settings_045),
                         checked = options.showLocation,
                         onCheckedChange = { onOptionsChange(options.copy(showLocation = it)) },
                         testTag = "widget_toggle_location",
                     )
                     // 显示教师
                     ContentToggleRow(
-                        title = "显示任课教师",
-                        subtitle = "在课程卡片副标题中显示主讲教师姓名",
+                        title = stringResource(R.string.widget_settings_044),
+                        subtitle = stringResource(R.string.widget_settings_043),
                         checked = options.showTeacher,
                         onCheckedChange = { onOptionsChange(options.copy(showTeacher = it)) },
                         testTag = "widget_toggle_teacher",
                     )
                     // 显示农历
                     ContentToggleRow(
-                        title = "顶部显示农历日期",
-                        subtitle = "在小组件日期标题后附带农历月份与初日（如 九月初六）",
+                        title = stringResource(R.string.widget_settings_042),
+                        subtitle = stringResource(R.string.widget_settings_041),
                         checked = options.showLunar,
                         onCheckedChange = { onOptionsChange(options.copy(showLunar = it)) },
                         testTag = "widget_toggle_lunar",
                     )
                     // 明日预告
                     ContentToggleRow(
-                        title = "展示明日课程预告",
-                        subtitle = "今日课程全部结束后，自动展示明日课表与提醒",
+                        title = stringResource(R.string.widget_settings_040),
+                        subtitle = stringResource(R.string.widget_settings_039),
                         checked = options.showTomorrowPreview,
                         onCheckedChange = { onOptionsChange(options.copy(showTomorrowPreview = it)) },
                         testTag = "widget_toggle_tomorrow",
@@ -318,8 +319,8 @@ fun WidgetSettingsScreen(
 
                     // 显示当日全部课程
                     ContentToggleRow(
-                        title = "显示当日全部课程",
-                        subtitle = "展示当天所有课程并在小组件内支持上下滑动浏览；关闭时仅展示未结束课程",
+                        title = stringResource(R.string.widget_settings_038),
+                        subtitle = stringResource(R.string.widget_settings_037),
                         checked = options.showAllCourses,
                         onCheckedChange = { onOptionsChange(options.copy(showAllCourses = it)) },
                         testTag = "widget_toggle_show_all_courses",
@@ -348,7 +349,7 @@ fun WidgetSettingsScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
-                                    "已开启当日全部课程滚动模式：小组件内可直接上下滑动浏览当日全部课程；课程未占满时默认靠顶端对齐。",
+                                    stringResource(R.string.widget_settings_036),
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     lineHeight = 16.sp,
@@ -357,9 +358,9 @@ fun WidgetSettingsScreen(
                         }
                     } else {
                         // 课程行数选择
-                        Text("最大展示课程行数", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.widget_settings_035), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "4x2 尺寸小组件推荐展示 2 节；开启 3 节可容纳更多课程，卡片排版将更为紧凑。",
+                            stringResource(R.string.widget_settings_034),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline,
                         )
@@ -368,7 +369,7 @@ fun WidgetSettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            listOf(2 to "展示 2 节课程 (默认)", 3 to "展示 3 节课程 (紧凑)").forEach { (rows, label) ->
+                            listOf(2 to stringResource(R.string.widget_settings_033), 3 to stringResource(R.string.widget_settings_032)).forEach { (rows, label) ->
                                 val isSelected = options.maxCourseRows == rows
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -402,8 +403,8 @@ fun WidgetSettingsScreen(
 
             // 5. 交互行为
             item {
-                WidgetSettingSection(title = "小组件点击跳转行为") {
-                    Text("点击小组件空白区域或头部时打开：", style = MaterialTheme.typography.bodyMedium)
+                WidgetSettingSection(title = stringResource(R.string.widget_settings_031)) {
+                    Text(stringResource(R.string.widget_settings_030), style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
                     WidgetClickAction.entries.forEach { action ->
                         val isSelected = options.clickAction == action
@@ -423,7 +424,7 @@ fun WidgetSettingsScreen(
                             Column {
                                 Text(action.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    if (action == WidgetClickAction.OPEN_SCHEDULE) "进入完整学期周视图课表网格" else "直接进入今日日程与课程提醒视图",
+                                    if (action == WidgetClickAction.OPEN_SCHEDULE) stringResource(R.string.widget_settings_029) else stringResource(R.string.widget_settings_028),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.outline,
                                 )
@@ -443,7 +444,7 @@ fun WidgetSettingsScreen(
                         .testTag("widget_btn_save"),
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    Text("保存并应用到桌面小组件", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(stringResource(R.string.widget_settings_027), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             }
         }
@@ -548,7 +549,7 @@ private fun WidgetLivePreviewCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    val headerDate = if (options.showLunar) "10月15日 · 九月初六" else "10月15日 周四"
+                    val headerDate = if (options.showLunar) stringResource(R.string.widget_settings_026) else stringResource(R.string.widget_settings_025)
                     Text(
                         text = headerDate,
                         fontWeight = FontWeight.Bold,
@@ -561,7 +562,7 @@ private fun WidgetLivePreviewCard(
                         color = Color(resolved.pillBgColor),
                     ) {
                         Text(
-                            text = "第 7 周",
+                            text = stringResource(R.string.widget_settings_024),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(resolved.textAccent),
@@ -570,7 +571,7 @@ private fun WidgetLivePreviewCard(
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = if (options.showAllCourses) "当日全部课程" else "今日剩余课程",
+                        text = if (options.showAllCourses) stringResource(R.string.widget_settings_023) else stringResource(R.string.widget_settings_022),
                         fontSize = 11.sp,
                         color = Color(resolved.textSecondary),
                     )
@@ -593,41 +594,41 @@ private fun WidgetLivePreviewCard(
                 if (options.showAllCourses) {
                     // All courses mode: showcase full day schedule (with status)
                     PreviewCourseRow(
-                        title = "高等数学 (上)",
+                        title = stringResource(R.string.widget_settings_021),
                         time = "08:00 - 09:35",
-                        location = if (options.showLocation) "旗山1号楼102" else "",
-                        teacher = if (options.showTeacher) "张教授" else "",
-                        badgeText = "已下课",
+                        location = if (options.showLocation) stringResource(R.string.widget_settings_020) else "",
+                        teacher = if (options.showTeacher) stringResource(R.string.widget_settings_019) else "",
+                        badgeText = stringResource(R.string.widget_settings_018),
                         isOngoing = false,
                         isFinished = true,
                         resolved = resolved,
                     )
                     PreviewCourseRow(
-                        title = "大学物理 (A)",
+                        title = stringResource(R.string.widget_settings_017),
                         time = "10:00 - 11:35",
-                        location = if (options.showLocation) "旗山2号楼204" else "",
-                        teacher = if (options.showTeacher) "王老师" else "",
-                        badgeText = "正在上课",
+                        location = if (options.showLocation) stringResource(R.string.widget_settings_016) else "",
+                        teacher = if (options.showTeacher) stringResource(R.string.widget_settings_015) else "",
+                        badgeText = stringResource(R.string.widget_settings_014),
                         isOngoing = true,
                         isFinished = false,
                         resolved = resolved,
                     )
                     PreviewCourseRow(
-                        title = "面向对象程序设计",
+                        title = stringResource(R.string.widget_settings_013),
                         time = "14:00 - 15:35",
-                        location = if (options.showLocation) "实验中心301" else "",
-                        teacher = if (options.showTeacher) "李老师" else "",
-                        badgeText = "第5-6节",
+                        location = if (options.showLocation) stringResource(R.string.widget_settings_012) else "",
+                        teacher = if (options.showTeacher) stringResource(R.string.widget_settings_011) else "",
+                        badgeText = stringResource(R.string.widget_settings_010),
                         isOngoing = false,
                         isFinished = false,
                         resolved = resolved,
                     )
                     PreviewCourseRow(
-                        title = "移动应用交互设计",
+                        title = stringResource(R.string.widget_settings_009),
                         time = "15:50 - 17:25",
-                        location = if (options.showLocation) "理工楼1#105" else "",
-                        teacher = if (options.showTeacher) "陈老师" else "",
-                        badgeText = "第7-8节",
+                        location = if (options.showLocation) stringResource(R.string.widget_settings_008) else "",
+                        teacher = if (options.showTeacher) stringResource(R.string.widget_settings_007) else "",
+                        badgeText = stringResource(R.string.widget_settings_006),
                         isOngoing = false,
                         isFinished = false,
                         resolved = resolved,
@@ -635,32 +636,32 @@ private fun WidgetLivePreviewCard(
                 } else {
                     // Remaining courses mode: display up to maxCourseRows
                     PreviewCourseRow(
-                        title = "大学物理 (A)",
+                        title = stringResource(R.string.widget_settings_017),
                         time = "10:00 - 11:35",
-                        location = if (options.showLocation) "旗山2号楼204" else "",
-                        teacher = if (options.showTeacher) "王老师" else "",
-                        badgeText = "正在上课",
+                        location = if (options.showLocation) stringResource(R.string.widget_settings_016) else "",
+                        teacher = if (options.showTeacher) stringResource(R.string.widget_settings_015) else "",
+                        badgeText = stringResource(R.string.widget_settings_014),
                         isOngoing = true,
                         isFinished = false,
                         resolved = resolved,
                     )
                     PreviewCourseRow(
-                        title = "面向对象程序设计",
+                        title = stringResource(R.string.widget_settings_013),
                         time = "14:00 - 15:35",
-                        location = if (options.showLocation) "实验中心301" else "",
-                        teacher = if (options.showTeacher) "李老师" else "",
-                        badgeText = "第5-6节",
+                        location = if (options.showLocation) stringResource(R.string.widget_settings_012) else "",
+                        teacher = if (options.showTeacher) stringResource(R.string.widget_settings_011) else "",
+                        badgeText = stringResource(R.string.widget_settings_010),
                         isOngoing = false,
                         isFinished = false,
                         resolved = resolved,
                     )
                     if (options.maxCourseRows >= 3) {
                         PreviewCourseRow(
-                            title = "移动应用交互设计",
+                            title = stringResource(R.string.widget_settings_009),
                             time = "15:50 - 17:25",
-                            location = if (options.showLocation) "理工楼1#105" else "",
-                            teacher = if (options.showTeacher) "陈老师" else "",
-                            badgeText = "第7-8节",
+                            location = if (options.showLocation) stringResource(R.string.widget_settings_008) else "",
+                            teacher = if (options.showTeacher) stringResource(R.string.widget_settings_007) else "",
+                            badgeText = stringResource(R.string.widget_settings_006),
                             isOngoing = false,
                             isFinished = false,
                             resolved = resolved,
@@ -676,7 +677,7 @@ private fun WidgetLivePreviewCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     val hint = if (options.showAllCourses) {
-                        "当日共 4 节课 · 支持小组件内上下滑动浏览"
+                        stringResource(R.string.widget_settings_005)
                     } else {
                         val remainingCount = 4 - options.maxCourseRows
                         "+ 还有 $remainingCount 节课程，点击查看完整课表"
@@ -785,7 +786,7 @@ private fun PresetColorsGrid(
             val color = try {
                 Color(android.graphics.Color.parseColor(preset.hex))
             } catch (error: Exception) {
-                AppLog.warn("WidgetSettingsScreen", "PresetColorsGrid 执行失败", error)
+                AppLog.warn("WidgetSettingsScreen", stringResource(R.string.widget_settings_004), error)
                 Color.White
             }
             val isSelected = preset.hex.equals(selectedHex, ignoreCase = true)
@@ -816,6 +817,7 @@ private fun HexColorInputField(
     currentHex: String,
     onHexChanged: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var text by remember(currentHex) { mutableStateOf(currentHex) }
     var isError by remember { mutableStateOf(false) }
 
@@ -827,7 +829,7 @@ private fun HexColorInputField(
         val previewColor = try {
             Color(android.graphics.Color.parseColor(text))
         } catch (error: Exception) {
-            AppLog.warn("WidgetSettingsScreen", "HexColorInputField 执行失败", error)
+            AppLog.warn("WidgetSettingsScreen", stringResource(R.string.widget_settings_003), error)
             Color.Transparent
         }
 
@@ -849,15 +851,15 @@ private fun HexColorInputField(
                     isError = false
                     onHexChanged(formatted)
                 } catch (error: Exception) {
-                    AppLog.warn("WidgetSettingsScreen", "HexColorInputField 执行失败", error)
+                    AppLog.warn("WidgetSettingsScreen", context.getString(R.string.widget_settings_003), error)
                     isError = true
                 }
             },
-            label = { Text("自定义颜色 HEX") },
+            label = { Text(stringResource(R.string.widget_settings_002)) },
             placeholder = { Text("#FFFFFF") },
             isError = isError,
             supportingText = if (isError) {
-                { Text("请输入正确的 HEX 色值 (如 #2563EB)") }
+                { Text(stringResource(R.string.widget_settings_001)) }
             } else null,
             modifier = Modifier
                 .weight(1f)
