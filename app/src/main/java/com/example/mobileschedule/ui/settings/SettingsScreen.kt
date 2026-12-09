@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -224,7 +225,7 @@ fun SettingsHomeScreen(
     ) {
         item {
             Text(
-                "设置",
+                stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -236,25 +237,25 @@ fun SettingsHomeScreen(
         }
         item {
             val accountTitle = if (cloudAccountConfig.isLoggedIn && cloudAccountConfig.user != null) {
-                "${cloudAccountConfig.user.nickname}（已登录）"
+                stringResource(R.string.settings_cloud_logged_in, cloudAccountConfig.user.nickname)
             } else {
-                "统一账号登录（可选）"
+                stringResource(R.string.cloud_sync_title_guest)
             }
             val accountDesc = if (cloudAccountConfig.isLoggedIn) {
                 when (cloudSyncStatus) {
                     is CloudSyncStatus.Syncing -> cloudSyncStatus.message
-                    is CloudSyncStatus.Error -> "同步异常：${cloudSyncStatus.message}"
+                    is CloudSyncStatus.Error -> stringResource(R.string.settings_cloud_sync_error, cloudSyncStatus.message)
                     is CloudSyncStatus.Synced -> cloudSyncStatus.message
                     CloudSyncStatus.Idle -> if (cloudAccountConfig.autoSyncEnabled) {
-                        "已开启与网页课表自动同步"
+                        stringResource(R.string.settings_cloud_auto_on)
                     } else {
-                        "已登录（自动同步已关闭）"
+                        stringResource(R.string.settings_cloud_logged_in_no_sync)
                     }
                 }
             } else {
-                "不强制登录；同账号登录后导入的课表可自动同步到网页查看"
+                stringResource(R.string.settings_cloud_hint)
             }
-            SettingsGroup("云端账号与网页同步") {
+            SettingsGroup(stringResource(R.string.settings_group_cloud)) {
                 SettingsEntry(
                     title = accountTitle,
                     description = accountDesc,
@@ -267,10 +268,10 @@ fun SettingsHomeScreen(
             }
         }
         item {
-            SettingsGroup("课表管理") {
+            SettingsGroup(stringResource(R.string.settings_group_schedule)) {
                 SettingsEntry(
-                    title = "管理课表",
-                    description = activeName ?: "导入、导出、清除与学期配置",
+                    title = stringResource(R.string.settings_entry_manage_schedule),
+                    description = activeName ?: stringResource(R.string.settings_entry_manage_schedule_desc),
                     iconRes = R.drawable.ic_calendar_manage,
                     iconBg = primaryIconBg,
                     iconTint = primaryIconTint,
@@ -279,11 +280,11 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsEntry(
-                    title = "分享我的课表（生成分享码）",
+                    title = stringResource(R.string.settings_entry_share),
                     description = if (cloudAccountConfig.isLoggedIn) {
-                        "生成 SC-XXXX-XXXX-XXXX 分享码，同学无需登录即可导入"
+                        stringResource(R.string.settings_entry_share_desc_logged_in)
                     } else {
-                        "生成分享码需先登录统一账号；导入他人课表无需登录"
+                        stringResource(R.string.settings_entry_share_desc_guest)
                     },
                     iconRes = R.drawable.ic_share,
                     iconBg = tertiaryIconBg,
@@ -294,9 +295,9 @@ fun SettingsHomeScreen(
             }
         }
         item {
-            SettingsGroup("外观与样式") {
+            SettingsGroup(stringResource(R.string.settings_group_appearance)) {
                 SettingsEntry(
-                    title = "应用主题",
+                    title = stringResource(R.string.settings_entry_theme),
                     description = themeMode.title,
                     iconRes = R.drawable.ic_dark_mode,
                     iconBg = primaryIconBg,
@@ -306,9 +307,9 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsEntry(
-                    title = "主题配色",
+                    title = stringResource(R.string.settings_entry_palette),
                     description = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        "系统壁纸动态取色（莫奈）"
+                        stringResource(R.string.settings_entry_palette_monet)
                     } else {
                         "${themeColor.title} · ${themeColor.subtitle}"
                     },
@@ -334,8 +335,8 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsEntry(
-                    title = "桌面小组件定制",
-                    description = "背景色、透明度、圆角及展示内容",
+                    title = stringResource(R.string.settings_entry_widget),
+                    description = stringResource(R.string.settings_entry_widget_desc),
                     iconRes = R.drawable.ic_widgets,
                     iconBg = secondaryIconBg,
                     iconTint = secondaryIconTint,
@@ -345,10 +346,10 @@ fun SettingsHomeScreen(
             }
         }
         item {
-            SettingsGroup("偏好设置") {
+            SettingsGroup(stringResource(R.string.settings_group_preferences)) {
                 SettingsEntry(
-                    title = "课表显示",
-                    description = "课程地点、教师、壁纸与网格排版",
+                    title = stringResource(R.string.settings_entry_display),
+                    description = stringResource(R.string.settings_entry_display_desc),
                     iconRes = R.drawable.ic_tune,
                     iconBg = primaryIconBg,
                     iconTint = primaryIconTint,
@@ -357,8 +358,8 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsToggle(
-                    title = "快速导入",
-                    description = "自动选择当前学年和学期，解析完成后导入并返回课表；同来源学期的课程将被替换。",
+                    title = stringResource(R.string.settings_entry_quick_import),
+                    description = stringResource(R.string.settings_entry_quick_import_desc),
                     iconRes = R.drawable.ic_bolt,
                     iconBg = tertiaryIconBg,
                     iconTint = tertiaryIconTint,
@@ -368,8 +369,8 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsToggle(
-                    title = "课前提醒",
-                    description = "在课程开始前发送通知提醒，避免遗忘上课",
+                    title = stringResource(R.string.settings_entry_reminder),
+                    description = stringResource(R.string.settings_entry_reminder_desc),
                     iconRes = R.drawable.ic_notifications,
                     iconBg = primaryIconBg,
                     iconTint = primaryIconTint,
@@ -380,8 +381,8 @@ fun SettingsHomeScreen(
                 if (reminderEnabled) {
                     SettingsDivider()
                     SettingsEntry(
-                        title = "提前提醒时间",
-                        description = "提前 ${reminderAdvanceMinutes} 分钟提醒",
+                        title = stringResource(R.string.settings_entry_reminder_advance),
+                        description = stringResource(R.string.settings_entry_reminder_advance_desc, reminderAdvanceMinutes),
                         iconRes = R.drawable.ic_history,
                         iconBg = secondaryIconBg,
                         iconTint = secondaryIconTint,
@@ -391,8 +392,8 @@ fun SettingsHomeScreen(
                 }
                 SettingsDivider()
                 SettingsToggle(
-                    title = "通知栏常驻上课卡片",
-                    description = "当天有课时在通知栏常驻显示当前与下一节课程，下课或结课后自动撤销",
+                    title = stringResource(R.string.settings_entry_ongoing),
+                    description = stringResource(R.string.settings_entry_ongoing_desc),
                     iconRes = R.drawable.ic_live_card,
                     iconBg = tertiaryIconBg,
                     iconTint = tertiaryIconTint,
@@ -402,8 +403,8 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsToggle(
-                    title = "上课自动静音",
-                    description = "上课时自动开启免打扰/静音，下课后自动恢复原始情景模式",
+                    title = stringResource(R.string.settings_entry_dnd),
+                    description = stringResource(R.string.settings_entry_dnd_desc),
                     iconRes = R.drawable.ic_dnd,
                     iconBg = secondaryIconBg,
                     iconTint = secondaryIconTint,
@@ -413,8 +414,8 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsEntry(
-                    title = "提醒与免打扰诊断",
-                    description = "检查通知权限、精确闹钟、已排程数量与最近一次异常",
+                    title = stringResource(R.string.settings_entry_diagnostics),
+                    description = stringResource(R.string.settings_entry_diagnostics_desc),
                     iconRes = R.drawable.ic_notifications,
                     iconBg = primaryIconBg,
                     iconTint = primaryIconTint,
@@ -424,10 +425,10 @@ fun SettingsHomeScreen(
             }
         }
         item {
-            SettingsGroup("应用更新") {
+            SettingsGroup(stringResource(R.string.settings_group_update)) {
                 SettingsEntry(
-                    title = "检查新版本",
-                    description = "当前版本 v${BuildConfig.VERSION_NAME}",
+                    title = stringResource(R.string.settings_entry_check_update),
+                    description = stringResource(R.string.settings_entry_check_update_desc, BuildConfig.VERSION_NAME),
                     iconRes = R.drawable.ic_update,
                     iconBg = primaryIconBg,
                     iconTint = primaryIconTint,
@@ -436,8 +437,8 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsEntry(
-                    title = "更新日志",
-                    description = "版本演进历史与新特性说明",
+                    title = stringResource(R.string.settings_entry_changelog),
+                    description = stringResource(R.string.settings_entry_changelog_desc),
                     iconRes = R.drawable.ic_history,
                     iconBg = secondaryIconBg,
                     iconTint = secondaryIconTint,
@@ -446,7 +447,7 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsEntry(
-                    title = "更新源",
+                    title = stringResource(R.string.settings_entry_update_source),
                     description = selectedMirror.displayName.substringBefore(" ("),
                     iconRes = R.drawable.ic_cloud,
                     iconBg = tertiaryIconBg,
@@ -456,8 +457,8 @@ fun SettingsHomeScreen(
                 )
                 SettingsDivider()
                 SettingsToggle(
-                    title = "自动检查更新",
-                    description = "启动时检查新版本，有更新时提醒",
+                    title = stringResource(R.string.settings_entry_auto_update),
+                    description = stringResource(R.string.settings_entry_auto_update_desc),
                     iconRes = R.drawable.ic_refresh,
                     iconBg = secondaryIconBg,
                     iconTint = secondaryIconTint,
@@ -468,10 +469,10 @@ fun SettingsHomeScreen(
             }
         }
         item {
-            SettingsGroup("关于与支持") {
+            SettingsGroup(stringResource(R.string.settings_group_about)) {
                 SettingsEntry(
-                    title = "关于与帮助",
-                    description = "版本、环境信息、开源许可与隐私说明",
+                    title = stringResource(R.string.settings_entry_about),
+                    description = stringResource(R.string.settings_entry_about_desc),
                     iconRes = R.drawable.ic_info,
                     iconBg = primaryIconBg,
                     iconTint = primaryIconTint,
@@ -548,7 +549,7 @@ fun SettingsHomeScreen(
         AlertDialog(
             onDismissRequest = { showReminderDiagnostics = false },
             modifier = Modifier.testTag("reminder_diagnostics_dialog"),
-            title = { Text("提醒与免打扰诊断", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.settings_entry_diagnostics), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     diagnostics.forEach { line ->
@@ -561,7 +562,7 @@ fun SettingsHomeScreen(
                     onClick = { showReminderDiagnostics = false },
                     modifier = Modifier.testTag("reminder_diagnostics_close"),
                 ) {
-                    Text("知道了")
+                    Text(stringResource(R.string.common_ack))
                 }
             },
         )
@@ -570,8 +571,8 @@ fun SettingsHomeScreen(
     if (showDndPermissionDialog) {
         AlertDialog(
             onDismissRequest = { showDndPermissionDialog = false },
-            title = { Text("需要免打扰访问权限") },
-            text = { Text("开启上课自动静音需要允许应用修改免打扰与情景模式策略。点击确定前往系统设置授权。") },
+            title = { Text(stringResource(R.string.settings_dialog_dnd_title)) },
+            text = { Text(stringResource(R.string.settings_dialog_dnd_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -580,7 +581,7 @@ fun SettingsHomeScreen(
                     },
                     modifier = Modifier.testTag("dnd_permission_confirm"),
                 ) {
-                    Text("前往设置")
+                    Text(stringResource(R.string.common_go_settings))
                 }
             },
             dismissButton = {
@@ -588,7 +589,7 @@ fun SettingsHomeScreen(
                     onClick = { showDndPermissionDialog = false },
                     modifier = Modifier.testTag("dnd_permission_dismiss"),
                 ) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
             modifier = Modifier.testTag("dnd_permission_dialog"),
