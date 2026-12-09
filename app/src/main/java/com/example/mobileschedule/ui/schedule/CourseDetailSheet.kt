@@ -73,12 +73,14 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import android.annotation.SuppressLint
 
 private val detailTimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val detailWeekdays = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 internal fun CourseDetailSheet(
     state: CourseDetailUiState,
     currentWeek: Int? = null,

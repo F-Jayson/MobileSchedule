@@ -72,8 +72,10 @@ import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.common.AppPageTopBar
 import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.launch
+import android.annotation.SuppressLint
 
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 fun WidgetSettingsRoute(
     onBack: () -> Unit,
 ) {
@@ -813,6 +815,7 @@ private fun PresetColorsGrid(
 }
 
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 private fun HexColorInputField(
     currentHex: String,
     onHexChanged: (String) -> Unit,

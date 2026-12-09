@@ -75,6 +75,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import android.annotation.SuppressLint
 
 data class FreeTimeCompareSelfState(
     val selfSchedule: PeerSchedule? = null,
@@ -201,6 +202,7 @@ class FreeTimeCompareViewModel @Inject constructor(
 }
 
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 fun FreeTimeCompareRoute(
     onBack: () -> Unit,
     viewModel: FreeTimeCompareViewModel = hiltViewModel(),
@@ -260,6 +262,7 @@ fun FreeTimeCompareRoute(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 fun FreeTimeCompareScreen(
     selfState: FreeTimeCompareSelfState,
     peers: List<PeerSchedule>,

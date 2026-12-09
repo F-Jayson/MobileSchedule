@@ -57,9 +57,11 @@ import com.example.mobileschedule.ui.schedule.ScheduleDisplayOptions
 import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import android.annotation.SuppressLint
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 fun ScheduleExportSheet(
     isOpen: Boolean,
     activeWeek: ActiveWeek?,
@@ -116,13 +118,13 @@ fun ScheduleExportSheet(
             ) {
                 Column {
                     Text(
-                        context.getString(R.string.schedule_export_sheet_017),
+                        stringResource(R.string.schedule_export_sheet_017),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        context.getString(R.string.schedule_export_sheet_016),
+                        stringResource(R.string.schedule_export_sheet_016),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -132,7 +134,7 @@ fun ScheduleExportSheet(
                     enabled = !isExporting,
                     modifier = Modifier.testTag("export_dismiss_button"),
                 ) {
-                    Text(context.getString(R.string.schedule_export_sheet_015))
+                    Text(stringResource(R.string.schedule_export_sheet_015))
                 }
             }
 
@@ -185,7 +187,7 @@ fun ScheduleExportSheet(
 
             // 1. 壁纸色彩与主题选择
             Text(
-                context.getString(R.string.schedule_export_sheet_014),
+                stringResource(R.string.schedule_export_sheet_014),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -228,7 +230,7 @@ fun ScheduleExportSheet(
 
             // 2. 超采样画质选择
             Text(
-                context.getString(R.string.schedule_export_sheet_013),
+                stringResource(R.string.schedule_export_sheet_013),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -271,7 +273,7 @@ fun ScheduleExportSheet(
 
             // 3. 内容选项开关
             Text(
-                context.getString(R.string.schedule_export_sheet_012),
+                stringResource(R.string.schedule_export_sheet_012),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -285,8 +287,8 @@ fun ScheduleExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(context.getString(R.string.schedule_export_sheet_011), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(context.getString(R.string.schedule_export_sheet_010), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.schedule_export_sheet_011), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.schedule_export_sheet_010), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = includeWeekend,
@@ -303,8 +305,8 @@ fun ScheduleExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(context.getString(R.string.schedule_export_sheet_009), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(context.getString(R.string.schedule_export_sheet_008), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.schedule_export_sheet_009), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.schedule_export_sheet_008), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = includeNonCurrentWeek,
@@ -321,8 +323,8 @@ fun ScheduleExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(context.getString(R.string.schedule_export_sheet_007), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(context.getString(R.string.schedule_export_sheet_006), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.schedule_export_sheet_007), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.schedule_export_sheet_006), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = showWatermark,
@@ -394,9 +396,9 @@ fun ScheduleExportSheet(
                     if (isExporting) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(8.dp))
-                        Text(context.getString(R.string.schedule_export_sheet_005))
+                        Text(stringResource(R.string.schedule_export_sheet_005))
                     } else {
-                        Text(context.getString(R.string.schedule_export_sheet_004), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.schedule_export_sheet_004), fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -450,7 +452,7 @@ fun ScheduleExportSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).height(48.dp).testTag("export_share_button"),
                 ) {
-                    Text(context.getString(R.string.schedule_export_sheet_001), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.schedule_export_sheet_001), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

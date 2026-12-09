@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import android.annotation.SuppressLint
 
 enum class WeekendDisplayMode(val title: String, val subtitle: String) {
     ALWAYS_SHOW("始终显示", "始终展示完整七天"),
@@ -209,6 +210,7 @@ fun ScheduleDisplaySettingsRoute(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 fun ScheduleDisplaySettingsScreen(
     options: ScheduleDisplayOptions,
     onOptionsChange: (ScheduleDisplayOptions) -> Unit,

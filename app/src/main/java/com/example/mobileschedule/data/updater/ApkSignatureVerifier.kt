@@ -1,7 +1,9 @@
 package com.example.mobileschedule.data.updater
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.Build
 import java.io.File
 import java.security.MessageDigest
 import com.example.mobileschedule.data.diagnostics.AppLog
@@ -20,9 +22,8 @@ object ApkSignatureVerifier {
             return Result.failure(IllegalStateException("更新包不存在或为空，请重新下载"))
         }
         val packageManager = context.packageManager
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val archive = try {
-            packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            packageManager.getPackageArchiveInfo(apkFile.absolutePath, signatureFlags())
         } catch (e: Exception) {
             AppLog.warn("ApkSignatureVerifier", "verify 执行失败", e)
             null
@@ -35,16 +36,37 @@ object ApkSignatureVerifier {
         }
 
         val expected = runCatching {
-            packageManager.getPackageInfo(context.packageName, flags)
-                .signingInfo?.apkContentsSigners?.map { it.toByteArray() }
+            signerDigests(packageManager.getPackageInfo(context.packageName, signatureFlags()))
         }.getOrNull().orEmpty()
-        val actual = archive.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        val actual = signerDigests(archive)
 
         if (!ApkSignatureMatcher.matches(expected, actual)) {
             return Result.failure(IllegalStateException("更新包签名与已安装应用不一致，已阻止安装"))
         }
         return Result.success(Unit)
     }
+
+    /**
+     * 读取签名用的 flag。
+     *
+     * `GET_SIGNING_CERTIFICATES` 从 API 28 才有，minSdk 26 的机型上只能用已废弃的 `GET_SIGNATURES`。
+     */
+    private fun signatureFlags(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+
+    /** 取出包信息里的签名证书字节；API 28 起走 `signingInfo`，更早版本回退到 `signatures`。 */
+    private fun signerDigests(info: PackageInfo): List<ByteArray> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures?.map { it.toByteArray() }.orEmpty()
+        }
 }
 
 /**

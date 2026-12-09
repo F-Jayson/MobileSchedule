@@ -49,8 +49,10 @@ import com.example.mobileschedule.data.cloud.CloudSyncStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.annotation.SuppressLint
 
 @Composable
+@SuppressLint("LocalContextGetResourceValueCall")
 fun CloudAccountSyncDialog(
     config: CloudAccountConfig,
     syncStatus: CloudSyncStatus,
