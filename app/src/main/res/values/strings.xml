@@ -771,4 +771,12 @@
     <string name="today_screen_003">今天全天没有排课，给自己充充电，去图书馆看看书或者运动一下吧~</string>
     <string name="today_screen_002">轻松无课日</string>
     <string name="today_screen_001">按全天节次找教室</string>
+    <string name="schedule_export_sheet_toast_01">课表长图已成功保存到系统相册！</string>
+    <string name="schedule_export_sheet_toast_02">保存失败，请检查存储权限</string>
+    <string name="schedule_export_sheet_toast_03">导出异常: %1$s</string>
+    <string name="schedule_export_sheet_toast_04">调起分享失败: %1$s</string>
+    <string name="schedule_share_code_dialog_toast_01">分享码已复制</string>
+    <string name="schedule_share_code_dialog_toast_02">复制失败，请手动长按选择</string>
+    <string name="main_activity_toast_01">已登录 %1$s，课表将与网页端自动同步</string>
+    <string name="main_activity_toast_02">统一账号登录失败，请重试</string>
 </resources>

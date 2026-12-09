@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.cloud.CloudAccountSyncManager
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
 import com.example.mobileschedule.data.preferences.AppThemeMode
@@ -109,13 +110,13 @@ class MainActivity : ComponentActivity() {
             result.onSuccess { user ->
                 Toast.makeText(
                     this@MainActivity,
-                    "已登录 ${user.nickname}，课表将与网页端自动同步",
+                    this@MainActivity.getString(R.string.main_activity_toast_01, user.nickname),
                     Toast.LENGTH_LONG,
                 ).show()
             }.onFailure { err ->
                 Toast.makeText(
                     this@MainActivity,
-                    err.localizedMessage ?: "统一账号登录失败，请重试",
+                    err.localizedMessage ?: this@MainActivity.getString(R.string.main_activity_toast_02),
                     Toast.LENGTH_LONG,
                 ).show()
             }

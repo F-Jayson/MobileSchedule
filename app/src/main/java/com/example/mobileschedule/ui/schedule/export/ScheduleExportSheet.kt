@@ -374,14 +374,14 @@ fun ScheduleExportSheet(
                                 val filename = "MobileSchedule_Week${activeWeek.schedule.week}_${System.currentTimeMillis()}.png"
                                 val uri = ScheduleImageExporter.saveToGallery(context, bitmap, filename)
                                 if (uri != null) {
-                                    Toast.makeText(context, "课表长图已成功保存到系统相册！", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, context.getString(R.string.schedule_export_sheet_toast_01), Toast.LENGTH_LONG).show()
                                     onDismiss()
                                 } else {
-                                    Toast.makeText(context, "保存失败，请检查存储权限", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.schedule_export_sheet_toast_02), Toast.LENGTH_SHORT).show()
                                 }
                             } catch (e: Exception) {
                                 AppLog.warn("ScheduleExportSheet", "ScheduleExportSheet 执行失败", e)
-                                Toast.makeText(context, "导出异常: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.schedule_export_sheet_toast_03, e.localizedMessage), Toast.LENGTH_SHORT).show()
                             } finally {
                                 isExporting = false
                             }
@@ -440,7 +440,7 @@ fun ScheduleExportSheet(
                                 onDismiss()
                             } catch (e: Exception) {
                                 AppLog.warn("ScheduleExportSheet", "ScheduleExportSheet 执行失败", e)
-                                Toast.makeText(context, "调起分享失败: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.schedule_export_sheet_toast_04, e.localizedMessage), Toast.LENGTH_SHORT).show()
                             } finally {
                                 isExporting = false
                             }

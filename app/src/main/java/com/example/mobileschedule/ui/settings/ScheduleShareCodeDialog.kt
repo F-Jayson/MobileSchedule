@@ -417,8 +417,8 @@ private fun copyToClipboard(context: Context, text: String) {
     runCatching {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText("课表分享码", text))
-        Toast.makeText(context, "分享码已复制", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.schedule_share_code_dialog_toast_01), Toast.LENGTH_SHORT).show()
     }.onFailure {
-        Toast.makeText(context, "复制失败，请手动长按选择", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.schedule_share_code_dialog_toast_02), Toast.LENGTH_SHORT).show()
     }
 }
