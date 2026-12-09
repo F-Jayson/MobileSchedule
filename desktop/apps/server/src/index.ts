@@ -1,12 +1,15 @@
 import 'dotenv/config'
 import { loadServerConfig } from './config.js'
 import { createScheduleServer } from './app.js'
+import { ensureDataDirWritable } from './services/dataDirPreflight.js'
 
 /** 关闭时等待在途请求的上限；超时后强制退出，避免挂起连接拖住进程。 */
 const SHUTDOWN_FORCE_EXIT_MS = 10_000
 
 async function main() {
   const config = loadServerConfig()
+  // 先确认数据目录可写：卷属主错误要在启动阶段暴露，而不是等第一个用户建库时抛 EACCES。
+  ensureDataDirWritable(config.dataDir)
   const ctx = await createScheduleServer(config)
 
   const server = ctx.app.listen(config.port, config.host, () => {

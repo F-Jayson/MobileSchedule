@@ -16,7 +16,13 @@ services:
     ports:
       - "127.0.0.1:${SCHEDULE_BIND_PORT:-5280}:5280"
     volumes:
+      # 具名卷首次创建时会继承镜像内 /data 的属主（node:node），无需额外 chown。
+      # 若改用宿主机目录绑定挂载，必须先 chown -R 1000:1000 <目录>，否则容器内写库会报 EACCES
+      # （服务启动时会做一次写入探针并直接给出提示）。
       - schedule_data:/data
+    # 服务端优雅关闭最长等待 10s 后强制退出；Docker 默认只给 10s 就会 SIGKILL，
+    # 留出余量保证在途请求与数据库落盘能收尾。
+    stop_grace_period: 30s
     logging:
       driver: json-file
       options:
