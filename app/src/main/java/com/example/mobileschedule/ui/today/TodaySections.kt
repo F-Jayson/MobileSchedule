@@ -8,12 +8,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mobileschedule.data.model.*
+import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.common.pageHeaderBackground
 import com.example.mobileschedule.ui.today.countdown.CountdownTarget
 import com.example.mobileschedule.ui.today.countdown.TodayCountdownPill
@@ -82,7 +84,7 @@ internal fun TodaySimpleHeader(
                 modifier = Modifier.testTag("today_find_room_manual"),
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
             ) {
-                Text("找自习教室")
+                Text(stringResource(R.string.today_sections_004))
             }
         }
     }
@@ -120,7 +122,7 @@ internal fun TodayTomorrowPreviewCard(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
                         Text(
-                            text = "明日预告",
+                            text = stringResource(R.string.today_sections_003),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -210,7 +212,7 @@ internal fun TodayUpcomingTasksCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "近期课程待办",
+                        text = stringResource(R.string.today_sections_002),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -232,7 +234,7 @@ internal fun TodayUpcomingTasksCard(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     modifier = Modifier.testTag("today_open_task_center"),
                 ) {
-                    Text("管理全部", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.today_sections_001), style = MaterialTheme.typography.labelMedium)
                 }
             }
 

@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.schedule.wallpaper.ScheduleWallpaperManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -600,7 +602,7 @@ internal fun WeekHeaderRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         displayedDays.forEach { dayItem ->
-            val label = if (compactHeader) dayItem.label.removePrefix("周") else dayItem.label
+            val label = if (compactHeader) dayItem.label.removePrefix(stringResource(R.string.week_grid_header_001)) else dayItem.label
             val dateLabel = if (compactHeader) "${dayItem.date.dayOfMonth}"
                 else "%02d-%02d".format(dayItem.date.monthValue, dayItem.date.dayOfMonth)
             val isToday = dayItem.date == today

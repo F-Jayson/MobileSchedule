@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -120,7 +121,7 @@ internal fun TodayBreakGapRow(
             },
         ) {
             Text(
-                text = gap?.label ?: "课间空档",
+                text = gap?.label ?: stringResource(R.string.today_cards_010),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 color = if (gap?.isLunchOrLongBreak == true) {
@@ -137,7 +138,7 @@ internal fun TodayBreakGapRow(
                 modifier = Modifier.testTag("today_find_room_gap_$index"),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Text("找自习教室")
+                Text(stringResource(R.string.today_cards_009))
             }
         }
     }
@@ -286,7 +287,7 @@ internal fun TodayStatusSummaryBanner(courses: List<TodayCourseItem>, currentTim
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "今日课程已全部结束，辛苦啦！",
+                        text = stringResource(R.string.today_cards_008),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -441,9 +442,9 @@ internal fun TodayCourseCard(
 
                 // Origin tag
                 val originLabel = when (arrangement.origin) {
-                    is CourseOrigin.Manual -> "手动"
-                    is CourseOrigin.SchoolImport -> "教务导入"
-                    is CourseOrigin.Legacy -> "已归档"
+                    is CourseOrigin.Manual -> stringResource(R.string.today_cards_007)
+                    is CourseOrigin.SchoolImport -> stringResource(R.string.today_cards_006)
+                    is CourseOrigin.Legacy -> stringResource(R.string.today_cards_005)
                 }
                 Text(
                     text = originLabel,
@@ -519,7 +520,7 @@ internal fun TodayStatusBadge(item: TodayCourseItem, currentTime: LocalTime, acc
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "正在上课",
+                        text = stringResource(R.string.today_cards_004),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
@@ -544,7 +545,7 @@ internal fun TodayStatusBadge(item: TodayCourseItem, currentTime: LocalTime, acc
                     modifier = tagModifier,
                 ) {
                     Text(
-                        text = if (minutesUntilStart <= 60) "下一节 · 剩 ${minutesUntilStart}m" else "下一节",
+                        text = if (minutesUntilStart <= 60) "下一节 · 剩 ${minutesUntilStart}m" else stringResource(R.string.today_cards_003),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -558,7 +559,7 @@ internal fun TodayStatusBadge(item: TodayCourseItem, currentTime: LocalTime, acc
                     modifier = tagModifier,
                 ) {
                     Text(
-                        text = item.startTime?.let { "$it 开始" } ?: "未开始",
+                        text = item.startTime?.let { "$it 开始" } ?: stringResource(R.string.today_cards_002),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -573,7 +574,7 @@ internal fun TodayStatusBadge(item: TodayCourseItem, currentTime: LocalTime, acc
                 modifier = tagModifier,
             ) {
                 Text(
-                    text = "已下课",
+                    text = stringResource(R.string.today_cards_001),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -20,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.selection.selectable
 import android.Manifest
 import androidx.compose.ui.platform.LocalContext
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.calendar.SystemCalendarSyncManager
 import com.example.mobileschedule.data.cloud.WebDavBackupItem
 import com.example.mobileschedule.data.cloud.WebDavConfig
@@ -190,33 +192,33 @@ fun ScheduleManagementScreen(
     var showWebDavDialog by rememberSaveable { mutableStateOf(false) }
     deleting?.let { semester ->
         val activeHint = if (state is SettingsHomeUiState.Ready && state.activeId == semester.id) {
-            "当前学期删除后，将切换到最近新建的其他学期；没有其他学期时显示空课表。"
+            stringResource(R.string.settings_mgmt_033)
         } else ""
         AlertDialog(onDismissRequest = { deleting = null },
             modifier = Modifier.testTag("management_delete_dialog"),
-            title = { Text("删除学期") },
+            title = { Text(stringResource(R.string.settings_mgmt_001)) },
             text = { Text("将删除“${semester.displayName}”及其全部课程安排、导入记录、学期日历和节次配置。此操作无法撤销。$activeHint",
                 modifier = Modifier.testTag("management_delete_message")) },
             confirmButton = { TextButton(onClick = { deleting = null; onDelete(semester.id) },
                 enabled = !busy, modifier = Modifier.testTag("management_confirm_delete"),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("删除") } },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.settings_mgmt_032)) } },
             dismissButton = { TextButton(onClick = { deleting = null },
-                modifier = Modifier.testTag("management_cancel_delete")) { Text("取消") } })
+                modifier = Modifier.testTag("management_cancel_delete")) { Text(stringResource(R.string.settings_mgmt_021)) } })
     }
     clearing?.let { semester ->
         AlertDialog(onDismissRequest = { clearing = null },
-            title = { Text("清除课程安排") },
+            title = { Text(stringResource(R.string.settings_mgmt_031)) },
             text = { Text("将清除“${semester.displayName}”的全部课程安排和导入记录，保留学期日历与节次配置。") },
             confirmButton = { TextButton(onClick = { clearing = null; onClear(semester.id) },
-                enabled = !busy, modifier = Modifier.testTag("management_confirm_clear")) { Text("清除") } },
-            dismissButton = { TextButton(onClick = { clearing = null }, modifier = Modifier.testTag("management_cancel_clear")) { Text("取消") } })
+                enabled = !busy, modifier = Modifier.testTag("management_confirm_clear")) { Text(stringResource(R.string.settings_mgmt_030)) } },
+            dismissButton = { TextButton(onClick = { clearing = null }, modifier = Modifier.testTag("management_cancel_clear")) { Text(stringResource(R.string.settings_mgmt_021)) } })
     }
     importPreview?.let { preview ->
         var overwrite by remember(preview) { mutableStateOf(preview.existingSemesterId != null) }
         AlertDialog(
             onDismissRequest = onDismissImport,
             modifier = Modifier.testTag("backup_import_dialog"),
-            title = { Text("恢复课表备份", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.settings_mgmt_029), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("学期名称：${preview.displayName}", fontWeight = FontWeight.SemiBold)
@@ -253,9 +255,9 @@ fun ScheduleManagementScreen(
                                 onClick = { overwrite = true },
                             )
                             Column(Modifier.padding(start = 8.dp)) {
-                                Text("覆盖同名学期", fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.settings_mgmt_028), fontWeight = FontWeight.Medium)
                                 Text(
-                                    "将清空并替换该学期现有的课程与配置，不可撤销",
+                                    stringResource(R.string.settings_mgmt_027),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
@@ -277,9 +279,9 @@ fun ScheduleManagementScreen(
                                 onClick = { overwrite = false },
                             )
                             Column(Modifier.padding(start = 8.dp)) {
-                                Text("作为新学期导入", fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.settings_mgmt_026), fontWeight = FontWeight.Medium)
                                 Text(
-                                    "保留现有同名学期，自动重命名新建学期",
+                                    stringResource(R.string.settings_mgmt_025),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -287,7 +289,7 @@ fun ScheduleManagementScreen(
                         }
                     } else {
                         Text(
-                            "将把此备份作为全新学期导入到本地课表中。",
+                            stringResource(R.string.settings_mgmt_024),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -305,7 +307,7 @@ fun ScheduleManagementScreen(
                         ButtonDefaults.buttonColors()
                     },
                 ) {
-                    Text(if (preview.existingSemesterId != null && overwrite) "确认覆盖" else "确认导入")
+                    Text(if (preview.existingSemesterId != null && overwrite) stringResource(R.string.settings_mgmt_023) else stringResource(R.string.settings_mgmt_022))
                 }
             },
             dismissButton = {
@@ -314,14 +316,14 @@ fun ScheduleManagementScreen(
                     enabled = !busy,
                     modifier = Modifier.testTag("backup_import_dismiss"),
                 ) {
-                    Text("取消")
+                    Text(stringResource(R.string.settings_mgmt_021))
                 }
             },
         )
     }
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = {
         AppPageTopBar(
-            title = { Text("课表管理", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.settings_mgmt_020), fontWeight = FontWeight.Bold) },
             navigationIcon = { AppBackIconButton(onClick = onBack) },
         )
     }) { padding ->
@@ -331,10 +333,10 @@ fun ScheduleManagementScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onImport, enabled = !busy, modifier = Modifier.weight(1f).testTag("settings_import")) {
-                            Text("导入课表")
+                            Text(stringResource(R.string.settings_mgmt_019))
                         }
                         OutlinedButton(onClick = onCreate, enabled = !busy, modifier = Modifier.weight(1f).testTag("settings_create")) {
-                            Text("新建学期")
+                            Text(stringResource(R.string.settings_mgmt_018))
                         }
                     }
                     OutlinedButton(
@@ -342,7 +344,7 @@ fun ScheduleManagementScreen(
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth().testTag("management_import_backup"),
                     ) {
-                        Text("导入备份（JSON）")
+                        Text(stringResource(R.string.settings_mgmt_017))
                     }
                 }
             }
@@ -364,32 +366,32 @@ fun ScheduleManagementScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("系统本地日历", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                            Text("可将学期课表写入系统自带日历，方便在手机负一屏与智能手表手环中查看", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.settings_mgmt_016), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.settings_mgmt_015), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         OutlinedButton(
                             onClick = onClearCalendar,
                             enabled = !busy,
                             modifier = Modifier.testTag("management_clear_system_calendar"),
                         ) {
-                            Text("移除系统课表")
+                            Text(stringResource(R.string.settings_mgmt_014))
                         }
                     }
                 }
             }
             if (busy) item { Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(24.dp))
-                Text("正在处理课表…", Modifier.padding(start = 12.dp))
+                Text(stringResource(R.string.settings_mgmt_013), Modifier.padding(start = 12.dp))
             } }
             if (actionError != null) item { Text(actionError, color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.testTag("management_error")) }
             if (actionMessage != null) item { Text(actionMessage, color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.testTag("management_result")) }
             when (state) {
-                SettingsHomeUiState.Loading -> item { Text("正在读取学期…") }
-                SettingsHomeUiState.Error -> item { Text("无法读取学期，请返回后重试。", color = MaterialTheme.colorScheme.error) }
+                SettingsHomeUiState.Loading -> item { Text(stringResource(R.string.settings_mgmt_012)) }
+                SettingsHomeUiState.Error -> item { Text(stringResource(R.string.settings_mgmt_011), color = MaterialTheme.colorScheme.error) }
                 is SettingsHomeUiState.Ready -> {
-                    if (state.semesters.isEmpty()) item { Text("请新建学期并配置第1周周一、总周数和节次。") }
+                    if (state.semesters.isEmpty()) item { Text(stringResource(R.string.settings_mgmt_010)) }
                     items(state.semesters, key = { it.id }) { semester ->
                         val active = semester.id == state.activeId
                         Surface(
@@ -420,7 +422,7 @@ fun ScheduleManagementScreen(
                                                     color = MaterialTheme.colorScheme.primaryContainer,
                                                 ) {
                                                     Text(
-                                                        "当前学期",
+                                                        stringResource(R.string.settings_mgmt_009),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -431,7 +433,7 @@ fun ScheduleManagementScreen(
                                         }
                                         Text(
                                             semester.config?.let { "第1周 ${it.firstWeekMonday} · ${it.totalWeeks}周 · ${it.totalSections}节" }
-                                                ?: "尚未配置周次与节次",
+                                                ?: stringResource(R.string.settings_mgmt_008),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -445,7 +447,7 @@ fun ScheduleManagementScreen(
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.testTag("settings_activate_${semester.id}"),
                                             ) {
-                                                Text("设为当前", style = MaterialTheme.typography.labelMedium)
+                                                Text(stringResource(R.string.settings_mgmt_007), style = MaterialTheme.typography.labelMedium)
                                             }
                                         }
                                         TextButton(
@@ -453,7 +455,7 @@ fun ScheduleManagementScreen(
                                             enabled = !busy,
                                             modifier = Modifier.testTag("settings_edit_${semester.id}"),
                                         ) {
-                                            Text("编辑配置")
+                                            Text(stringResource(R.string.settings_mgmt_006))
                                         }
                                     }
                                 }
@@ -465,7 +467,7 @@ fun ScheduleManagementScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_export_${semester.id}"),
                                     ) {
-                                        Text("导出 JSON")
+                                        Text(stringResource(R.string.settings_mgmt_005))
                                     }
                                     OutlinedButton(
                                         onClick = { onExportIcs(semester.id) },
@@ -473,7 +475,7 @@ fun ScheduleManagementScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_export_ics_${semester.id}"),
                                     ) {
-                                        Text("导出 .ics")
+                                        Text(stringResource(R.string.settings_mgmt_004))
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -483,7 +485,7 @@ fun ScheduleManagementScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_sync_calendar_${semester.id}"),
                                     ) {
-                                        Text("同步系统日历")
+                                        Text(stringResource(R.string.settings_mgmt_003))
                                     }
                                     OutlinedButton(
                                         onClick = { clearing = semester },
@@ -491,7 +493,7 @@ fun ScheduleManagementScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f).testTag("management_clear_${semester.id}"),
                                     ) {
-                                        Text("清除课表")
+                                        Text(stringResource(R.string.settings_mgmt_002))
                                     }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -505,7 +507,7 @@ fun ScheduleManagementScreen(
                                         modifier = Modifier.testTag("management_delete_${semester.id}"),
                                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     ) {
-                                        Text("删除学期")
+                                        Text(stringResource(R.string.settings_mgmt_001))
                                     }
                                 }
                             }

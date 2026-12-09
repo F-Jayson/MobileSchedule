@@ -33,12 +33,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.WindowInsets
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusQueryResult
 import com.example.mobileschedule.data.campus.RoomAvailability
 import com.example.mobileschedule.data.campus.RoomQueryHit
@@ -96,7 +98,7 @@ fun RoomFinderScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("找自习教室", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.room_finder_025), fontWeight = FontWeight.Bold) },
                 navigationIcon = { AppBackIconButton(onClick = onBack, testTag = "room_finder_back") },
             )
         },
@@ -161,16 +163,16 @@ private fun IntroCard(
                     CircularProgressIndicator(modifier = Modifier.testTag("room_finder_loading"))
                 }
                 RoomFinderStatus.Empty -> {
-                    Text("还没有校园数据", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.room_finder_024), fontWeight = FontWeight.Bold)
                     Text(
-                        "空教室数据由管理员在管理端统一维护发布。应用联网时会自动同步并离线缓存，" +
-                            "点「同步校园数据」可立即检查更新。快照只保存场地、时间和覆盖信息，个人课表仍留在原来的位置。",
+                        stringResource(R.string.room_finder_023) +
+                            stringResource(R.string.room_finder_022),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 RoomFinderStatus.Damaged -> {
-                    Text("本地校园数据已损坏", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                    Text("点「同步校园数据」重新拉取一份校验通过的快照后即可查询；同步失败不会覆盖仍可使用的版本。")
+                    Text(stringResource(R.string.room_finder_021), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.room_finder_020))
                 }
                 RoomFinderStatus.Ready -> {
                     Text(state.snapshotLabel.orEmpty(), fontWeight = FontWeight.Bold, modifier = Modifier.testTag("room_finder_snapshot"))
@@ -195,11 +197,11 @@ private fun IntroCard(
                 enabled = !state.syncing,
                 modifier = Modifier.testTag("room_finder_sync"),
             ) {
-                Text(if (state.status == RoomFinderStatus.Ready) "检查更新" else "同步校园数据")
+                Text(if (state.status == RoomFinderStatus.Ready) stringResource(R.string.room_finder_019) else stringResource(R.string.room_finder_018))
             }
             if (state.diagnostics != null) {
                 TextButton(onClick = onToggleDiagnostics, modifier = Modifier.testTag("room_finder_diagnostics_toggle")) {
-                    Text(if (state.showDiagnostics) "收起数据说明" else "数据说明")
+                    Text(if (state.showDiagnostics) stringResource(R.string.room_finder_017) else stringResource(R.string.room_finder_016))
                 }
                 if (state.showDiagnostics) DiagnosticsBlock(state)
             }
@@ -253,7 +255,7 @@ private fun FilterCard(
         modifier = Modifier.fillMaxWidth().testTag("room_finder_filters"),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("查询条件", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.room_finder_015), fontWeight = FontWeight.Bold)
             ChoiceRow(state.campuses, state.selectedCampus, onCampus, "room_finder_campus")
             BuildingMenu(state.buildings, state.selectedBuilding, onBuilding)
             ChoiceRow(state.categoryChoices, null, onToggleCategory, "room_finder_category", state.selectedCategories)
@@ -261,27 +263,27 @@ private fun FilterCard(
                 OutlinedTextField(
                     value = state.week,
                     onValueChange = onWeek,
-                    label = { Text("教学周") },
+                    label = { Text(stringResource(R.string.room_finder_014)) },
                     modifier = Modifier.weight(1f).testTag("room_finder_week"),
                     singleLine = true,
                 )
                 OutlinedTextField(
                     value = state.sectionStart,
                     onValueChange = onSectionStart,
-                    label = { Text("开始节") },
+                    label = { Text(stringResource(R.string.room_finder_013)) },
                     modifier = Modifier.weight(1f).testTag("room_finder_section_start"),
                     singleLine = true,
                 )
                 OutlinedTextField(
                     value = state.sectionEnd,
                     onValueChange = onSectionEnd,
-                    label = { Text("结束节") },
+                    label = { Text(stringResource(R.string.room_finder_012)) },
                     modifier = Modifier.weight(1f).testTag("room_finder_section_end"),
                     singleLine = true,
                 )
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(1 to "周一", 2 to "周二", 3 to "周三", 4 to "周四", 5 to "周五", 6 to "周六", 7 to "周日").forEach { (day, label) ->
+                listOf(1 to stringResource(R.string.room_finder_011), 2 to stringResource(R.string.room_finder_010), 3 to stringResource(R.string.room_finder_009), 4 to stringResource(R.string.room_finder_008), 5 to stringResource(R.string.room_finder_007), 6 to stringResource(R.string.room_finder_006), 7 to stringResource(R.string.room_finder_005)).forEach { (day, label) ->
                     FilterChip(
                         selected = state.dayOfWeek == day,
                         onClick = { onDay(day) },
@@ -291,7 +293,7 @@ private fun FilterCard(
                 }
             }
             Button(onClick = onQuery, modifier = Modifier.fillMaxWidth().testTag("room_finder_query")) {
-                Text("查询")
+                Text(stringResource(R.string.room_finder_004))
             }
         }
     }
@@ -317,10 +319,10 @@ private fun ChoiceRow(
 private fun BuildingMenu(buildings: List<String>, selected: String, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { expanded = true }, modifier = Modifier.testTag("room_finder_building")) {
-        Text(if (selected.isBlank()) "全部教学楼" else selected)
+        Text(if (selected.isBlank()) stringResource(R.string.room_finder_003) else selected)
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        DropdownMenuItem(text = { Text("全部教学楼") }, onClick = {
+        DropdownMenuItem(text = { Text(stringResource(R.string.room_finder_003)) }, onClick = {
             expanded = false
             onSelect("")
         })
@@ -373,7 +375,7 @@ private fun ResultSummary(
 @Composable
 private fun RoomResultCard(hit: RoomQueryHit, state: RoomFinderUiState) {
     val sections = if (hit.availability == RoomAvailability.OCCUPIED) hit.occupiedSections else hit.clearSections
-    val status = if (hit.availability == RoomAvailability.OCCUPIED) "有排课" else "快照未见排课"
+    val status = if (hit.availability == RoomAvailability.OCCUPIED) stringResource(R.string.room_finder_002) else stringResource(R.string.room_finder_001)
     val clock = confirmedSectionClock(state.sectionTimes, sections, state.timesConfirmed)
     Surface(
         shape = RoundedCornerShape(16.dp),

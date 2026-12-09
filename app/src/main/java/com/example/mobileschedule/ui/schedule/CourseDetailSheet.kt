@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.CourseArrangement
 import com.example.mobileschedule.data.model.CourseOrigin
 import com.example.mobileschedule.data.model.CourseTask
@@ -121,7 +123,7 @@ internal fun CourseDetailSheet(
                         ) {
                             CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
                             Text(
-                                "正在读取课程详情…",
+                                stringResource(R.string.course_detail_036),
                                 modifier = Modifier.padding(start = 12.dp).testTag("detail_loading"),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
@@ -134,7 +136,7 @@ internal fun CourseDetailSheet(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         ) {
                             Text(
-                                "这条课程安排已不存在，可能已被重新导入的课表替换。",
+                                stringResource(R.string.course_detail_035),
                                 modifier = Modifier.padding(16.dp).testTag("detail_missing"),
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -148,7 +150,7 @@ internal fun CourseDetailSheet(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         ) {
                             Text(
-                                "暂时无法读取课程详情，请关闭后重试。",
+                                stringResource(R.string.course_detail_034),
                                 modifier = Modifier.padding(16.dp).testTag("detail_error"),
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -179,7 +181,7 @@ internal fun CourseDetailSheet(
                                         modifier = Modifier.size(10.dp),
                                     ) {}
                                     Text(
-                                        "课程信息",
+                                        stringResource(R.string.course_detail_033),
                                         modifier = Modifier.padding(start = 8.dp),
                                         color = colorPalette.secondaryText,
                                         fontWeight = FontWeight.Bold,
@@ -252,7 +254,7 @@ internal fun CourseDetailSheet(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            "非本周",
+                                            stringResource(R.string.course_detail_032),
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             style = MaterialTheme.typography.labelSmall,
@@ -290,7 +292,7 @@ internal fun CourseDetailSheet(
                                     val last = ScheduleDisplayDefaults.forUnconfiguredSection(course.endSection)
                                     if (first != null && last != null)
                                         "${first.start.format(detailTimeFormat)}–${last.end.format(detailTimeFormat)}（默认节次时间）"
-                                    else "未配置节次时间"
+                                    else stringResource(R.string.course_detail_031)
                                 }
                                 DetailLine("时间：$time", "detail_time")
                             }
@@ -318,13 +320,13 @@ internal fun CourseDetailSheet(
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 when (val origin = course.origin) {
                                     is CourseOrigin.SchoolImport -> {
-                                        val school = if (origin.scope.schoolId.equals("fjnu", ignoreCase = true)) "福建师范大学"
+                                        val school = if (origin.scope.schoolId.equals("fjnu", ignoreCase = true)) stringResource(R.string.course_detail_030)
                                             else origin.scope.schoolId
                                         DetailLine("学校：$school", "detail_school")
                                         DetailLine("来源学期：${state.sourceTermLabel ?: origin.scope.sourceTermId}", "detail_source_term")
                                     }
-                                    CourseOrigin.Manual -> DetailLine("来源：手动课程", "detail_source")
-                                    CourseOrigin.Legacy -> DetailLine("来源：历史课程", "detail_source")
+                                    CourseOrigin.Manual -> DetailLine(stringResource(R.string.course_detail_029), "detail_source")
+                                    CourseOrigin.Legacy -> DetailLine(stringResource(R.string.course_detail_028), "detail_source")
                                 }
                             }
                         }
@@ -343,7 +345,7 @@ internal fun CourseDetailSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        "课程备注",
+                                        stringResource(R.string.course_detail_027),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -352,25 +354,25 @@ internal fun CourseDetailSheet(
                                             TextButton(
                                                 onClick = {
                                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                    clipboard?.setPrimaryClip(ClipData.newPlainText("课程备注", noteText))
-                                                    Toast.makeText(context, "备注已复制", Toast.LENGTH_SHORT).show()
+                                                    clipboard?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.course_detail_027), noteText))
+                                                    Toast.makeText(context, context.getString(R.string.course_detail_note_copied), Toast.LENGTH_SHORT).show()
                                                 },
                                                 modifier = Modifier.testTag("detail_copy_note"),
                                             ) {
-                                                Text("复制")
+                                                Text(stringResource(R.string.course_detail_026))
                                             }
                                         }
                                         TextButton(
                                             onClick = { showEditNoteDialog = true },
                                             modifier = Modifier.testTag("detail_edit_note"),
                                         ) {
-                                            Text(if (noteText.isBlank()) "+ 添加备注" else "编辑", fontWeight = FontWeight.Bold)
+                                            Text(if (noteText.isBlank()) stringResource(R.string.course_detail_025) else stringResource(R.string.course_detail_024), fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
                                 if (noteText.isBlank()) {
                                     Text(
-                                        "可记录 QQ 群号、平时分占比、实验要求等（重导入课表后仍保留）",
+                                        stringResource(R.string.course_detail_023),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -404,14 +406,14 @@ internal fun CourseDetailSheet(
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier.weight(1f).testTag("detail_single_week_cancel"),
                                         ) {
-                                            Text("仅本周停课")
+                                            Text(stringResource(R.string.course_detail_022))
                                         }
                                         FilledTonalButton(
                                             onClick = { showRelocateDialog = true },
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier.weight(1f).testTag("detail_single_week_relocate"),
                                         ) {
-                                            Text("仅本周换教室")
+                                            Text(stringResource(R.string.course_detail_021))
                                         }
                                     }
                                 }
@@ -432,7 +434,7 @@ internal fun CourseDetailSheet(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "待办与日程",
+                                            stringResource(R.string.course_detail_020),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -458,7 +460,7 @@ internal fun CourseDetailSheet(
                                         onClick = { showAddTaskDialog = true },
                                         modifier = Modifier.testTag("detail_add_task"),
                                     ) {
-                                        Text("+ 添加", fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.course_detail_019), fontWeight = FontWeight.Bold)
                                     }
                                 }
 
@@ -469,7 +471,7 @@ internal fun CourseDetailSheet(
                                         modifier = Modifier.fillMaxWidth().testTag("detail_tasks_empty"),
                                     ) {
                                         Text(
-                                            "暂无课程待办或考试，点击右上角添加",
+                                            stringResource(R.string.course_detail_018),
                                             modifier = Modifier.padding(14.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -509,7 +511,7 @@ internal fun CourseDetailSheet(
                                     .weight(1f)
                                     .testTag("detail_edit_course"),
                             ) {
-                                Text("编辑课程", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.course_detail_017), fontWeight = FontWeight.SemiBold)
                             }
                             OutlinedButton(
                                 onClick = { showDeleteDialog = true },
@@ -521,7 +523,7 @@ internal fun CourseDetailSheet(
                                     .weight(1f)
                                     .testTag("detail_delete_course"),
                             ) {
-                                Text("删除课程", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.course_detail_015), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -534,7 +536,7 @@ internal fun CourseDetailSheet(
                                 .padding(horizontal = 20.dp, vertical = 4.dp)
                                 .testTag("detail_copy_course"),
                         ) {
-                            Text("复制为手动课程", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.course_detail_016), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     CourseOrigin.Legacy -> Unit
@@ -543,14 +545,14 @@ internal fun CourseDetailSheet(
                 if (showDeleteDialog) {
                     AlertDialog(
                         onDismissRequest = { showDeleteDialog = false },
-                        title = { Text("删除课程") },
+                        title = { Text(stringResource(R.string.course_detail_015)) },
                         text = { Text("确定要删除课程“${course.name}”吗？此操作无法撤销。") },
                         dismissButton = {
                             TextButton(
                                 onClick = { showDeleteDialog = false },
                                 modifier = Modifier.testTag("delete_course_dialog_cancel"),
                             ) {
-                                Text("取消")
+                                Text(stringResource(R.string.course_detail_007))
                             }
                         },
                         confirmButton = {
@@ -564,7 +566,7 @@ internal fun CourseDetailSheet(
                                 ),
                                 modifier = Modifier.testTag("delete_course_dialog_confirm"),
                             ) {
-                                Text("确认删除")
+                                Text(stringResource(R.string.course_detail_014))
                             }
                         },
                         modifier = Modifier.testTag("delete_course_dialog"),
@@ -587,13 +589,13 @@ internal fun CourseDetailSheet(
                     AlertDialog(
                         onDismissRequest = { showEditNoteDialog = false },
                         shape = RoundedCornerShape(24.dp),
-                        title = { Text("编辑课程备注", fontWeight = FontWeight.Bold) },
+                        title = { Text(stringResource(R.string.course_detail_013), fontWeight = FontWeight.Bold) },
                         text = {
                             OutlinedTextField(
                                 value = draftNote,
                                 onValueChange = { draftNote = it.take(500) },
                                 label = { Text("${course.name} · 备注") },
-                                placeholder = { Text("例如：课程群 123456789 · 平时分 40% + 期末 60%") },
+                                placeholder = { Text(stringResource(R.string.course_detail_012)) },
                                 minLines = 3,
                                 maxLines = 6,
                                 modifier = Modifier.fillMaxWidth().testTag("detail_note_input"),
@@ -607,12 +609,12 @@ internal fun CourseDetailSheet(
                                 },
                                 modifier = Modifier.testTag("detail_note_save"),
                             ) {
-                                Text("保存")
+                                Text(stringResource(R.string.course_detail_011))
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { showEditNoteDialog = false }) {
-                                Text("取消")
+                                Text(stringResource(R.string.course_detail_007))
                             }
                         },
                         modifier = Modifier.testTag("detail_note_dialog"),
@@ -628,8 +630,8 @@ internal fun CourseDetailSheet(
                             OutlinedTextField(
                                 value = tempLocation,
                                 onValueChange = { tempLocation = it.take(40) },
-                                label = { Text("新教室 / 地点") },
-                                placeholder = { Text("例如：知明2-203") },
+                                label = { Text(stringResource(R.string.course_detail_010)) },
+                                placeholder = { Text(stringResource(R.string.course_detail_009)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("detail_relocate_input"),
                             )
@@ -644,10 +646,10 @@ internal fun CourseDetailSheet(
                                 },
                                 enabled = tempLocation.isNotBlank(),
                                 modifier = Modifier.testTag("detail_relocate_save"),
-                            ) { Text("保存调整") }
+                            ) { Text(stringResource(R.string.course_detail_008)) }
                         },
                         dismissButton = {
-                            TextButton(onClick = { showRelocateDialog = false }) { Text("取消") }
+                            TextButton(onClick = { showRelocateDialog = false }) { Text(stringResource(R.string.course_detail_007)) }
                         },
                         modifier = Modifier.testTag("detail_relocate_dialog"),
                     )
@@ -665,7 +667,7 @@ internal fun CourseDetailSheet(
                     .padding(horizontal = 20.dp, vertical = 8.dp)
                     .testTag("detail_close"),
             ) {
-                Text("关闭", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.course_detail_006), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -726,10 +728,10 @@ private fun TaskItemRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val (typeLabel, typeBgColor, typeTextColor) = when (task.type) {
-                        CourseTaskType.HOMEWORK -> Triple("作业", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                        CourseTaskType.EXAM -> Triple("考试", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                        CourseTaskType.EXPERIMENT -> Triple("实验", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
-                        CourseTaskType.CUSTOM -> Triple("其他", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                        CourseTaskType.HOMEWORK -> Triple(stringResource(R.string.course_detail_005), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                        CourseTaskType.EXAM -> Triple(stringResource(R.string.course_detail_004), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                        CourseTaskType.EXPERIMENT -> Triple(stringResource(R.string.course_detail_003), MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                        CourseTaskType.CUSTOM -> Triple(stringResource(R.string.course_detail_002), MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                     Surface(
                         shape = RoundedCornerShape(4.dp),
@@ -787,7 +789,7 @@ private fun TaskItemRow(
                 modifier = Modifier.testTag("task_delete_${task.id}")
             ) {
                 Text(
-                    "删除",
+                    stringResource(R.string.course_detail_001),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
                 )

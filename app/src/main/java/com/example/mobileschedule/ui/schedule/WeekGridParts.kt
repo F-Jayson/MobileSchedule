@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.schedule.wallpaper.ScheduleContrastHelper
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -187,7 +189,7 @@ internal fun WeekScheduleContent(
                     shadowElevation = 2.dp,
                 ) {
                     Text(
-                        "本周没有课程安排",
+                        stringResource(R.string.week_grid_006),
                         modifier = Modifier
                             .padding(horizontal = 20.dp, vertical = 10.dp)
                             .then(if (isCurrentPage) Modifier.testTag("schedule_week_empty") else Modifier),
@@ -320,8 +322,8 @@ internal fun WeekGridCard(
     } else buildList {
         val weekNotice = if (isInactive && inactiveState != null) "（非本周，${inactiveState.weekDescription}上课）" else ""
         add("${scheduleWeekdays[slot.dayOfWeek - 1]}，第${slot.startSection}至${slot.endSection}节，$weekNotice${course.name}")
-        if (displayOptions.showLocation) add(course.location ?: "地点未提供")
-        if (displayOptions.showTeacher) add(course.teacher ?: "教师未提供")
+        if (displayOptions.showLocation) add(course.location ?: stringResource(R.string.week_grid_005))
+        if (displayOptions.showTeacher) add(course.teacher ?: stringResource(R.string.week_grid_004))
     }.joinToString("，")
 
     val borderColor = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
@@ -417,14 +419,14 @@ internal fun WeekGridCard(
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                     )
                     Text(
-                        "点击查看",
+                        stringResource(R.string.week_grid_003),
                         color = textContrast.secondary,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     )
                 } else {
                     if (isInactive) {
                         Text(
-                            "非本周",
+                            stringResource(R.string.week_grid_002),
                             maxLines = 1,
                             fontWeight = FontWeight.Bold,
                             color = textContrast.secondary,
@@ -460,7 +462,7 @@ internal fun WeekGridCard(
                     }
                     if (laneCount > 1) {
                         Text(
-                            "时间重叠",
+                            stringResource(R.string.week_grid_001),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.error,

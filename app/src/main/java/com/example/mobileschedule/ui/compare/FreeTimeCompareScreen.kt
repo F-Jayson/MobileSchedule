@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -220,7 +221,7 @@ fun FreeTimeCompareRoute(
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.getOrNull()
             if (raw.isNullOrBlank()) {
-                importError = "无法读取所选课表备份文件"
+                importError = context.getString(R.string.free_compare_031)
             } else {
                 FreeTimeCompareEngine.parseBackupJson(raw, "同学 ${peers.size + 1}")
                     .onSuccess { peer ->
@@ -228,7 +229,7 @@ fun FreeTimeCompareRoute(
                         importError = null
                     }
                     .onFailure { err ->
-                        importError = err.message ?: "备份文件格式无法识别"
+                        importError = err.message ?: context.getString(R.string.free_compare_030)
                     }
             }
         }
@@ -293,14 +294,14 @@ fun FreeTimeCompareScreen(
     val bestWindows = remember(matrix) {
         FreeTimeCompareEngine.findBestCommonFreeWindows(matrix, minSpan = 2)
     }
-    val dayNames = listOf("周一", "周二", "周三", "周四", "周五")
+    val dayNames = listOf(stringResource(R.string.free_compare_029), stringResource(R.string.free_compare_028), stringResource(R.string.free_compare_027), stringResource(R.string.free_compare_026), stringResource(R.string.free_compare_025))
 
     Scaffold(
         modifier = Modifier.fillMaxSize().testTag("compare_page"),
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("共同空闲时段对比", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.free_compare_024), fontWeight = FontWeight.Bold) },
                 navigationIcon = { AppBackIconButton(onClick = onBack, testTag = "compare_back") },
             )
         },
@@ -320,7 +321,7 @@ fun FreeTimeCompareScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("参与对比成员（${participants.size} 人）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            "直接输入同学生成的限时比对密钥即可快速计算共同空闲（系统不支持输入账号查他人课表，默认仅共享忙闲时段以保护隐私）；也兼容离线 JSON 课表导入。",
+                            stringResource(R.string.free_compare_023),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -332,7 +333,7 @@ fun FreeTimeCompareScreen(
                             OutlinedTextField(
                                 value = peerKeyInput,
                                 onValueChange = { peerKeyInput = it.uppercase() },
-                                placeholder = { Text("输入同学密钥 KB-XXXX-XXXX-XXXX", fontSize = 12.sp) },
+                                placeholder = { Text(stringResource(R.string.free_compare_022), fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -341,7 +342,7 @@ fun FreeTimeCompareScreen(
                                 enabled = !keyBusy && peerKeyInput.isNotBlank(),
                                 shape = RoundedCornerShape(12.dp),
                             ) {
-                                Text(if (keyBusy) "校验中" else "加入")
+                                Text(if (keyBusy) stringResource(R.string.free_compare_021) else stringResource(R.string.free_compare_020))
                             }
                         }
                         participants.forEach { p ->
@@ -357,7 +358,7 @@ fun FreeTimeCompareScreen(
                                 )
                                 if (p.id != "self") {
                                     TextButton(onClick = { onRemovePeer(p.id) }) {
-                                        Text("移除", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        Text(stringResource(R.string.free_compare_019), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -374,7 +375,7 @@ fun FreeTimeCompareScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f).testTag("compare_import_peer"),
                             ) {
-                                Text("离线 JSON 导入")
+                                Text(stringResource(R.string.free_compare_018))
                             }
                             FilledTonalButton(
                                 onClick = { selectedWeek = (selectedWeek % selfState.totalWeeks) + 1 },
@@ -382,7 +383,7 @@ fun FreeTimeCompareScreen(
                                 modifier = Modifier.testTag("compare_next_week"),
                             ) {
                                 Text("第 $selectedWeek 周")
-                                AppIcon(R.drawable.ic_chevron_right, description = "下一周", size = 16.dp)
+                                AppIcon(R.drawable.ic_chevron_right, description = stringResource(R.string.free_compare_017), size = 16.dp)
                             }
                         }
                     }
@@ -398,10 +399,10 @@ fun FreeTimeCompareScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("生成我的限时比对密钥", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.free_compare_016), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         if (!isAccountLoggedIn) {
                             Text(
-                                "在「设置 → 统一账号登录（可选）」登录后，可一键生成限时密钥发给同学比对；未登录时仍可直接输入同学密钥或导入离线 JSON。",
+                                stringResource(R.string.free_compare_015),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -410,16 +411,16 @@ fun FreeTimeCompareScreen(
                                 FilterChip(
                                     selected = privacyMode == "BUSY_ONLY",
                                     onClick = { privacyMode = "BUSY_ONLY" },
-                                    label = { Text("仅共享忙闲（推荐）", fontSize = 12.sp) },
+                                    label = { Text(stringResource(R.string.free_compare_014), fontSize = 12.sp) },
                                 )
                                 FilterChip(
                                     selected = privacyMode == "FULL_SCHEDULE",
                                     onClick = { privacyMode = "FULL_SCHEDULE" },
-                                    label = { Text("完整课表", fontSize = 12.sp) },
+                                    label = { Text(stringResource(R.string.free_compare_013), fontSize = 12.sp) },
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(15 to "15分钟", 60 to "1小时", 1440 to "24小时").forEach { (mins, text) ->
+                                listOf(15 to stringResource(R.string.free_compare_012), 60 to stringResource(R.string.free_compare_011), 1440 to stringResource(R.string.free_compare_010)).forEach { (mins, text) ->
                                     FilterChip(
                                         selected = ttlMinutes == mins,
                                         onClick = { ttlMinutes = mins },
@@ -433,7 +434,7 @@ fun FreeTimeCompareScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(if (keyBusy) "正在同步并生成..." else "生成限时比对密钥")
+                                Text(if (keyBusy) stringResource(R.string.free_compare_009) else stringResource(R.string.free_compare_008))
                             }
                             if (createdShareKey != null) {
                                 Surface(
@@ -453,19 +454,19 @@ fun FreeTimeCompareScreen(
                                             FilledTonalButton(
                                                 onClick = {
                                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                    cm?.setPrimaryClip(ClipData.newPlainText("比对密钥", createdShareKey.key))
-                                                    Toast.makeText(context, "已复制限时密钥", Toast.LENGTH_SHORT).show()
+                                                    cm?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.free_compare_007), createdShareKey.key))
+                                                    Toast.makeText(context, context.getString(R.string.free_compare_copied), Toast.LENGTH_SHORT).show()
                                                 },
                                                 modifier = Modifier.weight(1f),
                                             ) {
-                                                Text("复制密钥")
+                                                Text(stringResource(R.string.free_compare_006))
                                             }
                                             OutlinedButton(
                                                 onClick = onRevokeMyShareKey,
                                                 enabled = !keyBusy,
                                                 modifier = Modifier.weight(1f),
                                             ) {
-                                                Text("立即作废", color = MaterialTheme.colorScheme.error)
+                                                Text(stringResource(R.string.free_compare_005), color = MaterialTheme.colorScheme.error)
                                             }
                                         }
                                     }
@@ -491,7 +492,7 @@ fun FreeTimeCompareScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         if (bestWindows.isEmpty()) {
-                            Text("本周工作日暂无连续 2 节及以上的全员空闲时段。", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.free_compare_004), style = MaterialTheme.typography.bodySmall)
                         } else {
                             bestWindows.take(5).forEach { w ->
                                 Text(
@@ -516,7 +517,7 @@ fun FreeTimeCompareScreen(
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("节", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(0.55f))
+                            Text(stringResource(R.string.free_compare_003), fontSize = 10.sp, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center, modifier = Modifier.weight(0.55f))
                             dayNames.forEach { d ->
                                 Text(d, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                             }
@@ -531,8 +532,8 @@ fun FreeTimeCompareScreen(
                                 for (day in 1..5) {
                                     val cell = matrix.firstOrNull { it.dayOfWeek == day && it.section == section }
                                     val (bg, fg, label) = when (cell?.status) {
-                                        SlotOccupancyStatus.ALL_FREE -> Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, "共空")
-                                        SlotOccupancyStatus.ALL_BUSY -> Triple(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface, "全忙")
+                                        SlotOccupancyStatus.ALL_FREE -> Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, stringResource(R.string.free_compare_002))
+                                        SlotOccupancyStatus.ALL_BUSY -> Triple(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface, stringResource(R.string.free_compare_001))
                                         else -> Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, "${cell?.busyOwners?.size ?: 0}人忙")
                                     }
                                     Box(
