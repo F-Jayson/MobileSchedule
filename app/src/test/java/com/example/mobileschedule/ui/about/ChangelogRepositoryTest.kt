@@ -101,11 +101,10 @@ class ChangelogRepositoryTest {
         assertTrue(first.highlights.contains("新增日程流同步"))
         assertTrue(first.highlights.contains("提升加载性能"))
 
-        // Ensure bundled versions follow
-        assertEquals("1.5.1", result[1].versionName)
-        assertEquals("1.5.0", result[2].versionName)
-        assertEquals("1.2.0", result[3].versionName)
-        assertEquals("1.1.0", result[4].versionName)
-        assertEquals("1.0.0", result[5].versionName)
+        // 内置版本按原顺序跟随其后（不写死版本号，新增内置记录时无需改测试）
+        assertEquals(
+            ChangelogRepository.bundledChangelogs.map { it.versionName },
+            result.drop(1).map { it.versionName },
+        )
     }
 }

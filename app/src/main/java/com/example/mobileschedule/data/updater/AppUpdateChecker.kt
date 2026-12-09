@@ -14,6 +14,19 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
+/**
+ * 发布说明里的强制更新标记。
+ *
+ * GitHub Release 正文没有结构化字段，只能用约定标记识别：`[force-update]`、`【强制更新】`，
+ * 或直接写明「必须更新」。命中任一即视为强制更新，界面上的更新对话框不可关闭。
+ */
+internal fun isForceUpdateNotice(body: String): Boolean {
+    if (body.isBlank()) return false
+    return body.contains("[force-update]", ignoreCase = true) ||
+        body.contains("【强制更新】") ||
+        body.contains("必须更新")
+}
+
 class AppUpdateChecker(
     private val owner: String = "F-Jayson",
     private val repo: String = "MobileSchedule",
@@ -160,7 +173,7 @@ class AppUpdateChecker(
                 val body = json.optString("body", "暂无更新说明。").ifBlank { "暂无更新说明。" }
                 val htmlUrl = json.optString("html_url", "https://github.com/$owner/$repo/releases")
                 val publishedAt = json.optString("published_at").takeIf { it.isNotBlank() }
-                val forceUpdate = body.contains("[force-update]", ignoreCase = true) || body.contains("【强制更新】")
+                val forceUpdate = isForceUpdateNotice(body)
 
                 val assets = json.optJSONArray("assets") ?: JSONArray()
                 val assetsList = mutableListOf<UpdateAsset>()
@@ -195,7 +208,7 @@ class AppUpdateChecker(
                     apkSize = finalApkSize,
                     publishedAt = publishedAt,
                     targetAbi = targetAbi,
-                    forceUpdate = false,
+                    forceUpdate = forceUpdate,
                 )
                 Result.success(updateInfo)
             } else if (responseCode == HttpURLConnection.HTTP_NOT_FOUND) {

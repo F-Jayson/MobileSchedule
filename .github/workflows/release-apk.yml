@@ -166,7 +166,12 @@ jobs:
           fi
 
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
-          cat > "$NOTES_FILE" <<EOF
+          NOTES_JSON=".github/release/${TAG}.json"
+          if [ -f "$NOTES_JSON" ]; then
+            # 该版本在仓库内维护了发布说明时以它为准（强制更新等声明写在 JSON 中，逐版本维护）
+            python3 .github/release/render-notes.py "$NOTES_JSON" "$TAG" "$CODE" "$SIGN_NOTE" > "$NOTES_FILE"
+          else
+            cat > "$NOTES_FILE" <<EOF
           ## 福建师范大学课程表 ${TAG}（versionCode: ${CODE}）
 
           ${SIGN_NOTE}
@@ -178,6 +183,7 @@ jobs:
           - **\`SHA256SUMS.txt\`**：安装包完整性校验文件
 
           EOF
+          fi
 
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             if ! git rev-parse "$TAG" >/dev/null 2>&1; then
