@@ -4,8 +4,7 @@ import {
   createHash,
   randomBytes,
 } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type {
   AuthUser,
@@ -20,17 +19,8 @@ import type {
   UserRole,
   UserSessionSummary,
 } from '@fjnu-schedule/core'
-import type { SqlParam, SqliteEngine } from '@fjnu-schedule/storage'
-
-interface SqliteAdapter {
-  readonly engine: SqliteEngine
-  exec(sql: string): void
-  run(sql: string, params?: SqlParam[]): { changes: number; lastInsertRowid: number }
-  get<T extends Record<string, unknown>>(sql: string, params?: SqlParam[]): T | undefined
-  all<T extends Record<string, unknown>>(sql: string, params?: SqlParam[]): T[]
-  transaction<T>(fn: () => T): T
-  close(): void
-}
+import type { SqliteEngine } from '@fjnu-schedule/storage'
+import { openSqliteAdapter, type SqliteAdapter } from '@fjnu-schedule/storage'
 
 const AUTH_SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS users (
@@ -143,140 +133,6 @@ CREATE TABLE IF NOT EXISTS campus_audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_campus_audit_logs_created ON campus_audit_logs(created_at DESC, id DESC);
 `
-
-function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
-  const localRequire = createRequire(import.meta.url)
-  const BetterSqlite3 = localRequire('better-sqlite3') as typeof import('better-sqlite3')
-  const db = new BetterSqlite3(dbPath)
-  db.pragma('journal_mode = WAL')
-  db.pragma('foreign_keys = ON')
-  db.pragma('busy_timeout = 5000')
-  db.prepare('SELECT 1 AS ok').get()
-
-  return {
-    engine: 'better-sqlite3',
-    exec(sql: string) {
-      db.exec(sql)
-    },
-    run(sql: string, params: SqlParam[] = []) {
-      const info = db.prepare(sql).run(...params)
-      return {
-        changes: info.changes,
-        lastInsertRowid: Number(info.lastInsertRowid),
-      }
-    },
-    get<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
-      return db.prepare(sql).get(...params) as T | undefined
-    },
-    all<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
-      return db.prepare(sql).all(...params) as T[]
-    },
-    transaction<T>(fn: () => T): T {
-      const tx = db.transaction(fn)
-      return tx()
-    },
-    close() {
-      db.close()
-    },
-  }
-}
-
-async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
-  const localRequire = createRequire(import.meta.url)
-  const wasmPath = localRequire.resolve('sql.js/dist/sql-wasm.wasm')
-  const jsPath = localRequire.resolve('sql.js')
-  const loaded = localRequire(jsPath) as
-    | typeof import('sql.js').default
-    | { default: typeof import('sql.js').default }
-  const initSqlJs = typeof loaded === 'function' ? loaded : loaded.default
-  const wasmBuf = readFileSync(wasmPath)
-  const wasmBinary = wasmBuf.buffer.slice(
-    wasmBuf.byteOffset,
-    wasmBuf.byteOffset + wasmBuf.byteLength,
-  ) as ArrayBuffer
-  const SQL = await initSqlJs({ wasmBinary })
-
-  const initialBuffer = existsSync(dbPath) ? readFileSync(dbPath) : undefined
-  const db = initialBuffer ? new SQL.Database(initialBuffer) : new SQL.Database()
-  db.run('PRAGMA foreign_keys = ON;')
-
-  let txDepth = 0
-  const persist = (): void => {
-    const data = db.export()
-    const tempPath = `${dbPath}.tmp`
-    writeFileSync(tempPath, Buffer.from(data))
-    renameSync(tempPath, dbPath)
-  }
-
-  return {
-    engine: 'sql.js',
-    exec(sql: string) {
-      db.exec(sql)
-      if (txDepth === 0) persist()
-    },
-    run(sql: string, params: SqlParam[] = []) {
-      db.run(sql, params)
-      const changesRow = db.exec('SELECT changes() AS changes, last_insert_rowid() AS lastId')
-      const values = changesRow[0]?.values[0]
-      if (txDepth === 0) persist()
-      return {
-        changes: Number(values?.[0] ?? 0),
-        lastInsertRowid: Number(values?.[1] ?? 0),
-      }
-    },
-    get<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
-      const stmt = db.prepare(sql)
-      try {
-        stmt.bind(params)
-        if (!stmt.step()) return undefined
-        return stmt.getAsObject() as T
-      } finally {
-        stmt.free()
-      }
-    },
-    all<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
-      const stmt = db.prepare(sql)
-      const rows: T[] = []
-      try {
-        stmt.bind(params)
-        while (stmt.step()) {
-          rows.push(stmt.getAsObject() as T)
-        }
-        return rows
-      } finally {
-        stmt.free()
-      }
-    },
-    transaction<T>(fn: () => T): T {
-      const isOuter = txDepth === 0
-      if (isOuter) db.run('BEGIN')
-      txDepth += 1
-      try {
-        const result = fn()
-        txDepth -= 1
-        if (isOuter) {
-          db.run('COMMIT')
-          persist()
-        }
-        return result
-      } catch (error) {
-        txDepth -= 1
-        if (isOuter) {
-          try {
-            db.run('ROLLBACK')
-          } catch {
-            // ignore rollback error
-          }
-        }
-        throw error
-      }
-    },
-    close() {
-      persist()
-      db.close()
-    },
-  }
-}
 
 export function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex')
@@ -504,14 +360,16 @@ export class AuthDatabase {
     public readonly databasePath: string,
   ) {}
 
-  static async open(dbPath: string): Promise<AuthDatabase> {
+  static async open(
+    dbPath: string,
+    options: { preferEngine?: SqliteEngine } = {},
+  ): Promise<AuthDatabase> {
     mkdirSync(dirname(dbPath), { recursive: true })
-    let adapter: SqliteAdapter | null = null
-    try {
-      adapter = createBetterSqliteAdapter(dbPath)
-    } catch {
-      adapter = await createSqlJsAdapter(dbPath)
-    }
+    // 认证库写入极少但每条都必须立刻落地（登录态、票据、分享码），因此关闭落盘去抖。
+    const { adapter } = await openSqliteAdapter(dbPath, {
+      preferEngine: options.preferEngine,
+      persistDebounceMs: 0,
+    })
     adapter.exec(AUTH_SCHEMA_DDL)
     // 兼容存量 auth.sqlite 增量补列
     const cols = adapter.all<{ name: string }>('PRAGMA table_info(oidc_flows)')

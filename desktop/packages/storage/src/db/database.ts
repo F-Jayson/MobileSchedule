@@ -35,7 +35,7 @@ interface MigrationStep {
   up: () => void
 }
 
-interface SqliteAdapter {
+export interface SqliteAdapter {
   readonly engine: SqliteEngine
   exec(sql: string): void
   run(sql: string, params?: SqlParam[]): { changes: number; lastInsertRowid: number }
@@ -209,7 +209,10 @@ function resolveSqlJsAssets(localRequire: NodeRequire): { jsPath: string; wasmPa
   }
 }
 
-async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
+async function createSqlJsAdapter(
+  dbPath: string,
+  persistDebounceMs: number = SQLJS_PERSIST_DEBOUNCE_MS,
+): Promise<SqliteAdapter> {
   const localRequire = createRequire(import.meta.url)
   const { jsPath, wasmPath } = resolveSqlJsAssets(localRequire)
   const loaded = localRequire(jsPath) as
@@ -263,6 +266,10 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
 
   const schedulePersist = (): void => {
     dirty = true
+    if (persistDebounceMs <= 0) {
+      persist()
+      return
+    }
     if (flushTimer) {
       return
     }
@@ -271,7 +278,7 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
       if (dirty) {
         persist()
       }
-    }, SQLJS_PERSIST_DEBOUNCE_MS)
+    }, persistDebounceMs)
     flushTimer.unref?.()
   }
 
@@ -389,6 +396,50 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
   }
 }
 
+/** 打开适配器的结果：`fallbackReason` 记录回退到 sql.js 的原因，正常为 null。 */
+export interface OpenedSqliteAdapter {
+  adapter: SqliteAdapter
+  fallbackReason: string | null
+}
+
+export interface OpenSqliteAdapterOptions {
+  /** 强制使用某个引擎；默认优先 better-sqlite3，失败后回退 sql.js。 */
+  preferEngine?: SqliteEngine
+  /**
+   * sql.js 的落盘去抖窗口（毫秒）。默认 150ms 合并连续写入；
+   * 传 0 表示每条语句后立即整库落盘，用于认证库这类「写入极少但每条都必须落地」的场景。
+   */
+  persistDebounceMs?: number
+}
+
+/**
+ * 打开一个 SQLite 适配器（供桌面业务库与认证库共用）。
+ *
+ * 业务库与认证库此前各自实现了一份 better-sqlite3/sql.js 适配器，导致修复只在其中一侧生效：
+ * 认证库缺 WAL 前置检查、缺回滚失败标记、缺语句缓存。抽成单一工厂后两侧共享同一套可靠性处理。
+ */
+export async function openSqliteAdapter(
+  dbPath: string,
+  options: OpenSqliteAdapterOptions = {},
+): Promise<OpenedSqliteAdapter> {
+  let adapter: SqliteAdapter | null = null
+  let fallbackReason: string | null = null
+
+  if (options.preferEngine !== 'sql.js') {
+    try {
+      adapter = createBetterSqliteAdapter(dbPath)
+    } catch (error) {
+      fallbackReason = error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  if (!adapter) {
+    adapter = await createSqlJsAdapter(dbPath, options.persistDebounceMs)
+  }
+
+  return { adapter, fallbackReason }
+}
+
 /**
  * 桌面端唯一 SQLite 数据库实例。
  * 优先加载 better-sqlite3 原生驱动，若 ABI 或原生环境不可用则自动回退至零编译依赖的 sql.js (WASM)。
@@ -410,20 +461,9 @@ export class DesktopDatabase {
   ): Promise<DesktopDatabase> {
     mkdirSync(dirname(dbPath), { recursive: true })
 
-    let adapter: SqliteAdapter | null = null
-    let fallbackReason: string | null = null
-
-    if (options.preferEngine !== 'sql.js') {
-      try {
-        adapter = createBetterSqliteAdapter(dbPath)
-      } catch (error) {
-        fallbackReason = error instanceof Error ? error.message : String(error)
-      }
-    }
-
-    if (!adapter) {
-      adapter = await createSqlJsAdapter(dbPath)
-    }
+    const { adapter, fallbackReason } = await openSqliteAdapter(dbPath, {
+      preferEngine: options.preferEngine,
+    })
 
     const instance = new DesktopDatabase(adapter, dbPath, fallbackReason)
     try {
