@@ -68,7 +68,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 压缩与资源裁剪：减小安装包体积，同时保留崩溃栈可读性所需的行号信息。
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
