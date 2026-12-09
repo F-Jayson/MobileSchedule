@@ -82,6 +82,10 @@ object CourseReminderScheduler {
         val today = LocalDate.now()
         val now = LocalDateTime.now()
         val newRequestCodes = mutableSetOf<Int>()
+        // 请求码按本次排程顺序递增分配，而不是由课程 id 取模拼出：
+        // 取模会让 id 相差 10000 的两门课（或 id 相同但日期不同的提醒）落到同一个
+        // PendingIntent 上互相覆盖，导致部分提醒永远不触发。
+        var reminderIndex = 0
 
         val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             alarmManager.canScheduleExactAlarms()
@@ -118,7 +122,8 @@ object CourseReminderScheduler {
                     putExtra(EXTRA_ARRANGEMENT_ID, course.id)
                 }
 
-                val requestCode = REQUEST_CODE_BASE + (dayOffset * 10000 + (course.id % 10000)).toInt()
+                val requestCode = REQUEST_CODE_BASE + reminderIndex
+                reminderIndex += 1
                 val pendingIntent = PendingIntent.getBroadcast(
                     context, requestCode, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

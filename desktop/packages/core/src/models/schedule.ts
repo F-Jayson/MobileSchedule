@@ -329,6 +329,12 @@ export interface DatabaseHealthReport {
   engine: 'better-sqlite3' | 'sql.js'
   databasePath: string
   schemaVersion: number
+  /** 当前应用支持的 schema 版本，用于判断库是否落后或超前。 */
+  latestSchemaVersion?: number
+  /** 外键约束是否开启（关闭时级联删除与悬空引用都不再生效）。 */
+  foreignKeysEnabled?: boolean
+  /** 临时表写探针结果；只读挂载时为 false。 */
+  writable?: boolean
   latencyMs: number
   checkedAt: number
   /** 当前 journal 模式（`wal` / `delete` / `unknown`），用于判断回退引擎是否处于安全状态。 */

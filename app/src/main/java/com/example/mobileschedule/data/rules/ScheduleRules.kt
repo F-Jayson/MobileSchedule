@@ -215,13 +215,15 @@ object ScheduleRules {
     fun weekSchedule(
         semesterId: Long, config: SemesterConfig, week: Int, arrangements: List<CourseArrangement>,
     ): WeekSchedule {
-        require(week in 1..config.totalWeeks) { "Week is outside this semester" }
-        val monday = config.firstWeekMonday.plusWeeks((week - 1).toLong())
+        // 学期周数可被用户在设置页改小，而界面可能仍停留在更大的周次上。
+        // 这里收敛到合法区间而不是抛异常，避免整页因一次越界参数崩溃。
+        val safeWeek = week.coerceIn(1, config.totalWeeks)
+        val monday = config.firstWeekMonday.plusWeeks((safeWeek - 1).toLong())
         val semesterArrangements = arrangements.filter { it.semesterId == semesterId }
         return WeekSchedule(
-            semesterId, week, monday, monday.plusDays(6),
+            semesterId, safeWeek, monday, monday.plusDays(6),
             semesterArrangements.asSequence()
-                .filter { week in it.weeks }
+                .filter { safeWeek in it.weeks }
                 .sortedWith(compareBy(CourseArrangement::dayOfWeek, CourseArrangement::startSection,
                     CourseArrangement::endSection, CourseArrangement::id))
                 .toList(),

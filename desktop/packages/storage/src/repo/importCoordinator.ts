@@ -14,6 +14,12 @@ interface PendingImportSession {
   createdAt: number
 }
 
+/** 预览会话的存活时间：过期后必须重新读取课表，避免旧解析结果被误提交。 */
+const PREVIEW_TTL_MS = 30 * 60 * 1000
+
+/** 同时保留的预览会话上限；超出时淘汰最早创建的会话。 */
+const MAX_PENDING_PREVIEWS = 8
+
 /**
  * 教务导入两阶段协调器（Prepare 预览 -> Commit 事务落库），
  * 按 SourceScope 精确替换同源旧批次课程，严格保护用户手动课程与其他来源数据。
@@ -54,6 +60,7 @@ export class ImportCoordinator {
     const previousImportedCount = Number(prevCountRow?.total ?? 0)
 
     const previewId = randomUUID()
+    this.evictStalePreviews()
     this.pending.set(previewId, {
       semesterId,
       parsed,
@@ -74,8 +81,39 @@ export class ImportCoordinator {
     }
   }
 
+  /**
+   * 清理过期与超量的预览会话。
+   *
+   * 预览会把整份解析结果（含候选课程与诊断信息）驻留内存，客户端只 prepare 不 commit 时
+   * 会无限增长；这里按 TTL 与容量双重上限回收。
+   */
+  private evictStalePreviews(): void {
+    const now = Date.now()
+    for (const [id, session] of this.pending) {
+      if (now - session.createdAt > PREVIEW_TTL_MS) {
+        this.pending.delete(id)
+      }
+    }
+    while (this.pending.size >= MAX_PENDING_PREVIEWS) {
+      let oldestId: string | null = null
+      let oldestAt = Number.POSITIVE_INFINITY
+      for (const [id, session] of this.pending) {
+        if (session.createdAt < oldestAt) {
+          oldestAt = session.createdAt
+          oldestId = id
+        }
+      }
+      if (!oldestId) break
+      this.pending.delete(oldestId)
+    }
+  }
+
   commitPreview(previewId: string): ImportCommitReceipt {
     const session = this.pending.get(previewId)
+    if (session && Date.now() - session.createdAt > PREVIEW_TTL_MS) {
+      this.pending.delete(previewId)
+      throw new Error('导入预览已过期，请重新读取课表')
+    }
     if (!session) {
       throw new Error('导入预览已过期或不存在，请重新读取课表')
     }

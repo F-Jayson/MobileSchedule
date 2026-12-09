@@ -910,9 +910,18 @@ export class AuthDatabase {
         Number(row.owner_user_id),
       ])
       if (!ownerRow) return null
-      this.adapter.run('UPDATE share_keys SET used_count = used_count + 1 WHERE id = ?', [
-        Number(row.id),
-      ])
+      // 条件更新把「还有剩余次数」的判断交给数据库：并发兑换时只有一个请求能拿到 changes > 0，
+      // 不会出现先读后写导致 used_count 超过 max_uses 的情况。
+      const consumed = this.adapter.run(
+        `UPDATE share_keys
+            SET used_count = used_count + 1
+          WHERE id = ?
+            AND revoked = 0
+            AND expires_at > ?
+            AND (max_uses IS NULL OR used_count < max_uses)`,
+        [Number(row.id), now],
+      )
+      if (consumed.changes === 0) return null
       return {
         owner: hydrateUser(ownerRow),
         label: String(row.label),

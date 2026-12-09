@@ -91,8 +91,12 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
   db.prepare('SELECT 1 AS ok').get()
 
   let fatalError: string | null = null
+  let closed = false
 
   const assertUsable = (): void => {
+    if (closed) {
+      throw new Error('数据库连接已关闭，无法继续执行查询。')
+    }
     if (fatalError) {
       throw new Error(`数据库连接已损坏：${fatalError}。请重启应用以重新打开数据库。`)
     }
@@ -113,9 +117,11 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
       }
     },
     get<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
+      assertUsable()
       return db.prepare(sql).get(...params) as T | undefined
     },
     all<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
+      assertUsable()
       return db.prepare(sql).all(...params) as T[]
     },
     transaction<T>(fn: () => T): T {
@@ -144,6 +150,8 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
       return String(row)
     },
     close() {
+      if (closed) return
+      closed = true
       db.close()
     },
   }
@@ -191,6 +199,7 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
   const initialBuffer = existsSync(dbPath) ? readFileSync(dbPath) : undefined
   const db = initialBuffer ? new SQL.Database(initialBuffer) : new SQL.Database()
   db.run('PRAGMA foreign_keys = ON;')
+  db.run('PRAGMA busy_timeout = 5000;')
   // 导出的镜像固定为 rollback journal 模式，避免后续以 better-sqlite3 打开时重放陈旧 WAL 帧。
   db.run('PRAGMA journal_mode = DELETE;')
 
@@ -198,6 +207,7 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
   let dirty = false
   let flushTimer: NodeJS.Timeout | null = null
   let fatalError: string | null = null
+  let closed = false
 
   const persist = (): void => {
     const data = db.export()
@@ -234,6 +244,9 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
   }
 
   const assertUsable = (): void => {
+    if (closed) {
+      throw new Error('数据库连接已关闭，无法继续执行查询。')
+    }
     if (fatalError) {
       throw new Error(`数据库连接已损坏：${fatalError}。请重启应用以重新打开数据库。`)
     }
@@ -262,6 +275,7 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
       }
     },
     get<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
+      assertUsable()
       const stmt = db.prepare(sql)
       try {
         stmt.bind(params)
@@ -274,6 +288,7 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
       }
     },
     all<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
+      assertUsable()
       const stmt = db.prepare(sql)
       const rows: T[] = []
       try {
@@ -325,10 +340,19 @@ async function createSqlJsAdapter(dbPath: string): Promise<SqliteAdapter> {
       return value === undefined ? 'unknown' : String(value)
     },
     close() {
-      if (dirty) {
-        flush()
+      if (closed) return
+      closed = true
+      if (flushTimer) {
+        clearTimeout(flushTimer)
+        flushTimer = null
       }
-      db.close()
+      try {
+        if (dirty) {
+          persist()
+        }
+      } finally {
+        db.close()
+      }
     },
   }
 }
@@ -370,7 +394,17 @@ export class DesktopDatabase {
     }
 
     const instance = new DesktopDatabase(adapter, dbPath, fallbackReason)
-    instance.runMigrations()
+    try {
+      instance.runMigrations()
+    } catch (error) {
+      // 迁移失败时关闭句柄，避免 sql.js 回退引擎把半成品内存库留在内存中继续被写入。
+      try {
+        adapter.close()
+      } catch {
+        // 关闭失败不掩盖原始迁移错误。
+      }
+      throw error
+    }
     return instance
   }
 
@@ -487,20 +521,54 @@ export class DesktopDatabase {
     return Number(row?.total ?? 0)
   }
 
+  /**
+   * 健康检查：只跑 `SELECT 1` 无法发现「只读挂载」「外键被关闭」「结构落后」这三类问题，
+   * 因此额外做一次临时表写探针、读 `PRAGMA foreign_keys` 并比对结构版本。
+   */
   healthCheck(): DatabaseHealthReport {
     const started = performance.now()
     try {
       const probe = this.adapter.get<{ ok: number }>('SELECT 1 AS ok')
+      const foreignKeys = Number(
+        this.adapter.get<{ foreign_keys: number }>('PRAGMA foreign_keys')?.foreign_keys ?? 0,
+      )
+      let writable = true
+      try {
+        // 对主库做一次无副作用的写探针：值不变但行被更新，changes 能证明库确实可写。
+        const touched = this.adapter.run(
+          'UPDATE schema_meta SET updated_at = updated_at WHERE key = ?',
+          ['schema_version'],
+        )
+        writable = touched.changes > 0
+      } catch {
+        writable = false
+      }
+      const schemaVersion = this.getSchemaVersion()
       const latencyMs = Number((performance.now() - started).toFixed(2))
+      const versionOk = schemaVersion === LATEST_SCHEMA_VERSION
+      const ok = Number(probe?.ok) === 1 && foreignKeys === 1 && writable && versionOk
+      const problems: string[] = []
+      if (Number(probe?.ok) !== 1) problems.push('基础查询失败')
+      if (foreignKeys !== 1) problems.push('外键约束未开启')
+      if (!writable) problems.push('数据库不可写')
+      if (!versionOk) {
+        problems.push(
+          `结构版本 v${schemaVersion} 与当前应用 v${LATEST_SCHEMA_VERSION} 不一致`,
+        )
+      }
       return {
-        ok: Number(probe?.ok) === 1,
+        ok,
         engine: this.engine,
         databasePath: this.databasePath,
-        schemaVersion: this.getSchemaVersion(),
+        schemaVersion,
+        latestSchemaVersion: LATEST_SCHEMA_VERSION,
+        foreignKeysEnabled: foreignKeys === 1,
+        writable,
         latencyMs,
         checkedAt: Date.now(),
         journalMode: this.adapter.journalMode(),
         fallbackReason: this.fallbackReason,
+        ...(problems.length > 0 ? { error: problems.join('；') } : {}),
       }
     } catch (error) {
       return {
@@ -508,6 +576,9 @@ export class DesktopDatabase {
         engine: this.engine,
         databasePath: this.databasePath,
         schemaVersion: 0,
+        latestSchemaVersion: LATEST_SCHEMA_VERSION,
+        foreignKeysEnabled: false,
+        writable: false,
         latencyMs: Number((performance.now() - started).toFixed(2)),
         checkedAt: Date.now(),
         journalMode: 'unknown',

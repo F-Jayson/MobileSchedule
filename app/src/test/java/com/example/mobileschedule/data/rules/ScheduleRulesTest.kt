@@ -93,8 +93,11 @@ class ScheduleRulesTest {
         assertTrue(ScheduleRules.weekSchedule(9, config(weeks = 9), 4, rows).arrangements.isEmpty())
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun requestedWeekCannotExceedConfiguredTotal() {
-        ScheduleRules.weekSchedule(9, config(), 3, emptyList())
+    @Test fun requestedWeekIsClampedIntoConfiguredRange() {
+        // 学期周数在设置页可被改小，界面可能仍停留在更大的周次：收敛而不是崩溃。
+        val clampedUp = ScheduleRules.weekSchedule(9, config(), 3, emptyList())
+        assertEquals(2, clampedUp.week)
+        val clampedDown = ScheduleRules.weekSchedule(9, config(), 0, emptyList())
+        assertEquals(1, clampedDown.week)
     }
 }

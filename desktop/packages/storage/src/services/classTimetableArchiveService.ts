@@ -389,8 +389,10 @@ export class ClassTimetableArchiveService {
   private resolveTermKey(termKey?: string | null): string | null {
     const wanted = termKey?.trim()
     if (wanted) {
-      const normalized = sanitizeTermKeyInput(wanted) ?? wanted
-      if (this.terms.has(normalized)) return normalized
+      // 归一化失败说明输入本身不是合法学期标识，直接视为「未找到」，
+      // 不再回退原始字符串（回退值未经验证，新增入口时容易绕过校验）。
+      const normalized = sanitizeTermKeyInput(wanted)
+      if (normalized && this.terms.has(normalized)) return normalized
       return null
     }
     if (this.activeTermKey && this.terms.has(this.activeTermKey)) return this.activeTermKey
@@ -543,9 +545,13 @@ export class ClassTimetableArchiveService {
     const safeName = basename(options?.sourceName || 'uploaded-class-timetables.jsonl')
     const parsed = parseClassTimetablesJsonl(cleaned, { sourceName: safeName })
 
-    const explicitKey = options?.termKey?.trim()
-      ? sanitizeTermKeyInput(options.termKey.trim()) ?? options.termKey.trim()
-      : null
+    const rawTermKey = options?.termKey?.trim()
+    const explicitKey = rawTermKey ? sanitizeTermKeyInput(rawTermKey) : null
+    if (rawTermKey && !explicitKey) {
+      throw new Error(
+        `学期标识「${rawTermKey}」格式不正确，请使用形如 2026-1 或 2026-2027-1 的写法`,
+      )
+    }
     const keyParsed = parseArchiveTermKey(explicitKey ?? '')
 
     let inferred: InferredArchiveTerm | null = null
@@ -602,7 +608,10 @@ export class ClassTimetableArchiveService {
 
   /** 切换默认活跃学期 */
   setActiveTerm(termKey: string): ClassArchiveTermsOverview {
-    const normalized = sanitizeTermKeyInput(termKey) ?? termKey.trim()
+    const normalized = sanitizeTermKeyInput(termKey)
+    if (!normalized) {
+      throw new Error(`学期标识「${termKey}」格式不正确，请使用形如 2026-1 的写法`)
+    }
     if (!this.terms.has(normalized)) {
       throw new Error(`未找到学期「${termKey}」的全校课表档案，请先上传该学期课表`)
     }
@@ -614,7 +623,10 @@ export class ClassTimetableArchiveService {
 
   /** 删除指定学期的全校课表档案（若删除的是活跃学期，自动回落为库中最新学期） */
   deleteTerm(termKey: string): ClassArchiveTermsOverview {
-    const normalized = sanitizeTermKeyInput(termKey) ?? termKey.trim()
+    const normalized = sanitizeTermKeyInput(termKey)
+    if (!normalized) {
+      throw new Error(`学期标识「${termKey}」格式不正确，请使用形如 2026-1 的写法`)
+    }
     if (!this.terms.has(normalized)) {
       throw new Error(`未找到学期「${termKey}」的全校课表档案`)
     }
@@ -654,7 +666,8 @@ export class ClassTimetableArchiveService {
     targetTermKey: string,
   ): ForecastTermTarget | null {
     const targets = this.getForecastTermTargets(24)
-    const wanted = sanitizeTermKeyInput(targetTermKey) ?? targetTermKey.trim()
+    const wanted = sanitizeTermKeyInput(targetTermKey)
+    if (!wanted) return null
     return targets.find((item) => item.targetTermKey === wanted) ?? null
   }
 
