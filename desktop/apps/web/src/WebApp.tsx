@@ -187,6 +187,7 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const [syncRefreshing, setSyncRefreshing] = useState(false)
   const [settingsSubTab, setSettingsSubTab] = useState<'account' | 'general'>('account')
   const [loginProbing, setLoginProbing] = useState(false)
+  const [accountCenterOpening, setAccountCenterOpening] = useState(false)
   const [failoverTargetOrigin, setFailoverTargetOrigin] = useState<string | null>(null)
   const [pathname, setPathname] = useState<string>(() => readInitialPath())
   // 「课表导入」页顶部的课表分享码面板；以及未登录门禁页的免登录分享码入口
@@ -419,15 +420,30 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
         setAuthNotice('主认证线路暂不可达，已自动切换至加速线路 cdn-auth.fjayson.com 登录...')
       }
       webAuthApi.startOidcLogin(returnTo, channel)
+    } catch (err) {
+      // 线路探测失败时不能把用户留在「登录中」状态：提示原因并保持按钮可再次点击。
+      setAuthNotice(
+        err instanceof Error ? err.message : '无法确定登录线路，请稍后重试或使用备用域名登录。',
+      )
     } finally {
       setLoginProbing(false)
     }
   }
 
   const handleOpenAccountCenter = async () => {
-    const url = await resolveBestAccountCenterUrl(authStatus, 2500)
-    if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer')
+    if (accountCenterOpening) return
+    setAccountCenterOpening(true)
+    try {
+      const url = await resolveBestAccountCenterUrl(authStatus, 2500)
+      if (url) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      } else {
+        setAuthNotice('账号中心暂时不可达，请稍后重试。')
+      }
+    } catch (err) {
+      setAuthNotice(err instanceof Error ? err.message : '打开账号中心失败，请稍后重试。')
+    } finally {
+      setAccountCenterOpening(false)
     }
   }
 
@@ -995,10 +1011,12 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
                 <button
                   type="button"
                   onClick={() => void handleOpenAccountCenter()}
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  disabled={accountCenterOpening}
+                  aria-busy={accountCenterOpening}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                 >
                   <ExternalLink className="h-3 w-3" />
-                  账号中心
+                  {accountCenterOpening ? '正在打开…' : '账号中心'}
                 </button>
               )}
               <button

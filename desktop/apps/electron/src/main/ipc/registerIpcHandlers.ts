@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { z } from 'zod'
 import {
@@ -117,6 +117,9 @@ export interface RegisterIpcDeps {
   classArchiveService: ClassTimetableArchiveService
   getMainWindow: () => BrowserWindow | null
 }
+
+/** 空教室快照单文件上限：超过该大小的 JSON 必然是异常数据，先拦截再读取。 */
+const MAX_SNAPSHOT_FILE_BYTES = 32 * 1024 * 1024
 
 export function registerIpcHandlers({
   db,
@@ -457,7 +460,16 @@ export function registerIpcHandlers({
       ? await dialog.showOpenDialog(parent, options)
       : await dialog.showOpenDialog(options)
     if (picked.canceled || picked.filePaths.length === 0) return null
-    const raw = readFileSync(picked.filePaths[0], 'utf8')
+    const filePath = picked.filePaths[0]
+    // 先看文件大小再读：空教室快照上限 20000 间教室，超过 32MB 的文件必然是异常数据，
+    // 整份 readFileSync 会直接把主进程内存打满。
+    const fileSize = statSync(filePath).size
+    if (fileSize > MAX_SNAPSHOT_FILE_BYTES) {
+      throw new Error(
+        `快照文件过大（约 ${(fileSize / (1024 * 1024)).toFixed(1)} MB），单文件上限 ${MAX_SNAPSHOT_FILE_BYTES / (1024 * 1024)} MB，请确认选择的是空教室快照 JSON`,
+      )
+    }
+    const raw = readFileSync(filePath, 'utf8')
     return campusSnapshotStore.saveRawJson(raw)
   })
 

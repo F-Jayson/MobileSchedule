@@ -33,6 +33,9 @@ import type {
   ClassArchiveTermSummary,
 } from '@fjnu-schedule/core'
 import { webAdminApi } from '../api/webScheduleApi'
+
+/** 与后端 MAX_UPLOAD_MB 默认值保持一致，超限时在浏览器侧直接拒绝。 */
+const MAX_UPLOAD_BYTES = 40 * 1024 * 1024
 import { useAppStore } from '@renderer/stores/appStore'
 
 type DatasetKey = CampusDatasetType
@@ -190,6 +193,13 @@ export function WebAdminConsole({ user, onReturnToUser, onLoggedOut }: WebAdminC
       setNotice(null)
       setConfirmingClear(null)
       try {
+        // 与服务端 MAX_UPLOAD_MB 默认值（40MB）对齐：先按字节数拦截，
+        // 避免把超大文件整份读进内存后才被服务端 413 拒绝。
+        if (file.size > MAX_UPLOAD_BYTES) {
+          throw new Error(
+            `文件过大（约 ${(file.size / (1024 * 1024)).toFixed(1)} MB），单文件上限 ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB，请拆分后再导入`,
+          )
+        }
         const text = await file.text()
         if (!text.trim()) {
           throw new Error('文件内容为空，请检查后重新选择')

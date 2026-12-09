@@ -331,8 +331,19 @@ function computeCanonicalHash(semesters: readonly SyncSemesterPayload[]): string
   return createHash('sha256').update(JSON.stringify(normalized)).digest('hex')
 }
 
+interface MetaCacheEntry {
+  key: string
+  meta: CloudSyncMeta
+}
+
 export class CloudSyncService {
   private readonly suppressedWorkspaces = new WeakSet<UserWorkspace>()
+  /**
+   * 元数据缓存：`getMeta` 原先每次都 `exportSnapshot()`（全量读库 + 规范化 + sha256），
+   * 而 `/sync/meta` 是客户端轮询接口。缓存以「revision + updatedAt」为键，
+   * 任何写操作都会经过 `bumpRevision` 改变 revision，键不匹配即视为失效。
+   */
+  private readonly metaCache = new WeakMap<UserWorkspace, MetaCacheEntry>()
 
   attachWorkspace(ws: UserWorkspace): void {
     this.ensureHistoryTable(ws)
@@ -341,6 +352,10 @@ export class CloudSyncService {
       if (event.topic === 'settings') return
       this.bumpRevision(ws, 'web')
     })
+  }
+
+  private invalidateMetaCache(ws: UserWorkspace): void {
+    this.metaCache.delete(ws)
   }
 
   private ensureHistoryTable(ws: UserWorkspace): void {
@@ -599,11 +614,26 @@ export class CloudSyncService {
   setSyncMode(ws: UserWorkspace, mode: CloudSyncMode): CloudSyncMeta {
     const nextMode = normalizeSyncMode(mode)
     writeMeta(ws, META_SYNC_MODE_KEY, nextMode, Date.now())
+    this.invalidateMetaCache(ws)
     return this.getMeta(ws)
   }
 
   getMeta(ws: UserWorkspace): CloudSyncMeta {
-    return this.metaFromSnapshot(ws, this.exportSnapshot(ws))
+    const revision = readMetaNumber(ws, META_REVISION_KEY, 0)
+    const updatedAt = readMetaNumber(ws, META_UPDATED_AT_KEY, 0)
+    const syncMode = this.getSyncMode(ws)
+    // revision 缺失（历史库尚未写入元数据）时无法用键区分快照，直接走全量计算，避免返回过期摘要。
+    if (revision > 0) {
+      const key = `${revision}:${updatedAt}:${syncMode}`
+      const cached = this.metaCache.get(ws)
+      if (cached && cached.key === key) {
+        return cached.meta
+      }
+      const meta: CloudSyncMeta = { ...this.metaFromSnapshot(ws, this.exportSnapshot(ws)), syncMode }
+      this.metaCache.set(ws, { key, meta })
+      return meta
+    }
+    return { ...this.metaFromSnapshot(ws, this.exportSnapshot(ws)), syncMode }
   }
 
   private metaFromSnapshot(ws: UserWorkspace, snap: CloudScheduleSnapshot): CloudSyncMeta {
@@ -873,6 +903,7 @@ export class CloudSyncService {
       this.suppressedWorkspaces.delete(ws)
     }
 
+    this.invalidateMetaCache(ws)
     return this.getMeta(ws)
   }
 }

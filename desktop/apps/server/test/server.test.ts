@@ -919,8 +919,18 @@ describe('Schedule Fullstack Server', () => {
       await fetch(`${baseUrl}/api/v1/sync/meta`, {
         headers: { Authorization: `Bearer ${bearer}` },
       })
-    ).json()) as { syncMode?: string }
+    ).json()) as { syncMode?: string; revision: number; totalCourses: number; contentHash: string }
     expect(defaultMeta.syncMode).toBe('MOBILE_TO_WEB')
+
+    // 2.1.1 元数据走缓存：连续两次读取必须给出完全一致的摘要（revision/updatedAt/syncMode 未变）
+    const cachedMeta = (await (
+      await fetch(`${baseUrl}/api/v1/sync/meta`, {
+        headers: { Authorization: `Bearer ${bearer}` },
+      })
+    ).json()) as { revision: number; totalCourses: number; contentHash: string }
+    expect(cachedMeta.revision).toBe(defaultMeta.revision)
+    expect(cachedMeta.totalCourses).toBe(defaultMeta.totalCourses)
+    expect(cachedMeta.contentHash).toBe(defaultMeta.contentHash)
 
     // 2.2 切换到 WEB_TO_MOBILE 后 GET /sync/meta 持久化返回
     const toWebToMobileRes = await fetch(`${baseUrl}/api/v1/sync/settings`, {

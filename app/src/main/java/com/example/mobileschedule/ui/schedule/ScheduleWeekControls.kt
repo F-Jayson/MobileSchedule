@@ -84,7 +84,8 @@ internal fun ScheduleSemesterHeader(
     onOpenCampusSchedules: (String) -> Unit = {},
 ) {
     val schedule = state.week.schedule
-    val config = requireNotNull(state.week.semester.config)
+    // 同 WeekScheduleGrid：缺配置时直接不渲染头部，避免崩溃。
+    val config = state.week.semester.config ?: return
     val totalWeeks = config.totalWeeks
     var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -504,7 +505,7 @@ internal fun ScheduleInlineWeekStrip(
     onNextWeek: () -> Unit,
     onSelectWeek: (Int) -> Unit,
 ) {
-    val config = requireNotNull(state.week.semester.config)
+    val config = state.week.semester.config ?: return
     val schedule = state.week.schedule
     val currentRealWeek = (state.currentPosition as? WeekPosition.InSemester)?.week
     val allArrangements = schedule.allArrangements.ifEmpty { schedule.arrangements }

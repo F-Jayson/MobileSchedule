@@ -520,7 +520,9 @@ fun WeekScheduleGrid(
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
 ) {
-    val config = requireNotNull(week.semester.config)
+    // ViewModel 已把「缺配置」的学期映射为 ScheduleUiState.ConfigRequired，
+    // 这里再遇到空配置说明数据被外部改动：直接不渲染网格，避免 requireNotNull 抛异常导致整页崩溃。
+    val config = week.semester.config ?: return
     val schedule = week.schedule
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.8f)
     val rulerWidth = (sectionWidth * fontScale.coerceAtMost(1.15f)).coerceAtMost(46.dp)

@@ -53,8 +53,10 @@ export class ZhengfangImportWindowManager {
 
     win.on('closed', () => {
       this.loginWindow = null
-      void importSession.clearStorageData()
-      void importSession.clearCache()
+      // 窗口关闭后清理会话数据：这里不能 await（事件回调是同步的），
+      // 但必须吞掉 Promise 拒绝，否则会变成未处理的 rejection 冒到主进程。
+      void importSession.clearStorageData().catch(() => undefined)
+      void importSession.clearCache().catch(() => undefined)
     })
 
     void win.loadURL(FJNU_ZHENGFANG_LOGIN_URL)
