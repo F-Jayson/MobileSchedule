@@ -36,11 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.CourseTaskType
 import java.time.Instant
 import java.time.LocalDate
@@ -74,7 +76,7 @@ fun CourseTaskDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("添加课程待办 / 日程", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.course_task_dialog_019), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = courseName,
@@ -93,7 +95,7 @@ fun CourseTaskDialog(
             ) {
                 // Task Type Selector
                 Column {
-                    Text("类型", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.course_task_dialog_018), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -101,10 +103,10 @@ fun CourseTaskDialog(
                     ) {
                         CourseTaskType.entries.forEach { type ->
                             val label = when (type) {
-                                CourseTaskType.HOMEWORK -> "作业"
-                                CourseTaskType.EXAM -> "考试"
-                                CourseTaskType.EXPERIMENT -> "实验"
-                                CourseTaskType.CUSTOM -> "其他"
+                                CourseTaskType.HOMEWORK -> stringResource(R.string.course_task_dialog_017)
+                                CourseTaskType.EXAM -> stringResource(R.string.course_task_dialog_016)
+                                CourseTaskType.EXPERIMENT -> stringResource(R.string.course_task_dialog_015)
+                                CourseTaskType.CUSTOM -> stringResource(R.string.course_task_dialog_014)
                             }
                             FilterChip(
                                 selected = selectedType == type,
@@ -124,8 +126,8 @@ fun CourseTaskDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("任务标题 *") },
-                    placeholder = { Text("如：大作业答辩 / 实验报告一") },
+                    label = { Text(stringResource(R.string.course_task_dialog_013)) },
+                    placeholder = { Text(stringResource(R.string.course_task_dialog_012)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -135,9 +137,9 @@ fun CourseTaskDialog(
 
                 // Deadline Section
                 Column {
-                    Text("截止时间", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.course_task_dialog_011), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
-                    val formatter = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm")
+                    val formatter = DateTimeFormatter.ofPattern(stringResource(R.string.course_task_dialog_010))
                     val deadlineDateTime = Instant.ofEpochMilli(deadlineEpochMillis)
                         .atZone(ZoneId.systemDefault())
                         .toLocalDateTime()
@@ -162,7 +164,7 @@ fun CourseTaskDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "日历",
+                                text = stringResource(R.string.course_task_dialog_009),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -173,15 +175,15 @@ fun CourseTaskDialog(
                     // Quick presets
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        QuickPresetChip("明天", 1) { days ->
+                        QuickPresetChip(stringResource(R.string.course_task_dialog_008), 1) { days ->
                             deadlineEpochMillis = LocalDateTime.of(LocalDate.now().plusDays(days), LocalTime.of(20, 0))
                                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                         }
-                        QuickPresetChip("3天后", 3) { days ->
+                        QuickPresetChip(stringResource(R.string.course_task_dialog_007), 3) { days ->
                             deadlineEpochMillis = LocalDateTime.of(LocalDate.now().plusDays(days), LocalTime.of(20, 0))
                                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                         }
-                        QuickPresetChip("下周", 7) { days ->
+                        QuickPresetChip(stringResource(R.string.course_task_dialog_006), 7) { days ->
                             deadlineEpochMillis = LocalDateTime.of(LocalDate.now().plusDays(days), LocalTime.of(20, 0))
                                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                         }
@@ -192,8 +194,8 @@ fun CourseTaskDialog(
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
-                    label = { Text("详细备注（选填）") },
-                    placeholder = { Text("要求、资料链接、评分细则等") },
+                    label = { Text(stringResource(R.string.course_task_dialog_005)) },
+                    placeholder = { Text(stringResource(R.string.course_task_dialog_004)) },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier
@@ -219,7 +221,7 @@ fun CourseTaskDialog(
                 enabled = title.isNotBlank(),
                 modifier = Modifier.testTag("task_dialog_confirm")
             ) {
-                Text("确认添加")
+                Text(stringResource(R.string.course_task_dialog_003))
             }
         },
         dismissButton = {
@@ -227,7 +229,7 @@ fun CourseTaskDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("task_dialog_cancel")
             ) {
-                Text("取消")
+                Text(stringResource(R.string.course_task_dialog_001))
             }
         },
         modifier = Modifier.testTag("course_task_dialog")
@@ -256,12 +258,12 @@ fun CourseTaskDialog(
                     },
                     modifier = Modifier.testTag("date_picker_confirm")
                 ) {
-                    Text("确定")
+                    Text(stringResource(R.string.course_task_dialog_002))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("取消")
+                    Text(stringResource(R.string.course_task_dialog_001))
                 }
             }
         ) {

@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
@@ -121,7 +122,7 @@ fun TodayCountdownEncouragementCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.testTag("countdown_manage_button"),
                 ) {
-                    Text("管理", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.countdown_cards_006), style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.width(2.dp))
                     Text("›", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
@@ -137,7 +138,7 @@ fun TodayCountdownEncouragementCard(
             ) {
                 if (current.daysRemaining > 0) {
                     Text(
-                        text = "还有",
+                        text = stringResource(R.string.countdown_cards_005),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp, end = 6.dp),
@@ -150,7 +151,7 @@ fun TodayCountdownEncouragementCard(
                         modifier = Modifier.testTag("countdown_days_number"),
                     )
                     Text(
-                        text = "天",
+                        text = stringResource(R.string.countdown_cards_004),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -158,7 +159,7 @@ fun TodayCountdownEncouragementCard(
                     )
                 } else if (current.daysRemaining == 0L) {
                     Text(
-                        text = "就在今天！",
+                        text = stringResource(R.string.countdown_cards_003),
                         fontSize = 32.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -166,7 +167,7 @@ fun TodayCountdownEncouragementCard(
                     )
                 } else {
                     Text(
-                        text = "已结束",
+                        text = stringResource(R.string.countdown_cards_002),
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -176,7 +177,7 @@ fun TodayCountdownEncouragementCard(
             }
 
             // Target date & motto
-            val dateStr = current.targetDate.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
+            val dateStr = current.targetDate.format(DateTimeFormatter.ofPattern(stringResource(R.string.countdown_cards_001)))
             Text(
                 text = "目标日期：$dateStr",
                 style = MaterialTheme.typography.bodySmall,

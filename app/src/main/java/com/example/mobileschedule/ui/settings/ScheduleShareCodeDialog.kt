@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import com.example.mobileschedule.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -100,10 +102,10 @@ fun ScheduleShareCodeDialog(
         modifier = Modifier.testTag("schedule_share_code_dialog"),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("分享我的课表", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.schedule_share_code_dialog_026), fontWeight = FontWeight.Bold)
                 Text(
-                    if (state.isLoggedIn) "生成 SC-XXXX-XXXX-XXXX 课表分享码，同学无需登录即可导入"
-                    else "生成分享码需要先登录统一账号",
+                    if (state.isLoggedIn) stringResource(R.string.schedule_share_code_dialog_025)
+                    else stringResource(R.string.schedule_share_code_dialog_020),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -179,17 +181,17 @@ fun ScheduleShareCodeDialog(
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (state.creating) "生成中…" else "生成分享码")
+                    Text(if (state.creating) stringResource(R.string.schedule_share_code_dialog_024) else stringResource(R.string.schedule_share_code_dialog_023))
                 }
             } else {
                 Button(
                     onClick = onRequireLogin,
                     modifier = Modifier.testTag("schedule_share_goto_login"),
-                ) { Text("去登录") }
+                ) { Text(stringResource(R.string.schedule_share_code_dialog_022)) }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.schedule_share_code_dialog_021)) }
         },
     )
 }
@@ -202,9 +204,9 @@ private fun LoginRequiredSection(onRequireLogin: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("生成分享码需要先登录统一账号", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.schedule_share_code_dialog_020), fontWeight = FontWeight.SemiBold)
             Text(
-                "登录后可把当前学期的课表打包成一次性分享码发给同学。导入他人课表无需登录，直接在「导入课程表」页输入分享码即可。",
+                stringResource(R.string.schedule_share_code_dialog_019),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -212,7 +214,7 @@ private fun LoginRequiredSection(onRequireLogin: () -> Unit) {
                 onClick = onRequireLogin,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("前往统一账号登录") }
+            ) { Text(stringResource(R.string.schedule_share_code_dialog_018)) }
         }
     }
 }
@@ -239,13 +241,13 @@ private fun CreateSection(
     OutlinedTextField(
         value = labelInput,
         onValueChange = { onLabelChange(it.take(40)) },
-        label = { Text("备注（可选，显示给同学）") },
+        label = { Text(stringResource(R.string.schedule_share_code_dialog_017)) },
         singleLine = true,
         enabled = !creating,
         modifier = Modifier.fillMaxWidth().testTag("schedule_share_label"),
     )
 
-    Text("有效期", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.schedule_share_code_dialog_016), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         ShareCodeTtlOption.entries.forEach { option ->
             FilterChip(
@@ -257,7 +259,7 @@ private fun CreateSection(
         }
     }
 
-    Text("使用次数上限", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.schedule_share_code_dialog_015), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         ShareCodeMaxUsesOption.entries.forEach { option ->
             FilterChip(
@@ -270,7 +272,7 @@ private fun CreateSection(
     }
 
     Text(
-        "分享码只包含学期配置与课程安排（课程名、教师、地点、周次节次），不含待办、私人备注或账号信息。",
+        stringResource(R.string.schedule_share_code_dialog_014),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -279,7 +281,7 @@ private fun CreateSection(
         enabled = !creating,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("用当前学期课表生成分享码") }
+    ) { Text(stringResource(R.string.schedule_share_code_dialog_013)) }
 }
 
 @Composable
@@ -298,7 +300,7 @@ private fun CreatedCodeSection(
         modifier = Modifier.fillMaxWidth().testTag("schedule_share_created"),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("分享码已生成（明文仅显示这一次）", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.schedule_share_code_dialog_012), fontWeight = FontWeight.Bold)
             Text(
                 code,
                 style = MaterialTheme.typography.headlineSmall,
@@ -320,11 +322,11 @@ private fun CreatedCodeSection(
                 Button(
                     onClick = onCopy,
                     modifier = Modifier.testTag("schedule_share_copy"),
-                ) { Text("复制分享码") }
-                TextButton(onClick = onDismiss) { Text("收起") }
+                ) { Text(stringResource(R.string.schedule_share_code_dialog_011)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.schedule_share_code_dialog_010)) }
             }
             Text(
-                "同学在「导入课程表 → 通过课表分享码导入」中输入该分享码即可导入，无需登录。",
+                stringResource(R.string.schedule_share_code_dialog_009),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -339,7 +341,7 @@ private fun ShareListSection(
     onRevoke: (Long) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("我的分享码", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.schedule_share_code_dialog_008), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.width(8.dp))
         if (loading) {
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
@@ -347,7 +349,7 @@ private fun ShareListSection(
     }
     if (!loading && shares.isEmpty()) {
         Text(
-            "还没有生成过分享码。",
+            stringResource(R.string.schedule_share_code_dialog_007),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -373,22 +375,22 @@ private fun ShareListSection(
                 )
                 Text(
                     "${item.semesterName} · ${item.courseCount} 门课程 · 已用 ${item.usedCount}" +
-                        if (item.maxUses != null) "/${item.maxUses}" else " 次（不限）",
+                        if (item.maxUses != null) "/${item.maxUses}" else stringResource(R.string.schedule_share_code_dialog_006),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    if (expired) "已过期" else "有效期至 ${formatDateTime(item.expiresAt)}",
+                    if (expired) stringResource(R.string.schedule_share_code_dialog_004) else "有效期至 ${formatDateTime(item.expiresAt)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when {
-                            item.revoked -> "已作废"
-                            expired -> "已过期"
-                            exhausted -> "已达使用上限"
-                            else -> "有效"
+                            item.revoked -> stringResource(R.string.schedule_share_code_dialog_005)
+                            expired -> stringResource(R.string.schedule_share_code_dialog_004)
+                            exhausted -> stringResource(R.string.schedule_share_code_dialog_003)
+                            else -> stringResource(R.string.schedule_share_code_dialog_002)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (inactive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -398,7 +400,7 @@ private fun ShareListSection(
                         TextButton(
                             onClick = { onRevoke(item.id) },
                             modifier = Modifier.testTag("schedule_share_revoke_${item.id}"),
-                        ) { Text("立即作废", style = MaterialTheme.typography.labelMedium) }
+                        ) { Text(stringResource(R.string.schedule_share_code_dialog_001), style = MaterialTheme.typography.labelMedium) }
                     }
                 }
             }

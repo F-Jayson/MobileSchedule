@@ -32,9 +32,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -94,7 +96,7 @@ fun ImportIntroScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("导入课程表", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.import_intro_screen_019), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "import_back")
                 },
@@ -124,7 +126,7 @@ fun ImportIntroScreen(
                             modifier = Modifier.size(10.dp),
                         ) {}
                         Text(
-                            "教务对接支持",
+                            stringResource(R.string.import_intro_screen_018),
                             modifier = Modifier.padding(start = 8.dp),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -132,14 +134,14 @@ fun ImportIntroScreen(
                         )
                     }
                     Text(
-                        "福建师范大学 · 正方教务",
+                        stringResource(R.string.import_intro_screen_017),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        if (quickImport) "请在学校页面完成本人登录，学年和学期已自动选择；点击解析课表后自动导入并返回课表。"
-                        else "导入时需由你在学校页面完成本人登录、选择来源学期，再预览课程安排并确认保存。",
+                        if (quickImport) stringResource(R.string.import_intro_screen_016)
+                        else stringResource(R.string.import_intro_screen_015),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -163,7 +165,7 @@ fun ImportIntroScreen(
                             modifier = Modifier.size(10.dp),
                         ) {}
                         Text(
-                            "推荐 · 最快导入",
+                            stringResource(R.string.import_intro_screen_014),
                             modifier = Modifier.padding(start = 8.dp),
                             color = MaterialTheme.colorScheme.secondary,
                             fontWeight = FontWeight.Bold,
@@ -171,13 +173,13 @@ fun ImportIntroScreen(
                         )
                     }
                     Text(
-                        "通过课表分享码导入",
+                        stringResource(R.string.import_intro_screen_013),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        "无需登录即可导入同学分享的课表：输入 SC-XXXX-XXXX-XXXX 分享码，预览后一键写入本机课表。",
+                        stringResource(R.string.import_intro_screen_012),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -188,7 +190,7 @@ fun ImportIntroScreen(
                             .fillMaxWidth()
                             .testTag("import_share_code_button"),
                     ) {
-                        Text("输入分享码导入", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.import_intro_screen_011), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -201,10 +203,10 @@ fun ImportIntroScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("导入流程规范", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.import_intro_screen_010), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (quickImport) "快速导入会保存本次解析通过的课程，替换同来源学期的已有课程；解析或保存失败时可查看原因并重试。"
-                        else "登录并读取后会展示课程安排预览和校验原因。确认完整学期、核对替换范围后才可保存；取消或保存失败不会改变已有本地课程。",
+                        if (quickImport) stringResource(R.string.import_intro_screen_009)
+                        else stringResource(R.string.import_intro_screen_008),
                         modifier = Modifier.testTag("import_read_only"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
@@ -220,7 +222,7 @@ fun ImportIntroScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
-                        Text("正在读取本地学期配置…", modifier = Modifier.padding(start = 12.dp))
+                        Text(stringResource(R.string.import_intro_screen_007), modifier = Modifier.padding(start = 12.dp))
                     }
                 }
                 SettingsHomeUiState.Error -> {
@@ -230,7 +232,7 @@ fun ImportIntroScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "暂时无法读取本地学期，请返回设置页重试。",
+                            stringResource(R.string.import_intro_screen_006),
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(16.dp),
                         )
@@ -253,12 +255,12 @@ fun ImportIntroScreen(
                     ) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                "本地学期状态",
+                                stringResource(R.string.import_intro_screen_005),
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             val targetText = when {
-                                active == null -> "尚无活动学期。请先配置本地学期。"
+                                active == null -> stringResource(R.string.import_intro_screen_004)
                                 active.config == null -> "${active.displayName} 尚缺周次或节次配置。"
                                 else -> "本地目标学期：${active.displayName}"
                             }
@@ -279,7 +281,7 @@ fun ImportIntroScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().testTag("import_continue"),
                         ) {
-                            Text("开始学校登录与读取", fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.import_intro_screen_003), fontWeight = FontWeight.SemiBold)
                         }
 
                         OutlinedButton(
@@ -287,7 +289,7 @@ fun ImportIntroScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().testTag("import_configure"),
                         ) {
-                            Text(if (active == null) "配置学期" else "检查学期配置", fontWeight = FontWeight.Medium)
+                            Text(if (active == null) stringResource(R.string.import_intro_screen_002) else stringResource(R.string.import_intro_screen_001), fontWeight = FontWeight.Medium)
                         }
                     }
                 }

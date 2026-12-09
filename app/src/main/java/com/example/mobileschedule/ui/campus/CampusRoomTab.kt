@@ -28,9 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusRoomSlot
 import com.example.mobileschedule.data.campus.CampusRoomSummary
 @Composable
@@ -61,7 +63,7 @@ internal fun RoomScheduleTab(
         }
         item {
             SectionCard(tag = "campus_room_filters") {
-                Text("筛选教室", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.campus_room_tab_011), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                 if (campusChoices.isNotEmpty()) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
@@ -70,7 +72,7 @@ internal fun RoomScheduleTab(
                         FilterChip(
                             selected = state.selectedCampus.isBlank(),
                             onClick = { onCampusSelected("") },
-                            label = { Text("全部校区") },
+                            label = { Text(stringResource(R.string.campus_room_tab_010)) },
                             modifier = Modifier.testTag("campus_room_campus_all"),
                         )
                         campusChoices.forEach { campus ->
@@ -84,17 +86,17 @@ internal fun RoomScheduleTab(
                     }
                 }
                 DropdownPicker(
-                    label = "教学楼",
+                    label = stringResource(R.string.campus_room_tab_009),
                     value = state.selectedBuilding,
-                    emptyLabel = "全部教学楼",
-                    options = listOf("" to "全部教学楼") + buildingChoices.map { it to it },
+                    emptyLabel = stringResource(R.string.campus_room_tab_008),
+                    options = listOf("" to stringResource(R.string.campus_room_tab_008)) + buildingChoices.map { it to it },
                     onSelect = onBuildingSelected,
                     modifier = Modifier.fillMaxWidth().testTag("campus_room_building"),
                 )
                 OutlinedTextField(
                     value = state.roomKeyword,
                     onValueChange = onRoomKeywordChange,
-                    label = { Text("搜索教室") },
+                    label = { Text(stringResource(R.string.campus_room_tab_007)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("campus_room_keyword"),
                 )
@@ -126,13 +128,13 @@ internal fun RoomScheduleTab(
                             )
                         }
                         TextButton(onClick = onCloseRoom, modifier = Modifier.testTag("campus_room_back")) {
-                            Text("返回列表")
+                            Text(stringResource(R.string.campus_room_tab_006))
                         }
                     }
                 }
             }
             when {
-                state.roomDetailLoading -> item { LoadingBlock("正在加载该教室排课…") }
+                state.roomDetailLoading -> item { LoadingBlock(stringResource(R.string.campus_room_tab_005)) }
                 state.roomDetailError != null -> item { ErrorBlock(state.roomDetailError, null) }
                 roomDetail != null -> {
                     item {
@@ -145,7 +147,7 @@ internal fun RoomScheduleTab(
                     }
                     val visible = state.visibleRoomSlots
                     if (visible.isEmpty()) {
-                        item { EmptyHint("该教室在所选周次没有排课占用") }
+                        item { EmptyHint(stringResource(R.string.campus_room_tab_004)) }
                     } else {
                         val grouped = visible
                             .sortedWith(compareBy({ it.dayOfWeek }, { it.startSection }))
@@ -161,13 +163,13 @@ internal fun RoomScheduleTab(
             }
         } else {
             if (state.roomsLoading) {
-                item { LoadingBlock("正在检索教室…") }
+                item { LoadingBlock(stringResource(R.string.campus_room_tab_003)) }
             }
             if (state.roomsError != null) {
                 item { ErrorBlock(state.roomsError, null) }
             }
             if (!state.roomsLoading && state.rooms.isEmpty() && state.roomsError == null) {
-                item { EmptyHint("没有符合条件的教室，试试调整校区或关键词") }
+                item { EmptyHint(stringResource(R.string.campus_room_tab_002)) }
             }
             items(state.rooms, key = { "${it.campus}_${it.building}_${it.roomName}" }) { room ->
                 RoomResultRow(room = room, onSelect = { onRoomSelected(room) })
@@ -221,7 +223,7 @@ internal fun RoomSlotCard(slot: CampusRoomSlot) {
         modifier = Modifier.fillMaxWidth().testTag("campus_room_slot_card"),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(slot.courseName.ifBlank { "未命名课程" }, fontWeight = FontWeight.SemiBold)
+            Text(slot.courseName.ifBlank { stringResource(R.string.campus_room_tab_001) }, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetaText(slot.sectionLabel, primary = true)
                 slot.teacher?.takeIf { it.isNotBlank() }?.let { MetaText("教师 $it") }

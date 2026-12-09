@@ -246,7 +246,7 @@ fun ScheduleScreen(
         ) {
             CircularProgressIndicator(strokeWidth = 3.dp)
             Text(
-                "正在读取本地课表…",
+                stringResource(R.string.schedule_screen_008),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
@@ -255,22 +255,22 @@ fun ScheduleScreen(
         ScheduleUiState.NoSemester -> ScheduleStatusPage(
             title = stringResource(R.string.schedule_empty_title),
             description = stringResource(R.string.schedule_empty_body),
-            tag = "schedule_empty", primaryLabel = "配置学期", primaryTag = "schedule_configure",
-            onPrimary = onConfigure, secondaryLabel = "导入课程表", secondaryTag = "schedule_import",
+            tag = "schedule_empty", primaryLabel = stringResource(R.string.schedule_screen_007), primaryTag = "schedule_configure",
+            onPrimary = onConfigure, secondaryLabel = stringResource(R.string.schedule_screen_005), secondaryTag = "schedule_import",
             onSecondary = onImport,
         )
         ScheduleUiState.ConfigRequired -> ScheduleStatusPage(
             title = stringResource(R.string.schedule_config_title),
             description = stringResource(R.string.schedule_config_body),
-            tag = "schedule_config_required", primaryLabel = "完善学期配置", primaryTag = "schedule_settings",
-            onPrimary = onSettings, secondaryLabel = "导入课程表", secondaryTag = "schedule_import",
+            tag = "schedule_config_required", primaryLabel = stringResource(R.string.schedule_screen_006), primaryTag = "schedule_settings",
+            onPrimary = onSettings, secondaryLabel = stringResource(R.string.schedule_screen_005), secondaryTag = "schedule_import",
             onSecondary = onImport,
         )
         ScheduleUiState.Error -> ScheduleStatusPage(
             title = stringResource(R.string.schedule_error_title),
             description = stringResource(R.string.schedule_error_body),
-            tag = "schedule_error", primaryLabel = "重试读取", primaryTag = "schedule_retry",
-            onPrimary = onRetry, secondaryLabel = "打开设置", secondaryTag = "schedule_settings",
+            tag = "schedule_error", primaryLabel = stringResource(R.string.schedule_screen_004), primaryTag = "schedule_retry",
+            onPrimary = onRetry, secondaryLabel = stringResource(R.string.schedule_screen_003), secondaryTag = "schedule_settings",
             onSecondary = onSettings,
         )
         is ScheduleUiState.Ready -> {
@@ -391,13 +391,13 @@ internal fun MissingSemesterConfigNotice(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "学期配置不完整",
+            stringResource(R.string.schedule_screen_002),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
         )
         Text(
-            "缺少总周数、总节数或作息时间，暂时无法展示课表。请到设置页补全后返回。",
+            stringResource(R.string.schedule_screen_001),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

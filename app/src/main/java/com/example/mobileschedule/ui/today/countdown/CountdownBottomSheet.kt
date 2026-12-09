@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -52,12 +53,12 @@ fun CountdownBottomSheet(
             ) {
                 Column {
                     Text(
-                        text = "目标倒计时",
+                        text = stringResource(R.string.countdown_bottom_sheet_017),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "设置心仪的考试或假期，在首页实时追踪",
+                        text = stringResource(R.string.countdown_bottom_sheet_016),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -71,7 +72,7 @@ fun CountdownBottomSheet(
                 ) {
                     AppIcon(R.drawable.ic_add, size = 16.dp)
                     Spacer(Modifier.width(4.dp))
-                    Text("新增", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.countdown_bottom_sheet_015), style = MaterialTheme.typography.labelMedium)
                 }
             }
 
@@ -155,7 +156,7 @@ private fun CountdownItemRow(
                             color = MaterialTheme.colorScheme.primary,
                         ) {
                             Text(
-                                text = "已置顶",
+                                text = stringResource(R.string.countdown_bottom_sheet_014),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
@@ -186,7 +187,7 @@ private fun CountdownItemRow(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "天",
+                            text = stringResource(R.string.countdown_bottom_sheet_013),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 1.dp, start = 1.dp),
@@ -208,7 +209,7 @@ private fun CountdownItemRow(
                     ) {
                         AppIcon(
                             R.drawable.ic_pin,
-                            description = if (item.isPinned) "取消置顶" else "置顶",
+                            description = if (item.isPinned) stringResource(R.string.countdown_bottom_sheet_012) else stringResource(R.string.countdown_bottom_sheet_011),
                             tint = if (item.isPinned) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                         )
                     }
@@ -217,7 +218,7 @@ private fun CountdownItemRow(
                             onClick = onDelete,
                             modifier = Modifier.size(48.dp).testTag("delete_${item.id}"),
                         ) {
-                            AppIcon(R.drawable.ic_delete, description = "删除目标")
+                            AppIcon(R.drawable.ic_delete, description = stringResource(R.string.countdown_bottom_sheet_010))
                         }
                     }
                 }
@@ -241,7 +242,7 @@ private fun AddCountdownDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加自定义目标") },
+        title = { Text(stringResource(R.string.countdown_bottom_sheet_009)) },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -250,14 +251,14 @@ private fun AddCountdownDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("目标名称 (如：毕业设计答辩)") },
+                    label = { Text(stringResource(R.string.countdown_bottom_sheet_008)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("add_countdown_title"),
                 )
 
                 // Date selectors (Year, Month, Day)
                 Text(
-                    text = "目标日期",
+                    text = stringResource(R.string.countdown_bottom_sheet_007),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -268,21 +269,21 @@ private fun AddCountdownDialog(
                     OutlinedTextField(
                         value = year.toString(),
                         onValueChange = { it.toIntOrNull()?.let { y -> year = y } },
-                        label = { Text("年") },
+                        label = { Text(stringResource(R.string.countdown_bottom_sheet_006)) },
                         singleLine = true,
                         modifier = Modifier.weight(1.3f).testTag("add_countdown_year"),
                     )
                     OutlinedTextField(
                         value = month.toString(),
                         onValueChange = { it.toIntOrNull()?.let { m -> if (m in 1..12) month = m } },
-                        label = { Text("月") },
+                        label = { Text(stringResource(R.string.countdown_bottom_sheet_005)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("add_countdown_month"),
                     )
                     OutlinedTextField(
                         value = day.toString(),
                         onValueChange = { it.toIntOrNull()?.let { d -> if (d in 1..31) day = d } },
-                        label = { Text("日") },
+                        label = { Text(stringResource(R.string.countdown_bottom_sheet_004)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("add_countdown_day"),
                     )
@@ -291,7 +292,7 @@ private fun AddCountdownDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("鼓励寄语 (可选)") },
+                    label = { Text(stringResource(R.string.countdown_bottom_sheet_003)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("add_countdown_note"),
                 )
@@ -311,12 +312,12 @@ private fun AddCountdownDialog(
                 enabled = title.isNotBlank(),
                 modifier = Modifier.testTag("add_countdown_confirm"),
             ) {
-                Text("确定添加")
+                Text(stringResource(R.string.countdown_bottom_sheet_002))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.countdown_bottom_sheet_001))
             }
         },
     )

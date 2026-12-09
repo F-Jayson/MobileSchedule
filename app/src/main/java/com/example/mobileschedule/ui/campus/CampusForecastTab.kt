@@ -24,9 +24,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusForecastCourse
 import com.example.mobileschedule.data.campus.CampusForecastResult
 @Composable
@@ -45,7 +47,7 @@ internal fun ForecastTab(
     ) {
         item {
             SectionCard(tag = "campus_forecast_filters") {
-                Text("预测目标学期", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.campus_forecast_tab_015), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                 if (state.forecastTargets.isEmpty()) {
                     Text(
                         CampusSchedulesViewModel.PUBLISH_HINT,
@@ -54,9 +56,9 @@ internal fun ForecastTab(
                     )
                 } else {
                     DropdownPicker(
-                        label = "目标学期",
+                        label = stringResource(R.string.campus_forecast_tab_014),
                         value = state.selectedTargetKey,
-                        emptyLabel = "请选择目标学期",
+                        emptyLabel = stringResource(R.string.campus_forecast_tab_013),
                         options = state.forecastTargets.map { it.targetTermKey to it.displayLabel },
                         onSelect = onTargetSelected,
                         modifier = Modifier.fillMaxWidth().testTag("campus_forecast_target"),
@@ -72,26 +74,26 @@ internal fun ForecastTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     val collegeChoices = state.forecastOptions.map { it.collegeName }.filter { it.isNotBlank() }.distinct()
                     DropdownPicker(
-                        label = "学院",
+                        label = stringResource(R.string.campus_forecast_tab_012),
                         value = state.selectedCollegeName,
-                        emptyLabel = "选择学院",
+                        emptyLabel = stringResource(R.string.campus_forecast_tab_011),
                         options = collegeChoices.map { it to it },
                         onSelect = onCollegeSelected,
                         modifier = Modifier.weight(1f).testTag("campus_forecast_college"),
                     )
                     DropdownPicker(
-                        label = "专业",
+                        label = stringResource(R.string.campus_forecast_tab_010),
                         value = state.selectedMajorName,
-                        emptyLabel = "选择专业",
+                        emptyLabel = stringResource(R.string.campus_forecast_tab_009),
                         options = state.majorChoices.map { it to it },
                         onSelect = onMajorSelected,
                         modifier = Modifier.weight(1f).testTag("campus_forecast_major"),
                     )
                 }
                 DropdownPicker(
-                    label = "我的年级",
+                    label = stringResource(R.string.campus_forecast_tab_008),
                     value = if (state.selectedGrade > 0) state.selectedGrade.toString() else "",
-                    emptyLabel = "选择年级",
+                    emptyLabel = stringResource(R.string.campus_forecast_tab_007),
                     options = state.gradeChoices.map { it.toString() to "大${it} / ${it} 年级" },
                     onSelect = { value -> value.toIntOrNull()?.let(onGradeSelected) },
                     modifier = Modifier.fillMaxWidth().testTag("campus_forecast_grade"),
@@ -101,7 +103,7 @@ internal fun ForecastTab(
                     enabled = state.canComputeForecast,
                     modifier = Modifier.fillMaxWidth().testTag("campus_forecast_compute"),
                 ) {
-                    Text(if (state.forecastLoading) "推算中…" else "推算前瞻课表")
+                    Text(if (state.forecastLoading) stringResource(R.string.campus_forecast_tab_006) else stringResource(R.string.campus_forecast_tab_005))
                 }
             }
         }
@@ -115,7 +117,7 @@ internal fun ForecastTab(
         if (result != null) {
             item { ForecastSummaryCard(result) }
             if (result.courses.isEmpty()) {
-                item { EmptyHint("没有推算到课程，可能是参考学期缺少该专业的课表数据") }
+                item { EmptyHint(stringResource(R.string.campus_forecast_tab_004)) }
             } else {
                 items(
                     result.courses,
@@ -125,7 +127,7 @@ internal fun ForecastTab(
                 }
             }
         } else if (state.forecastComputed && !state.forecastLoading && state.forecastError == null) {
-            item { EmptyHint("未获取到推算结果，请调整条件后重试") }
+            item { EmptyHint(stringResource(R.string.campus_forecast_tab_003)) }
         }
     }
 }
@@ -135,7 +137,7 @@ internal fun ForecastSummaryCard(result: CampusForecastResult) {
     SectionCard(tag = "campus_forecast_summary") {
         Text(
             listOf(result.collegeName, result.majorName).filter { it.isNotBlank() }.joinToString(" · ")
-                .ifBlank { "推算结果" },
+                .ifBlank { stringResource(R.string.campus_forecast_tab_002) },
             fontWeight = FontWeight.Bold,
         )
         Text(
@@ -166,7 +168,7 @@ internal fun ForecastCourseCard(course: CampusForecastCourse) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    course.arrangement.name.ifBlank { "未命名课程" },
+                    course.arrangement.name.ifBlank { stringResource(R.string.campus_forecast_tab_001) },
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )

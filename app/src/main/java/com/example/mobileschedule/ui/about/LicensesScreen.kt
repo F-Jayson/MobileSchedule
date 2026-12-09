@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -42,7 +43,7 @@ fun LicensesScreen(onBack: () -> Unit) {
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("开源许可证", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.licenses_screen_005), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "licenses_back")
                 },
@@ -65,7 +66,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                     .testTag("licenses_search_bar"),
                 placeholder = {
                     Text(
-                        "搜索开源组件、作者或协议...",
+                        stringResource(R.string.licenses_screen_004),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -80,7 +81,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_close),
-                                contentDescription = "清除搜索",
+                                contentDescription = stringResource(R.string.licenses_screen_003),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -184,7 +185,7 @@ private fun LibraryItemCard(
             )
 
             Text(
-                text = "点击查看许可证完整文本 ›",
+                text = stringResource(R.string.licenses_screen_002),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(top = 2.dp),
@@ -260,7 +261,7 @@ private fun LicenseDetailDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("license_dialog_close"),
             ) {
-                Text("关闭")
+                Text(stringResource(R.string.licenses_screen_001))
             }
         },
     )

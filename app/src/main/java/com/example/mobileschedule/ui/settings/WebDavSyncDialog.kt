@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +55,7 @@ fun WebDavSyncCard(
                 ) {
                     AppIcon(R.drawable.ic_cloud, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Text(
-                        "WebDAV 私有云同步",
+                        stringResource(R.string.web_dav_sync_dialog_032),
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.titleSmall,
                     )
@@ -64,7 +65,7 @@ fun WebDavSyncCard(
                             color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
-                                text = "已配置",
+                                text = stringResource(R.string.web_dav_sync_dialog_031),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -74,7 +75,7 @@ fun WebDavSyncCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "支持坚果云、自建 Nextcloud、NAS 或 AList，实现课表跨设备云备份与一键恢复",
+                    stringResource(R.string.web_dav_sync_dialog_030),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -85,7 +86,7 @@ fun WebDavSyncCard(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.testTag("management_webdav_open_button"),
             ) {
-                Text(if (isConfigured) "云端同步" else "配置网盘")
+                Text(if (isConfigured) stringResource(R.string.web_dav_sync_dialog_029) else stringResource(R.string.web_dav_sync_dialog_028))
             }
         }
     }
@@ -147,13 +148,13 @@ fun WebDavSyncDialog(
                         ) {
                             AppIcon(R.drawable.ic_cloud, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                "WebDAV 课表云同步",
+                                stringResource(R.string.web_dav_sync_dialog_027),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                         Text(
-                            "跨设备同步课表，安全保存至你的私有网盘",
+                            stringResource(R.string.web_dav_sync_dialog_026),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -163,7 +164,7 @@ fun WebDavSyncDialog(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("webdav_dialog_close"),
                     ) {
-                        Text("关闭")
+                        Text(stringResource(R.string.web_dav_sync_dialog_025))
                     }
                 }
 
@@ -230,13 +231,13 @@ fun WebDavSyncDialog(
                                     ) {
                                         AppIcon(R.drawable.ic_settings, size = 18.dp)
                                         Text(
-                                            "服务器连接配置",
+                                            stringResource(R.string.web_dav_sync_dialog_024),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
                                     Text(
-                                        text = if (isConfigExpanded) "收起" else "展开修改",
+                                        text = if (isConfigExpanded) stringResource(R.string.web_dav_sync_dialog_023) else stringResource(R.string.web_dav_sync_dialog_022),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -248,7 +249,7 @@ fun WebDavSyncDialog(
                                     OutlinedTextField(
                                         value = serverUrl,
                                         onValueChange = { serverUrl = it },
-                                        label = { Text("WebDAV 服务器地址") },
+                                        label = { Text(stringResource(R.string.web_dav_sync_dialog_021)) },
                                         placeholder = { Text("https://dav.jianguoyun.com/dav/") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("webdav_server_url"),
@@ -258,7 +259,7 @@ fun WebDavSyncDialog(
                                     OutlinedTextField(
                                         value = username,
                                         onValueChange = { username = it },
-                                        label = { Text("用户名 / 账号") },
+                                        label = { Text(stringResource(R.string.web_dav_sync_dialog_020)) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("webdav_username"),
                                     )
@@ -267,14 +268,14 @@ fun WebDavSyncDialog(
                                     OutlinedTextField(
                                         value = password,
                                         onValueChange = { password = it },
-                                        label = { Text("应用密码 / 访问凭证") },
+                                        label = { Text(stringResource(R.string.web_dav_sync_dialog_019)) },
                                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                         trailingIcon = {
                                             IconButton(onClick = { showPassword = !showPassword }) {
                                                 AppIcon(
                                                     if (showPassword) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
-                                                    description = if (showPassword) "隐藏密码" else "显示密码",
+                                                    description = if (showPassword) stringResource(R.string.web_dav_sync_dialog_018) else stringResource(R.string.web_dav_sync_dialog_017),
                                                 )
                                             }
                                         },
@@ -286,7 +287,7 @@ fun WebDavSyncDialog(
                                     OutlinedTextField(
                                         value = remoteDir,
                                         onValueChange = { remoteDir = it },
-                                        label = { Text("远程备份目录") },
+                                        label = { Text(stringResource(R.string.web_dav_sync_dialog_016)) },
                                         placeholder = { Text("/MobileSchedule/") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth().testTag("webdav_remote_dir"),
@@ -314,9 +315,9 @@ fun WebDavSyncDialog(
                                             if (isTesting) {
                                                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                                                 Spacer(Modifier.width(6.dp))
-                                                Text("验证中…")
+                                                Text(stringResource(R.string.web_dav_sync_dialog_015))
                                             } else {
-                                                Text("测试连接")
+                                                Text(stringResource(R.string.web_dav_sync_dialog_014))
                                             }
                                         }
 
@@ -334,7 +335,7 @@ fun WebDavSyncDialog(
                                             enabled = !isTesting && !isSyncing && serverUrl.isNotBlank() && username.isNotBlank(),
                                             modifier = Modifier.weight(1f).testTag("webdav_save_button"),
                                         ) {
-                                            Text("保存配置")
+                                            Text(stringResource(R.string.web_dav_sync_dialog_013))
                                         }
                                     }
                                 }
@@ -360,12 +361,12 @@ fun WebDavSyncDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(
-                                        "一键备份当前学期",
+                                        stringResource(R.string.web_dav_sync_dialog_012),
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.titleSmall,
                                     )
                                     Text(
-                                        "将当前活动课表的全部课程、节次与日历静默上传到云端",
+                                        stringResource(R.string.web_dav_sync_dialog_011),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -387,9 +388,9 @@ fun WebDavSyncDialog(
                                             strokeWidth = 2.dp,
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text("上传中…")
+                                        Text(stringResource(R.string.web_dav_sync_dialog_010))
                                     } else {
-                                        Text("立即上传")
+                                        Text(stringResource(R.string.web_dav_sync_dialog_009))
                                     }
                                 }
                             }
@@ -414,7 +415,7 @@ fun WebDavSyncDialog(
                                 enabled = !isTesting && !isSyncing && config.isConfigured,
                                 modifier = Modifier.testTag("webdav_refresh_button"),
                             ) {
-                                AppIcon(R.drawable.ic_refresh, description = "刷新备份列表")
+                                AppIcon(R.drawable.ic_refresh, description = stringResource(R.string.web_dav_sync_dialog_008))
                             }
                         }
                     }
@@ -434,9 +435,9 @@ fun WebDavSyncDialog(
                                 ) {
                                     Text(
                                         text = if (!config.isConfigured) {
-                                            "请先保存 WebDAV 服务器配置并连接"
+                                            stringResource(R.string.web_dav_sync_dialog_007)
                                         } else {
-                                            "云端目录暂无课表备份，可点击上方“立即上传”备份课表"
+                                            stringResource(R.string.web_dav_sync_dialog_006)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -462,7 +463,7 @@ fun WebDavSyncDialog(
     pendingDeleteBackup?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteBackup = null },
-            title = { Text("删除云端备份") },
+            title = { Text(stringResource(R.string.web_dav_sync_dialog_005)) },
             text = { Text("确定要从云端删除备份文件“${target.fileName}”吗？此操作无法撤销。") },
             confirmButton = {
                 TextButton(
@@ -472,12 +473,12 @@ fun WebDavSyncDialog(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) {
-                    Text("删除")
+                    Text(stringResource(R.string.web_dav_sync_dialog_004))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteBackup = null }) {
-                    Text("取消")
+                    Text(stringResource(R.string.web_dav_sync_dialog_003))
                 }
             },
         )
@@ -534,7 +535,7 @@ private fun CloudBackupRow(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.testTag("webdav_restore_button_${item.fileName}"),
                 ) {
-                    Text("下载恢复", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.web_dav_sync_dialog_002), style = MaterialTheme.typography.labelMedium)
                 }
 
                 IconButton(
@@ -542,7 +543,7 @@ private fun CloudBackupRow(
                     enabled = enabled,
                     modifier = Modifier.size(48.dp).testTag("webdav_delete_button_${item.fileName}"),
                 ) {
-                    AppIcon(R.drawable.ic_delete, description = "删除备份")
+                    AppIcon(R.drawable.ic_delete, description = stringResource(R.string.web_dav_sync_dialog_001))
                 }
             }
         }

@@ -25,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.clickable
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.AppUpdateInfo
 import com.example.mobileschedule.data.model.DownloadMirror
 import com.example.mobileschedule.data.updater.DeviceAbiMatcher
@@ -113,8 +115,8 @@ fun UpdateDialog(
         title = {
             when (state) {
                 UpdateUiState.Idle -> Unit
-                UpdateUiState.Checking -> Text("检查更新", fontWeight = FontWeight.Bold)
-                is UpdateUiState.Latest -> Text("已是最新版本", fontWeight = FontWeight.Bold)
+                UpdateUiState.Checking -> Text(stringResource(R.string.update_dialog_023), fontWeight = FontWeight.Bold)
+                is UpdateUiState.Latest -> Text(stringResource(R.string.update_dialog_022), fontWeight = FontWeight.Bold)
                 is UpdateUiState.Available -> {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -127,7 +129,7 @@ fun UpdateDialog(
                                 color = MaterialTheme.colorScheme.error,
                             ) {
                                 Text(
-                                    "强制更新",
+                                    stringResource(R.string.update_dialog_021),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onError,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -137,9 +139,9 @@ fun UpdateDialog(
                         }
                     }
                 }
-                is UpdateUiState.Downloading -> Text("正在下载更新…", fontWeight = FontWeight.Bold)
-                is UpdateUiState.ReadyToInstall -> Text("下载完成", fontWeight = FontWeight.Bold)
-                is UpdateUiState.Error -> Text("检查更新提示", fontWeight = FontWeight.Bold)
+                is UpdateUiState.Downloading -> Text(stringResource(R.string.update_dialog_020), fontWeight = FontWeight.Bold)
+                is UpdateUiState.ReadyToInstall -> Text(stringResource(R.string.update_dialog_019), fontWeight = FontWeight.Bold)
+                is UpdateUiState.Error -> Text(stringResource(R.string.update_dialog_018), fontWeight = FontWeight.Bold)
             }
         },
         text = {
@@ -154,7 +156,7 @@ fun UpdateDialog(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
-                        Text("正在查询远端最新版本信息…", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.update_dialog_017), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 is UpdateUiState.Latest -> {
@@ -226,7 +228,7 @@ fun UpdateDialog(
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Text(
-                                    "切换源 ›",
+                                    stringResource(R.string.update_dialog_016),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
@@ -234,7 +236,7 @@ fun UpdateDialog(
                             }
                         }
 
-                        Text("更新日志：", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.update_dialog_015), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
 
                         if (state.info.forceUpdate) {
                             Surface(
@@ -243,7 +245,7 @@ fun UpdateDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    "提示：此版本为重要强制更新，必须升级安装后方可继续正常使用。",
+                                    stringResource(R.string.update_dialog_014),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -305,7 +307,7 @@ fun UpdateDialog(
                                 if (state.totalBytes > 0) {
                                     "${(state.progress * 100).toInt()}%"
                                 } else {
-                                    "下载中"
+                                    stringResource(R.string.update_dialog_013)
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
@@ -350,7 +352,7 @@ fun UpdateDialog(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("update_dialog_confirm"),
                     ) {
-                        Text("知道了")
+                        Text(stringResource(R.string.update_dialog_012))
                     }
                 }
                 is UpdateUiState.Available -> {
@@ -359,14 +361,14 @@ fun UpdateDialog(
                             onClick = { onStartDownload(state.info) },
                             modifier = Modifier.testTag("update_dialog_confirm"),
                         ) {
-                            Text("立即更新")
+                            Text(stringResource(R.string.update_dialog_011))
                         }
                     } else {
                         Button(
                             onClick = { onOpenBrowser(state.info.browserUrl) },
                             modifier = Modifier.testTag("update_dialog_confirm"),
                         ) {
-                            Text("前往下载")
+                            Text(stringResource(R.string.update_dialog_010))
                         }
                     }
                 }
@@ -375,7 +377,7 @@ fun UpdateDialog(
                         onClick = { onOpenBrowser(state.info.browserUrl) },
                         modifier = Modifier.testTag("update_dialog_browser"),
                     ) {
-                        Text("浏览器下载")
+                        Text(stringResource(R.string.update_dialog_009))
                     }
                 }
                 is UpdateUiState.ReadyToInstall -> {
@@ -383,7 +385,7 @@ fun UpdateDialog(
                         onClick = { onInstall(state.apkFile) },
                         modifier = Modifier.testTag("update_dialog_confirm"),
                     ) {
-                        Text("立即安装")
+                        Text(stringResource(R.string.update_dialog_008))
                     }
                 }
                 is UpdateUiState.Error -> {
@@ -391,7 +393,7 @@ fun UpdateDialog(
                         onClick = onRetry,
                         modifier = Modifier.testTag("update_dialog_confirm"),
                     ) {
-                        Text("重试")
+                        Text(stringResource(R.string.update_dialog_007))
                     }
                 }
             }
@@ -404,7 +406,7 @@ fun UpdateDialog(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("update_dialog_dismiss"),
                     ) {
-                        Text("取消")
+                        Text(stringResource(R.string.update_dialog_005))
                     }
                 }
                 is UpdateUiState.Latest -> Unit
@@ -414,7 +416,7 @@ fun UpdateDialog(
                             onClick = { onOpenBrowser(state.info.browserUrl) },
                             modifier = Modifier.testTag("update_dialog_browser"),
                         ) {
-                            Text("网页查看")
+                            Text(stringResource(R.string.update_dialog_002))
                         }
                         if (!state.info.forceUpdate) {
                             Spacer(Modifier.width(4.dp))
@@ -422,7 +424,7 @@ fun UpdateDialog(
                                 onClick = onDismiss,
                                 modifier = Modifier.testTag("update_dialog_dismiss"),
                             ) {
-                                Text("稍后再说")
+                                Text(stringResource(R.string.update_dialog_006))
                             }
                         }
                     }
@@ -432,7 +434,7 @@ fun UpdateDialog(
                         onClick = onCancelDownload,
                         modifier = Modifier.testTag("update_dialog_dismiss"),
                     ) {
-                        Text("取消")
+                        Text(stringResource(R.string.update_dialog_005))
                     }
                 }
                 is UpdateUiState.ReadyToInstall -> {
@@ -441,7 +443,7 @@ fun UpdateDialog(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("update_dialog_dismiss"),
                         ) {
-                            Text("稍后安装")
+                            Text(stringResource(R.string.update_dialog_004))
                         }
                     }
                 }
@@ -451,7 +453,7 @@ fun UpdateDialog(
                             onClick = onSelectMirror,
                             modifier = Modifier.testTag("update_dialog_switch_mirror"),
                         ) {
-                            Text("切换下载源")
+                            Text(stringResource(R.string.update_dialog_003))
                         }
                         Spacer(Modifier.width(4.dp))
                         state.info?.browserUrl?.let { url ->
@@ -459,7 +461,7 @@ fun UpdateDialog(
                                 onClick = { onOpenBrowser(url) },
                                 modifier = Modifier.testTag("update_dialog_browser"),
                             ) {
-                                Text("网页查看")
+                                Text(stringResource(R.string.update_dialog_002))
                             }
                             Spacer(Modifier.width(4.dp))
                         }
@@ -467,7 +469,7 @@ fun UpdateDialog(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("update_dialog_dismiss"),
                         ) {
-                            Text("关闭")
+                            Text(stringResource(R.string.update_dialog_001))
                         }
                     }
                 }

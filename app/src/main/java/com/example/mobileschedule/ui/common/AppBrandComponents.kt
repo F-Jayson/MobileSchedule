@@ -19,6 +19,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -74,7 +75,7 @@ fun AppBackIconButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     testTag: String? = null,
-    contentDescription: String = "返回",
+    contentDescription: String = stringResource(R.string.app_brand_components_001),
 ) {
     IconButton(
         onClick = onClick,

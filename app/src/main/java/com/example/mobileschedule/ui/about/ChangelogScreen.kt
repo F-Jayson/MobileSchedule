@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -58,7 +59,7 @@ fun ChangelogScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("更新日志", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.changelog_screen_008), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     AppBackIconButton(onClick = onBack, testTag = "changelog_back")
                 },
@@ -79,7 +80,7 @@ fun ChangelogScreen(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_refresh),
-                                contentDescription = "刷新更新日志",
+                                contentDescription = stringResource(R.string.changelog_screen_007),
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -125,7 +126,7 @@ fun ChangelogScreen(
                             onClick = onRefresh,
                             modifier = Modifier.testTag("changelog_retry"),
                         ) {
-                            Text("重试", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.changelog_screen_006), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -215,7 +216,7 @@ private fun ChangelogCard(
                             modifier = Modifier.testTag("changelog_badge_new"),
                         ) {
                             Text(
-                                text = "新版本",
+                                text = stringResource(R.string.changelog_screen_005),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -229,7 +230,7 @@ private fun ChangelogCard(
                             modifier = Modifier.testTag("changelog_badge_current"),
                         ) {
                             Text(
-                                text = "当前版本",
+                                text = stringResource(R.string.changelog_screen_004),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -296,7 +297,7 @@ private fun ChangelogCard(
                     )
 
                     Text(
-                        text = "详细更新内容：",
+                        text = stringResource(R.string.changelog_screen_003),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -350,7 +351,7 @@ private fun ChangelogCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isExpanded) "收起详情" else "查看完整更新内容",
+                    text = if (isExpanded) stringResource(R.string.changelog_screen_002) else stringResource(R.string.changelog_screen_001),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,

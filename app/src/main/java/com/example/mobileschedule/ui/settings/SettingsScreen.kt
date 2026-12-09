@@ -128,7 +128,7 @@ fun SettingsHomeScreen(
     onDynamicColorChange: (Boolean) -> Unit = {},
     cloudAccountConfig: CloudAccountConfig = CloudAccountConfig(),
     cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.Idle,
-    onBeginCloudOidcLogin: suspend (String) -> Result<String> = { Result.failure(IllegalStateException("未初始化")) },
+    onBeginCloudOidcLogin: suspend (String) -> Result<String> = { Result.failure(IllegalStateException("账号中心地址尚未就绪，请稍后重试")) },
     onResolveWebScheduleUrl: suspend () -> String = { CloudAccountConfig.DEFAULT_SERVER_ORIGIN },
     onSyncCloudNow: (CloudSyncDirection) -> Unit = {},
     onCloudSyncModeChange: (CloudSyncMode) -> Unit = {},

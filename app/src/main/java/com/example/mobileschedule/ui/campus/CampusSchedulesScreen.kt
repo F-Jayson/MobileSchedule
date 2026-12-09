@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -99,7 +100,7 @@ fun CampusSchedulesScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             AppPageTopBar(
-                title = { Text("校园课表", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.campus_schedules_screen_003), fontWeight = FontWeight.Bold) },
                 navigationIcon = { AppBackIconButton(onClick = onBack, testTag = "campus_schedules_back") },
                 actions = {
                     IconButton(
@@ -108,7 +109,7 @@ fun CampusSchedulesScreen(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_refresh),
-                            contentDescription = "刷新校园课表",
+                            contentDescription = stringResource(R.string.campus_schedules_screen_002),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -120,7 +121,7 @@ fun CampusSchedulesScreen(
             CampusTabRow(selected = state.tab, onSelect = onTabSelected)
             Box(Modifier.fillMaxSize()) {
                 when {
-                    state.termsLoading && state.terms.isEmpty() -> LoadingBlock("正在读取管理员已发布的学期…")
+                    state.termsLoading && state.terms.isEmpty() -> LoadingBlock(stringResource(R.string.campus_schedules_screen_001))
                     state.terms.isEmpty() -> PublishHintBlock(state = state, onRefresh = onRefresh)
                     else -> when (state.tab) {
                         CampusSchedulesTab.SCHOOL -> SchoolScheduleTab(

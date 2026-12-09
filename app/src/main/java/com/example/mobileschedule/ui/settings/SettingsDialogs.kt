@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -34,7 +35,7 @@ internal fun ThemeColorSelectionDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.testTag("theme_color_dialog"),
-        title = { Text("主题配色", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.settings_dialogs_012), fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -57,9 +58,9 @@ internal fun ThemeColorSelectionDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("跟随壁纸取色（莫奈）", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.settings_dialogs_011), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    "自动提取 Android 12+ 系统壁纸色板",
+                                    stringResource(R.string.settings_dialogs_010),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -74,7 +75,7 @@ internal fun ThemeColorSelectionDialog(
                 }
 
                 Text(
-                    "校园主题色板",
+                    stringResource(R.string.settings_dialogs_009),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -137,7 +138,7 @@ internal fun ThemeColorSelectionDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("theme_color_done"),
             ) {
-                Text("完成", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_dialogs_008), fontWeight = FontWeight.SemiBold)
             }
         },
     )
@@ -158,7 +159,7 @@ internal fun ReminderAdvanceDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("reminder_advance_dialog"),
-        title = { Text("提前提醒时间", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.settings_dialogs_007), fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 presets.forEach { minutes ->
@@ -198,7 +199,7 @@ internal fun ReminderAdvanceDialog(
                         modifier = Modifier.testTag("reminder_preset_custom"),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("自定义分钟数", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_dialogs_006), style = MaterialTheme.typography.bodyLarge)
                 }
 
                 if (isCustom) {
@@ -215,11 +216,11 @@ internal fun ReminderAdvanceDialog(
                                 customError = true
                             }
                         },
-                        label = { Text("提前分钟数 (1-180)") },
+                        label = { Text(stringResource(R.string.settings_dialogs_005)) },
                         singleLine = true,
                         isError = customError,
                         supportingText = if (customError) {
-                            { Text("请输入 1 到 180 之间的整数") }
+                            { Text(stringResource(R.string.settings_dialogs_004)) }
                         } else null,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -245,12 +246,12 @@ internal fun ReminderAdvanceDialog(
                 },
                 modifier = Modifier.testTag("reminder_confirm_btn"),
             ) {
-                Text("确定")
+                Text(stringResource(R.string.settings_dialogs_003))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.settings_dialogs_001))
             }
         },
     )
@@ -265,7 +266,7 @@ internal fun ThemeSelectionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
-        title = { Text("选择应用主题", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.settings_dialogs_002), fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 AppThemeMode.entries.forEach { mode ->
@@ -294,7 +295,7 @@ internal fun ThemeSelectionDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.settings_dialogs_001))
             }
         },
     )

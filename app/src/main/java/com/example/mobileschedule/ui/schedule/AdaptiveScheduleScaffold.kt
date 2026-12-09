@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -197,7 +198,7 @@ private fun AdaptiveSidePanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val dateText = today.format(DateTimeFormatter.ofPattern("M月d日"))
+                    val dateText = today.format(DateTimeFormatter.ofPattern(stringResource(R.string.adaptive_schedule_scaffold_011)))
                     val dayChinese = LunarCalendarHelper.dayOfWeekChinese(todayDayOfWeek)
                     val lunar = LunarCalendarHelper.getLunarDateString(today)
 
@@ -264,7 +265,7 @@ private fun AdaptiveSidePanel(
                                     color = MaterialTheme.colorScheme.tertiaryContainer,
                                 ) {
                                     Text(
-                                        text = "当前周",
+                                        text = stringResource(R.string.adaptive_schedule_scaffold_010),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -352,7 +353,7 @@ private fun AdaptiveSidePanel(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "今天全天没有排课，尽情享受自习或休息时光吧~",
+                                text = stringResource(R.string.adaptive_schedule_scaffold_009),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -389,7 +390,7 @@ private fun AdaptiveSidePanel(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("新增课程", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.adaptive_schedule_scaffold_008), style = MaterialTheme.typography.labelMedium)
             }
 
             FilledTonalButton(
@@ -406,7 +407,7 @@ private fun AdaptiveSidePanel(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("导出分享", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.adaptive_schedule_scaffold_007), style = MaterialTheme.typography.labelMedium)
             }
         }
         TextButton(
@@ -421,7 +422,7 @@ private fun AdaptiveSidePanel(
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(4.dp))
-            Text("找自习教室")
+            Text(stringResource(R.string.adaptive_schedule_scaffold_006))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -440,7 +441,7 @@ private fun AdaptiveSidePanel(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("全校课表", maxLines = 1)
+                Text(stringResource(R.string.adaptive_schedule_scaffold_005), maxLines = 1)
             }
             TextButton(
                 onClick = { onOpenCampusSchedules("room") },
@@ -455,7 +456,7 @@ private fun AdaptiveSidePanel(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("教室课表", maxLines = 1)
+                Text(stringResource(R.string.adaptive_schedule_scaffold_004), maxLines = 1)
             }
         }
     }
@@ -615,7 +616,7 @@ private fun AdaptiveRightHeader(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier.testTag("adaptive_return_current_week"),
                     ) {
-                        Text("回到本周", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.adaptive_schedule_scaffold_003), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -629,7 +630,7 @@ private fun AdaptiveRightHeader(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp),
                 ) {
-                    Text("上一周", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.adaptive_schedule_scaffold_002), style = MaterialTheme.typography.labelSmall)
                 }
 
                 OutlinedButton(
@@ -637,7 +638,7 @@ private fun AdaptiveRightHeader(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp),
                 ) {
-                    Text("下一周", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.adaptive_schedule_scaffold_001), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

@@ -32,12 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.cloud.RedeemedScheduleShareResult
 
 /**
@@ -87,9 +89,9 @@ fun ShareCodeImportDialog(
         modifier = Modifier.testTag("share_code_import_dialog"),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("通过课表分享码导入", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.share_code_import_dialog_018), fontWeight = FontWeight.Bold)
                 Text(
-                    "无需登录即可导入同学分享的课表",
+                    stringResource(R.string.share_code_import_dialog_017),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -113,7 +115,7 @@ fun ShareCodeImportDialog(
                             onFetchPreview = { onFetchPreview(codeInput) },
                         )
                         InfoHint(
-                            "分享码由同学在「分享我的课表」中生成，形如 SC-XXXX-XXXX-XXXX，过期或达到使用上限后自动失效。",
+                            stringResource(R.string.share_code_import_dialog_016),
                         )
                     }
 
@@ -133,7 +135,7 @@ fun ShareCodeImportDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
-                            Text("正在写入分享课表…", modifier = Modifier.padding(start = 12.dp))
+                            Text(stringResource(R.string.share_code_import_dialog_015), modifier = Modifier.padding(start = 12.dp))
                         }
                     }
 
@@ -147,7 +149,7 @@ fun ShareCodeImportDialog(
                                 Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text("导入完成", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.share_code_import_dialog_014), fontWeight = FontWeight.Bold)
                                 Text(
                                     "学期：${current.semesterName}",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -162,7 +164,7 @@ fun ShareCodeImportDialog(
                                 )
                                 if (current.createdSemester) {
                                     Text(
-                                        "已按分享课表的学期信息自动创建并激活新学期。",
+                                        stringResource(R.string.share_code_import_dialog_013),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -200,23 +202,23 @@ fun ShareCodeImportDialog(
                     onClick = { onConfirmImport(current.share) },
                     modifier = Modifier.testTag("share_code_import_confirm"),
                 ) {
-                    Text(if (mode == ShareCodeImportMode.REPLACE) "替换导入到学期" else "追加到当前学期")
+                    Text(if (mode == ShareCodeImportMode.REPLACE) stringResource(R.string.share_code_import_dialog_012) else stringResource(R.string.share_code_import_dialog_004))
                 }
 
                 is ShareCodeImportState.Done -> Button(
                     onClick = { onImported(current.semesterName) },
                     modifier = Modifier.testTag("share_code_import_done"),
-                ) { Text("查看课表") }
+                ) { Text(stringResource(R.string.share_code_import_dialog_011)) }
 
                 else -> Button(
                     onClick = { onFetchPreview(codeInput) },
                     enabled = !busy && codeInput.isNotBlank(),
                     modifier = Modifier.testTag("share_code_fetch_preview"),
-                ) { Text(if (busy) "获取中…" else "获取课表预览") }
+                ) { Text(if (busy) stringResource(R.string.share_code_import_dialog_010) else stringResource(R.string.share_code_import_dialog_007)) }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("关闭") }
+            TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.share_code_import_dialog_009)) }
         },
     )
 }
@@ -236,7 +238,7 @@ private fun CodeInputSection(
             val filtered = raw.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(19)
             onCodeChange(filtered)
         },
-        label = { Text("分享码") },
+        label = { Text(stringResource(R.string.share_code_import_dialog_008)) },
         placeholder = { Text("SC-XXXX-XXXX-XXXX") },
         singleLine = true,
         enabled = enabled,
@@ -252,7 +254,7 @@ private fun CodeInputSection(
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text("获取课表预览")
+        Text(stringResource(R.string.share_code_import_dialog_007))
     }
 }
 
@@ -293,34 +295,34 @@ private fun SharePreviewSection(
         }
     }
 
-    Text("导入方式", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.share_code_import_dialog_006), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = mode == ShareCodeImportMode.REPLACE,
             onClick = { onModeChange(ShareCodeImportMode.REPLACE) },
-            label = { Text("替换导入课程") },
+            label = { Text(stringResource(R.string.share_code_import_dialog_005)) },
             modifier = Modifier.testTag("share_code_mode_replace"),
         )
         FilterChip(
             selected = mode == ShareCodeImportMode.APPEND,
             onClick = { onModeChange(ShareCodeImportMode.APPEND) },
-            label = { Text("追加到当前学期") },
+            label = { Text(stringResource(R.string.share_code_import_dialog_004)) },
             modifier = Modifier.testTag("share_code_mode_append"),
         )
     }
     Text(
         when (mode) {
             ShareCodeImportMode.REPLACE ->
-                "用分享的课表替换同名学期；若本地没有同名学期，将新建该学期并激活。"
+                stringResource(R.string.share_code_import_dialog_003)
             ShareCodeImportMode.APPEND ->
-                "保留当前学期已有课程，把分享课程追加进去；若尚无活跃学期，将按分享信息自动创建并激活。"
+                stringResource(R.string.share_code_import_dialog_002)
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
     HorizontalDivider()
-    Text("课程列表预览", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.share_code_import_dialog_001), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         share.courses.forEach { course ->
             Column(

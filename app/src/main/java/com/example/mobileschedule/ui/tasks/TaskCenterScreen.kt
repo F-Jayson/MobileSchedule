@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -243,7 +244,7 @@ fun TaskCenterScreen(
             AppPageTopBar(
                 title = {
                     Column {
-                        Text("全局待办与考试中心", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.task_center_screen_019), fontWeight = FontWeight.Bold)
                         state.semesterName?.let {
                             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -258,7 +259,7 @@ fun TaskCenterScreen(
                     onClick = { showAddDialog = true },
                     modifier = Modifier.testTag("task_center_add"),
                 ) {
-                    Icon(painter = painterResource(R.drawable.ic_add), contentDescription = "新增校园待办")
+                    Icon(painter = painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.task_center_screen_018))
                 }
             }
         },
@@ -301,9 +302,9 @@ fun TaskCenterScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text("当前分组暂无待办", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.task_center_screen_017), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "支持集中管理全部课程作业、实验、考试以及四六级/体测等通用校园日程。",
+                            stringResource(R.string.task_center_screen_016),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -319,7 +320,7 @@ fun TaskCenterScreen(
                         val deadline = Instant.ofEpochMilli(item.deadlineEpochMillis)
                             .atZone(ZoneId.systemDefault()).toLocalDateTime()
                         val isOverdue = !item.isCompleted && deadline.isBefore(now)
-                        val dateText = deadline.format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+                        val dateText = deadline.format(DateTimeFormatter.ofPattern(stringResource(R.string.task_center_screen_015)))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -378,7 +379,7 @@ fun TaskCenterScreen(
                                     }
                                 }
                                 TextButton(onClick = { onDeleteTask(item) }) {
-                                    Text("删除", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                    Text(stringResource(R.string.task_center_screen_014), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
@@ -396,29 +397,29 @@ fun TaskCenterScreen(
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             shape = RoundedCornerShape(24.dp),
-            title = { Text("新增通用校园待办", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.task_center_screen_013), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it.take(50) },
-                        label = { Text("事项标题 *") },
-                        placeholder = { Text("例如：英语四六级报名、体测预约") },
+                        label = { Text(stringResource(R.string.task_center_screen_012)) },
+                        placeholder = { Text(stringResource(R.string.task_center_screen_011)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("campus_task_title_input"),
                     )
                     OutlinedTextField(
                         value = content,
                         onValueChange = { content = it.take(120) },
-                        label = { Text("备注说明（选填）") },
+                        label = { Text(stringResource(R.string.task_center_screen_010)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
-                            CourseTaskType.EXAM to "考试",
-                            CourseTaskType.HOMEWORK to "作业",
-                            CourseTaskType.CUSTOM to "日常",
+                            CourseTaskType.EXAM to stringResource(R.string.task_center_screen_009),
+                            CourseTaskType.HOMEWORK to stringResource(R.string.task_center_screen_008),
+                            CourseTaskType.CUSTOM to stringResource(R.string.task_center_screen_007),
                         ).forEach { (type, label) ->
                             val selected = taskType == type
                             Surface(
@@ -432,7 +433,7 @@ fun TaskCenterScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0 to "今天", 1 to "明天", 3 to "3天后", 7 to "1周后").forEach { (d, label) ->
+                        listOf(0 to stringResource(R.string.task_center_screen_006), 1 to stringResource(R.string.task_center_screen_005), 3 to stringResource(R.string.task_center_screen_004), 7 to stringResource(R.string.task_center_screen_003)).forEach { (d, label) ->
                             val selected = daysFromNow == d
                             Surface(
                                 onClick = { daysFromNow = d },
@@ -457,11 +458,11 @@ fun TaskCenterScreen(
                     enabled = title.isNotBlank(),
                     modifier = Modifier.testTag("campus_task_save"),
                 ) {
-                    Text("保存")
+                    Text(stringResource(R.string.task_center_screen_002))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("取消") }
+                TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.task_center_screen_001)) }
             },
             modifier = Modifier.testTag("campus_task_dialog"),
         )

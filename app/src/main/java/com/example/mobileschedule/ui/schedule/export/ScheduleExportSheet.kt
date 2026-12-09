@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.ActiveWeek
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.schedule.ScheduleDisplayOptions
@@ -114,13 +116,13 @@ fun ScheduleExportSheet(
             ) {
                 Column {
                     Text(
-                        "导出课表长图",
+                        context.getString(R.string.schedule_export_sheet_017),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        "生成适合分享或设为手机壁纸的高清长图",
+                        context.getString(R.string.schedule_export_sheet_016),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -130,7 +132,7 @@ fun ScheduleExportSheet(
                     enabled = !isExporting,
                     modifier = Modifier.testTag("export_dismiss_button"),
                 ) {
-                    Text("取消")
+                    Text(context.getString(R.string.schedule_export_sheet_015))
                 }
             }
 
@@ -183,7 +185,7 @@ fun ScheduleExportSheet(
 
             // 1. 壁纸色彩与主题选择
             Text(
-                "长图样式与色彩",
+                context.getString(R.string.schedule_export_sheet_014),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -226,7 +228,7 @@ fun ScheduleExportSheet(
 
             // 2. 超采样画质选择
             Text(
-                "超清画质倍率",
+                context.getString(R.string.schedule_export_sheet_013),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -269,7 +271,7 @@ fun ScheduleExportSheet(
 
             // 3. 内容选项开关
             Text(
-                "内容与版式",
+                context.getString(R.string.schedule_export_sheet_012),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -283,8 +285,8 @@ fun ScheduleExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("包含周末 (周六日)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("关闭时仅渲染周一至周五的 5 列课表", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(context.getString(R.string.schedule_export_sheet_011), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(context.getString(R.string.schedule_export_sheet_010), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = includeWeekend,
@@ -301,8 +303,8 @@ fun ScheduleExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("包含非本周课程", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("以 45% 透明度与虚线边框灰显渲染非本周课程", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(context.getString(R.string.schedule_export_sheet_009), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(context.getString(R.string.schedule_export_sheet_008), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = includeNonCurrentWeek,
@@ -319,8 +321,8 @@ fun ScheduleExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("底部校名水印小标", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("在长图最下方添加“福建师范大学移动课表”标识", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(context.getString(R.string.schedule_export_sheet_007), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(context.getString(R.string.schedule_export_sheet_006), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = showWatermark,
@@ -360,7 +362,7 @@ fun ScheduleExportSheet(
                                 )
                                 val bitmap = ScheduleImageExporter.renderBitmap(
                                     semesterName = activeWeek.semester.displayName,
-                                    schoolName = "福建师范大学",
+                                    schoolName = context.getString(R.string.schedule_export_sheet_003),
                                     weekNum = activeWeek.schedule.week,
                                     firstWeekMonday = config.firstWeekMonday,
                                     maxSections = maxSections,
@@ -392,9 +394,9 @@ fun ScheduleExportSheet(
                     if (isExporting) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(8.dp))
-                        Text("正在生成…")
+                        Text(context.getString(R.string.schedule_export_sheet_005))
                     } else {
-                        Text("保存到相册", fontWeight = FontWeight.Bold)
+                        Text(context.getString(R.string.schedule_export_sheet_004), fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -421,7 +423,7 @@ fun ScheduleExportSheet(
                                 )
                                 val bitmap = ScheduleImageExporter.renderBitmap(
                                     semesterName = activeWeek.semester.displayName,
-                                    schoolName = "福建师范大学",
+                                    schoolName = context.getString(R.string.schedule_export_sheet_003),
                                     weekNum = activeWeek.schedule.week,
                                     firstWeekMonday = config.firstWeekMonday,
                                     maxSections = maxSections,
@@ -431,7 +433,7 @@ fun ScheduleExportSheet(
                                     options = options,
                                 )
                                 val shareIntent = ScheduleImageExporter.createShareIntent(context, bitmap, activeWeek.schedule.week)
-                                val chooser = Intent.createChooser(shareIntent, "分享本周课表长图").apply {
+                                val chooser = Intent.createChooser(shareIntent, context.getString(R.string.schedule_export_sheet_002)).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 context.startActivity(chooser)
@@ -448,7 +450,7 @@ fun ScheduleExportSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).height(48.dp).testTag("export_share_button"),
                 ) {
-                    Text("直接分享", fontWeight = FontWeight.SemiBold)
+                    Text(context.getString(R.string.schedule_export_sheet_001), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

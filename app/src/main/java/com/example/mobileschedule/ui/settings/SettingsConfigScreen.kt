@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.common.AppPageTopBar
@@ -157,7 +159,7 @@ private fun ConfigFields(
             Column {
                 OutlinedTextField(value = input.displayName,
                     onValueChange = { onInputChange(input.copy(displayName = it)) },
-                    label = { Text("学期显示名称") }, singleLine = true, enabled = !state.saving,
+                    label = { Text(stringResource(R.string.settings_config_screen_006)) }, singleLine = true, enabled = !state.saving,
                     isError = errors.containsKey("name"),
                     modifier = Modifier.fillMaxWidth().testTag("config_name"))
                 ConfigError(errors["name"], "config_error_name")
@@ -187,7 +189,7 @@ private fun ConfigFields(
             Column {
                 OutlinedTextField(value = input.totalWeeks,
                     onValueChange = { onInputChange(input.copy(totalWeeks = it)) },
-                    label = { Text("总周数") }, singleLine = true, enabled = !state.saving,
+                    label = { Text(stringResource(R.string.settings_config_screen_005)) }, singleLine = true, enabled = !state.saving,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = errors.containsKey("weeks"),
                     modifier = Modifier.fillMaxWidth().testTag("config_weeks"))
@@ -198,7 +200,7 @@ private fun ConfigFields(
             Column {
                 OutlinedTextField(value = input.totalSections,
                     onValueChange = { onInputChange(input.copy(totalSections = it)) },
-                    label = { Text("节次数量") }, singleLine = true, enabled = !state.saving,
+                    label = { Text(stringResource(R.string.settings_config_screen_004)) }, singleLine = true, enabled = !state.saving,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = errors.containsKey("sections"),
                     modifier = Modifier.fillMaxWidth().testTag("config_sections"))
@@ -209,8 +211,8 @@ private fun ConfigFields(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
-                        Text("填写每节起止时间", style = MaterialTheme.typography.titleMedium)
-                        Text("未核实学校作息时可先留空；启用后须填写每一节。")
+                        Text(stringResource(R.string.settings_config_screen_003), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.settings_config_screen_002))
                     }
                     Switch(checked = input.timesEnabled, enabled = !state.saving,
                         onCheckedChange = { onInputChange(input.copy(timesEnabled = it)) },
@@ -234,7 +236,7 @@ private fun ConfigFields(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().testTag("apply_fjnu_preset"),
                 ) {
-                    Text("一键套用福师大标准作息（1–12 节）", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_config_screen_001), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

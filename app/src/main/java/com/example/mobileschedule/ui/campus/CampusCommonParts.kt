@@ -34,10 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusTermInfo
 import com.example.mobileschedule.data.campus.CampusWeekFormatter
 @Composable
@@ -49,7 +51,7 @@ internal fun TermSelector(
 ) {
     SectionCard(tag = "${testTag}_card") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("学期", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.campus_common_parts_006), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.weight(1f))
             Text(
                 "已发布 ${terms.size} 个学期",
@@ -58,9 +60,9 @@ internal fun TermSelector(
             )
         }
         DropdownPicker(
-            label = "学期",
+            label = stringResource(R.string.campus_common_parts_006),
             value = selectedTermKey,
-            emptyLabel = "请选择学期",
+            emptyLabel = stringResource(R.string.campus_common_parts_005),
             options = terms.map { it.termKey to it.displayLabel },
             onSelect = onTermSelected,
             modifier = Modifier.fillMaxWidth().testTag(testTag),
@@ -126,7 +128,7 @@ internal fun WeekFilterRow(
         FilterChip(
             selected = selectedWeek == null,
             onClick = { onWeekSelected(null) },
-            label = { Text("全部周") },
+            label = { Text(stringResource(R.string.campus_common_parts_004)) },
         )
         weeks.forEach { week ->
             FilterChip(
@@ -244,7 +246,7 @@ internal fun ErrorBlock(message: String, onRetry: (() -> Unit)?) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
             if (onRetry != null) {
-                TextButton(onClick = onRetry) { Text("重试") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.campus_common_parts_003)) }
             }
         }
     }
@@ -263,7 +265,7 @@ internal fun PublishHintBlock(state: CampusSchedulesUiState, onRefresh: () -> Un
             modifier = Modifier.fillMaxWidth().testTag("campus_publish_hint"),
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("暂未发布校园课表", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.campus_common_parts_002), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 Text(
                     CampusSchedulesViewModel.PUBLISH_HINT,
                     style = MaterialTheme.typography.bodyMedium,
@@ -274,7 +276,7 @@ internal fun PublishHintBlock(state: CampusSchedulesUiState, onRefresh: () -> Un
                 }
                 Spacer(Modifier.height(4.dp))
                 Button(onClick = onRefresh, modifier = Modifier.testTag("campus_publish_refresh")) {
-                    Text("刷新查看")
+                    Text(stringResource(R.string.campus_common_parts_001))
                 }
             }
         }

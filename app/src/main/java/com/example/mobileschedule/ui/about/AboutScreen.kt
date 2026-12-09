@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -76,31 +77,31 @@ fun AboutScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "合规与开源",
+                    text = stringResource(R.string.about_screen_025),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                 )
 
                 AboutActionEntry(
-                    title = "更新日志（Changelog）",
-                    description = "查看应用版本迭代历史与最新功能特性",
+                    title = stringResource(R.string.about_screen_024),
+                    description = stringResource(R.string.about_screen_023),
                     iconRes = R.drawable.ic_history,
                     tag = "about_changelog_entry",
                     onClick = onOpenChangelog,
                 )
 
                 AboutActionEntry(
-                    title = "开源许可证（Open Source Licenses）",
-                    description = "查看本项目依赖的全部开源组件、版本与授权协议",
+                    title = stringResource(R.string.about_screen_022),
+                    description = stringResource(R.string.about_screen_021),
                     iconRes = R.drawable.ic_task_homework,
                     tag = "about_licenses_entry",
                     onClick = onOpenLicenses,
                 )
 
                 AboutActionEntry(
-                    title = "免责声明与隐私保护",
-                    description = "课表纯本地离线存储，账号密码隔离不上传",
+                    title = stringResource(R.string.about_screen_010),
+                    description = stringResource(R.string.about_screen_020),
                     iconRes = R.drawable.ic_info,
                     tag = "about_privacy_entry",
                     onClick = { showPrivacyDialog = true },
@@ -111,7 +112,7 @@ fun AboutScreen(
 
             // Footer Copyright
             Text(
-                text = "MobileSchedule · 福建师范大学课程表\n基于 Apache-2.0 协议开源构建",
+                text = stringResource(R.string.about_screen_019),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
@@ -131,7 +132,7 @@ fun AboutScreen(
 private fun AboutTopBar(onBack: () -> Unit) {
     AppPageTopBar(
         title = {
-            Text("关于与帮助", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.about_screen_018), fontWeight = FontWeight.Bold)
         },
         navigationIcon = {
             AppBackIconButton(onClick = onBack, testTag = "about_back")
@@ -181,13 +182,13 @@ private fun AppBrandHeader() {
                 if (appIcon != null) {
                     Image(
                         bitmap = appIcon,
-                        contentDescription = "应用图标",
+                        contentDescription = stringResource(R.string.about_screen_017),
                         modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
                     )
                 } else {
                     Icon(
                         painter = painterResource(R.drawable.ic_schedule_filled),
-                        contentDescription = "应用图标",
+                        contentDescription = stringResource(R.string.about_screen_017),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(44.dp),
                     )
@@ -198,7 +199,7 @@ private fun AppBrandHeader() {
         Spacer(Modifier.height(2.dp))
 
         Text(
-            text = "福师大课程表",
+            text = stringResource(R.string.about_screen_016),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
@@ -242,7 +243,7 @@ private fun EnvironmentInfoCard() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "当前运行环境",
+                    text = stringResource(R.string.about_screen_015),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -255,20 +256,20 @@ private fun EnvironmentInfoCard() {
             )
 
             EnvironmentItemRow(
-                label = "Android 系统版本",
+                label = stringResource(R.string.about_screen_014),
                 value = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
                 tag = "env_android_version",
             )
 
             EnvironmentItemRow(
-                label = "设备型号",
+                label = stringResource(R.string.about_screen_013),
                 value = "${Build.MANUFACTURER} ${Build.MODEL}",
                 tag = "env_device_model",
             )
 
             EnvironmentItemRow(
-                label = "硬件架构 ABI",
-                value = Build.SUPPORTED_ABIS.firstOrNull() ?: "未知架构",
+                label = stringResource(R.string.about_screen_012),
+                value = Build.SUPPORTED_ABIS.firstOrNull() ?: stringResource(R.string.about_screen_011),
                 tag = "env_abi",
             )
         }
@@ -346,7 +347,7 @@ private fun PrivacyDisclaimerDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("privacy_dialog"),
         title = {
-            Text("免责声明与隐私保护", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.about_screen_010), fontWeight = FontWeight.Bold)
         },
         text = {
             Column(
@@ -356,20 +357,20 @@ private fun PrivacyDisclaimerDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 PrivacyClauseItem(
-                    title = "1. 纯本地离线存储",
-                    content = "本应用为本地离线课表工具，所有学期日历配置、作息时间与课程排课数据均存储在当前设备的本地 SQLite (Room) 数据库中，不设云端存储，绝不回传课表数据。",
+                    title = stringResource(R.string.about_screen_009),
+                    content = stringResource(R.string.about_screen_008),
                 )
                 PrivacyClauseItem(
-                    title = "2. 账号与登录凭证安全",
-                    content = "在执行教务系统课表导入时，所有登录与交互均在 Android 系统标准 WebView 隔离沙箱中与福建师范大学正方教务系统官方站点直连。本应用绝不拦截、保存明文密码或将凭证发送给任何第三方。",
+                    title = stringResource(R.string.about_screen_007),
+                    content = stringResource(R.string.about_screen_006),
                 )
                 PrivacyClauseItem(
-                    title = "3. 无广告与无追踪",
-                    content = "本软件完全开源且无商业推广行为，不包含任何第三方广告 SDK、埋点统计或网络行为追踪组件，充分尊重并捍卫高校师生的数字隐私安全。",
+                    title = stringResource(R.string.about_screen_005),
+                    content = stringResource(R.string.about_screen_004),
                 )
                 PrivacyClauseItem(
-                    title = "4. 非官方开源产品免责",
-                    content = "本软件为开源课表工具，非福建师范大学官方或正方软件公司出品。教务数据展示仅供个人学习作息参考，请以学校官方教务系统公布的排课通知为准。",
+                    title = stringResource(R.string.about_screen_003),
+                    content = stringResource(R.string.about_screen_002),
                 )
             }
         },
@@ -378,7 +379,7 @@ private fun PrivacyDisclaimerDialog(onDismiss: () -> Unit) {
                 onClick = onDismiss,
                 modifier = Modifier.testTag("privacy_dialog_confirm"),
             ) {
-                Text("我已知悉")
+                Text(stringResource(R.string.about_screen_001))
             }
         },
     )

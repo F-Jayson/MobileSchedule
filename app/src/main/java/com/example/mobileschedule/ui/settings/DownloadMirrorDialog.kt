@@ -26,9 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.model.DownloadMirror
 
 @Composable
@@ -48,7 +50,7 @@ fun DownloadMirrorDialog(
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.testTag("download_mirror_dialog"),
         title = {
-            Text("选择更新下载源", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.download_mirror_dialog_007), fontWeight = FontWeight.Bold)
         },
         text = {
             Column(
@@ -58,7 +60,7 @@ fun DownloadMirrorDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "若所处网络环境访问 GitHub 较慢或连接失败，可切换为国内加速镜像源：",
+                    stringResource(R.string.download_mirror_dialog_006),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 6.dp),
@@ -100,7 +102,7 @@ fun DownloadMirrorDialog(
                     OutlinedTextField(
                         value = blogOrigin,
                         onValueChange = { blogOrigin = it },
-                        label = { Text("博客基址 URL") },
+                        label = { Text(stringResource(R.string.download_mirror_dialog_005)) },
                         placeholder = { Text(DownloadMirror.DEFAULT_BLOG_ORIGIN) },
                         supportingText = { Text("默认: ${DownloadMirror.DEFAULT_BLOG_ORIGIN}，用于检查更新与获取高速下载直链") },
                         singleLine = true,
@@ -115,9 +117,9 @@ fun DownloadMirrorDialog(
                     OutlinedTextField(
                         value = customPrefix,
                         onValueChange = { customPrefix = it },
-                        label = { Text("镜像前缀 URL") },
+                        label = { Text(stringResource(R.string.download_mirror_dialog_004)) },
                         placeholder = { Text("https://your-mirror-proxy.com/") },
-                        supportingText = { Text("加速反向代理前缀，将拼接到 GitHub 直链前") },
+                        supportingText = { Text(stringResource(R.string.download_mirror_dialog_003)) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -134,7 +136,7 @@ fun DownloadMirrorDialog(
                 },
                 modifier = Modifier.testTag("mirror_dialog_confirm"),
             ) {
-                Text("确定")
+                Text(stringResource(R.string.download_mirror_dialog_002))
             }
         },
         dismissButton = {
@@ -142,7 +144,7 @@ fun DownloadMirrorDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("mirror_dialog_dismiss"),
             ) {
-                Text("取消")
+                Text(stringResource(R.string.download_mirror_dialog_001))
             }
         },
     )

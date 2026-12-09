@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -132,7 +133,7 @@ internal fun ScheduleSemesterHeader(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            // Clickable "第 N 周 ▾" title
+                            // Clickable stringResource(R.string.schedule_week_controls_025) title
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
@@ -150,7 +151,7 @@ internal fun ScheduleSemesterHeader(
                                 )
                                 Icon(
                                     painter = painterResource(R.drawable.ic_expand_more),
-                                    contentDescription = if (isWeekStripExpanded) "收起周次条" else "展开周次条",
+                                    contentDescription = if (isWeekStripExpanded) stringResource(R.string.schedule_week_controls_024) else stringResource(R.string.schedule_week_controls_023),
                                     tint = primaryTextColor.copy(alpha = 0.75f),
                                     modifier = Modifier
                                         .padding(start = 2.dp)
@@ -168,7 +169,7 @@ internal fun ScheduleSemesterHeader(
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                         ) {
                                             Text(
-                                                text = "本周",
+                                                text = stringResource(R.string.schedule_week_controls_003),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -183,7 +184,7 @@ internal fun ScheduleSemesterHeader(
                                             modifier = Modifier.testTag("return_to_current"),
                                         ) {
                                             Text(
-                                                text = "回本周",
+                                                text = stringResource(R.string.schedule_week_controls_022),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -201,7 +202,7 @@ internal fun ScheduleSemesterHeader(
                                             modifier = Modifier.testTag("return_to_boundary"),
                                         ) {
                                             Text(
-                                                text = "到第1周",
+                                                text = stringResource(R.string.schedule_week_controls_021),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -214,7 +215,7 @@ internal fun ScheduleSemesterHeader(
                                             color = MaterialTheme.colorScheme.secondaryContainer,
                                         ) {
                                             Text(
-                                                text = "学期尚未开始",
+                                                text = stringResource(R.string.schedule_week_controls_020),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -234,7 +235,7 @@ internal fun ScheduleSemesterHeader(
                                             modifier = Modifier.testTag("return_to_boundary"),
                                         ) {
                                             Text(
-                                                text = "到末周",
+                                                text = stringResource(R.string.schedule_week_controls_019),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -247,7 +248,7 @@ internal fun ScheduleSemesterHeader(
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         ) {
                                             Text(
-                                                text = "本学期已结束",
+                                                text = stringResource(R.string.schedule_week_controls_018),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -286,7 +287,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("weekend_course_notice"),
                                 ) {
                                     Text(
-                                        text = "周末有课",
+                                        text = stringResource(R.string.schedule_week_controls_017),
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         fontWeight = FontWeight.SemiBold,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
@@ -309,7 +310,7 @@ internal fun ScheduleSemesterHeader(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_refresh),
-                                    contentDescription = "导入课表",
+                                    contentDescription = stringResource(R.string.schedule_week_controls_016),
                                     tint = primaryTextColor,
                                     modifier = Modifier.size(21.dp),
                                 )
@@ -322,7 +323,7 @@ internal fun ScheduleSemesterHeader(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_add),
-                                contentDescription = "添加课程",
+                                contentDescription = stringResource(R.string.schedule_week_controls_015),
                                 tint = primaryTextColor,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -335,7 +336,7 @@ internal fun ScheduleSemesterHeader(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_more_vert),
-                                    contentDescription = "更多课表操作",
+                                    contentDescription = stringResource(R.string.schedule_week_controls_014),
                                     tint = primaryTextColor,
                                     modifier = Modifier.size(21.dp),
                                 )
@@ -345,7 +346,7 @@ internal fun ScheduleSemesterHeader(
                                 onDismissRequest = { showOverflowMenu = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("导出课表长图") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_013)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_share),
@@ -360,7 +361,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_export_image"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("课表显示设置") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_012)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_tune),
@@ -375,7 +376,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_menu_display_settings"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("调休与临时调课") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_011)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_calendar_manage),
@@ -390,7 +391,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_menu_overrides"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("待办与考试中心") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_010)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_task_homework),
@@ -405,7 +406,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_menu_tasks"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("共同空闲对比") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_009)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_person),
@@ -420,7 +421,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_menu_compare"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("找自习教室") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_008)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_location),
@@ -435,7 +436,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_menu_room_finder"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("全校课表") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_007)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_schedule),
@@ -450,7 +451,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_menu_school_schedule"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("教室课表") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_006)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_calendar_manage),
@@ -465,7 +466,7 @@ internal fun ScheduleSemesterHeader(
                                     modifier = Modifier.testTag("schedule_menu_room_schedule"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("导入教务课表") },
+                                    text = { Text(stringResource(R.string.schedule_week_controls_005)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_refresh),
@@ -550,7 +551,7 @@ internal fun ScheduleInlineWeekStrip(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_chevron_left),
-                    contentDescription = "上一周",
+                    contentDescription = stringResource(R.string.schedule_week_controls_004),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -625,7 +626,7 @@ internal fun ScheduleInlineWeekStrip(
                                     }
                                 } else {
                                     Text(
-                                        text = if (isCurrent) "本周" else "无课",
+                                        text = if (isCurrent) stringResource(R.string.schedule_week_controls_003) else stringResource(R.string.schedule_week_controls_002),
                                         fontSize = 8.sp,
                                         lineHeight = 9.sp,
                                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
@@ -647,7 +648,7 @@ internal fun ScheduleInlineWeekStrip(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_chevron_right),
-                    contentDescription = "下一周",
+                    contentDescription = stringResource(R.string.schedule_week_controls_001),
                     modifier = Modifier.size(18.dp),
                 )
             }

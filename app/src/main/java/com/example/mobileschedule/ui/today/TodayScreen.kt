@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mobileschedule.data.model.*
+import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.common.pageHeaderBackground
 import com.example.mobileschedule.ui.schedule.CourseDetailSheet
 import com.example.mobileschedule.ui.schedule.CourseDetailUiState
@@ -205,7 +207,7 @@ private fun TodayContent(
     ) {
         when (schedule) {
             is TodaySchedule.NoActiveSemester -> {
-                TodaySimpleHeader(LocalDate.now(), "未选择学期", primaryCountdown, onCountdownClick, onFindRoom = onOpenRoomFinder)
+                TodaySimpleHeader(LocalDate.now(), stringResource(R.string.today_screen_019), primaryCountdown, onCountdownClick, onFindRoom = onOpenRoomFinder)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -214,11 +216,11 @@ private fun TodayContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     TodayEmptyCard(
-                        title = "欢迎使用课程表",
-                        message = "还没有设置活动学期。请先创建新学期或导入课表，即可随时查看每日课程。",
-                        buttonLabel = "前往设置",
+                        title = stringResource(R.string.today_screen_018),
+                        message = stringResource(R.string.today_screen_017),
+                        buttonLabel = stringResource(R.string.today_screen_016),
                         onButtonClick = onSettings,
-                        secondaryButtonLabel = "导入课表",
+                        secondaryButtonLabel = stringResource(R.string.today_screen_015),
                         onSecondaryButtonClick = onImport,
                     )
                     if (countdowns.isNotEmpty()) {
@@ -242,9 +244,9 @@ private fun TodayContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     TodayEmptyCard(
-                        title = "学期日历待配置",
-                        message = "当前学期缺少首周日期与总周数配置，完成配置后即可生成今日课表。",
-                        buttonLabel = "配置学期",
+                        title = stringResource(R.string.today_screen_014),
+                        message = stringResource(R.string.today_screen_013),
+                        buttonLabel = stringResource(R.string.today_screen_012),
                         onButtonClick = onConfigure,
                     )
                     if (countdowns.isNotEmpty()) {
@@ -268,7 +270,7 @@ private fun TodayContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     TodayEmptyCard(
-                        title = "学期尚未开始",
+                        title = stringResource(R.string.today_screen_011),
                         message = "距离开学还有 ${schedule.daysUntilStart} 天（开学日期：${schedule.semester.config?.firstWeekMonday}）。好好享受充实美好的假期吧！",
                         badge = "开学倒计时 ${schedule.daysUntilStart} 天",
                     )
@@ -293,9 +295,9 @@ private fun TodayContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     TodayEmptyCard(
-                        title = "本学期已结课",
-                        message = "本学期所有教学周课程均已结束。祝你期末考试取得理想成绩，假期愉快！",
-                        badge = "学期已完结",
+                        title = stringResource(R.string.today_screen_010),
+                        message = stringResource(R.string.today_screen_009),
+                        badge = stringResource(R.string.today_screen_008),
                     )
                     if (countdowns.isNotEmpty()) {
                         var selectedIndex by remember { mutableIntStateOf(0) }
@@ -390,14 +392,14 @@ private fun TodayReadyScheduleView(
                 modifier = Modifier.testTag("today_find_room_manual"),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Text("找自习教室")
+                Text(stringResource(R.string.today_screen_007))
             }
             TextButton(
                 onClick = { onOpenCampusSchedules("school") },
                 modifier = Modifier.testTag("today_open_school_schedule"),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Text("全校课表")
+                Text(stringResource(R.string.today_screen_006))
             }
         }
     }
@@ -417,14 +419,14 @@ private fun TodayReadyScheduleView(
         if (schedule.courses.isEmpty()) {
             item(key = "today_empty_card") {
                 TodayEmptyCard(
-                    title = "今天没有课",
+                    title = stringResource(R.string.today_screen_005),
                     message = if (schedule.dayOfWeek in 6..7) {
-                        "惬意的周末时光，好好放松休息一下，为新的一周积蓄能量吧！"
+                        stringResource(R.string.today_screen_004)
                     } else {
-                        "今天全天没有排课，给自己充充电，去图书馆看看书或者运动一下吧~"
+                        stringResource(R.string.today_screen_003)
                     },
-                    badge = "轻松无课日",
-                    buttonLabel = "按全天节次找教室",
+                    badge = stringResource(R.string.today_screen_002),
+                    buttonLabel = stringResource(R.string.today_screen_001),
                     buttonTag = "today_find_room_all_day",
                     onButtonClick = {
                         val total = schedule.semester.config?.totalSections ?: 12

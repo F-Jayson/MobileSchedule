@@ -24,10 +24,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusClassArchiveItem
 import com.example.mobileschedule.data.campus.CampusScheduleCourse
 @Composable
@@ -73,7 +75,7 @@ internal fun SchoolScheduleTab(
                 )
             }
             when {
-                state.classScheduleLoading -> item { LoadingBlock("正在加载该班级课表…") }
+                state.classScheduleLoading -> item { LoadingBlock(stringResource(R.string.campus_school_tab_012)) }
                 state.classScheduleError != null -> item { ErrorBlock(state.classScheduleError, null) }
                 classSchedule != null -> {
                     item {
@@ -89,7 +91,7 @@ internal fun SchoolScheduleTab(
                     }
                     val visible = state.visibleSchoolCourses
                     if (visible.isEmpty()) {
-                        item { EmptyHint("该班级在所选周次没有课程安排") }
+                        item { EmptyHint(stringResource(R.string.campus_school_tab_011)) }
                     } else {
                         val grouped = visible
                             .sortedWith(compareBy({ it.dayOfWeek }, { it.startSection }))
@@ -107,13 +109,13 @@ internal fun SchoolScheduleTab(
             }
         } else {
             if (state.classesLoading) {
-                item { LoadingBlock("正在检索班级…") }
+                item { LoadingBlock(stringResource(R.string.campus_school_tab_010)) }
             }
             if (state.classesError != null) {
                 item { ErrorBlock(state.classesError, null) }
             }
             if (!state.classesLoading && state.classes.isEmpty() && state.classesError == null) {
-                item { EmptyHint(state.classTotalHint.ifBlank { "没有符合条件的班级，试试调整筛选条件" }) }
+                item { EmptyHint(state.classTotalHint.ifBlank { stringResource(R.string.campus_school_tab_009) }) }
             }
             items(state.classes, key = { it.key.ifBlank { it.classId + it.className } }) { item ->
                 ClassResultRow(item = item, onSelect = { onClassSelected(item) })
@@ -130,21 +132,21 @@ internal fun ClassFilterCard(
     onClassKeywordChange: (String) -> Unit,
 ) {
     SectionCard(tag = "campus_class_filters") {
-        Text("筛选班级", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.campus_school_tab_008), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             DropdownPicker(
-                label = "学院",
+                label = stringResource(R.string.campus_school_tab_007),
                 value = state.selectedCollege,
-                emptyLabel = "全部学院",
-                options = listOf("" to "全部学院") + state.colleges.map { it to it },
+                emptyLabel = stringResource(R.string.campus_school_tab_006),
+                options = listOf("" to stringResource(R.string.campus_school_tab_006)) + state.colleges.map { it to it },
                 onSelect = onCollegeSelected,
                 modifier = Modifier.weight(1f).testTag("campus_class_college"),
             )
             DropdownPicker(
-                label = "年级",
+                label = stringResource(R.string.campus_school_tab_005),
                 value = state.selectedGradeFilter,
-                emptyLabel = "全部年级",
-                options = listOf("" to "全部年级") + state.grades.map { it to it },
+                emptyLabel = stringResource(R.string.campus_school_tab_004),
+                options = listOf("" to stringResource(R.string.campus_school_tab_004)) + state.grades.map { it to it },
                 onSelect = onGradeSelected,
                 modifier = Modifier.weight(1f).testTag("campus_class_grade"),
             )
@@ -152,7 +154,7 @@ internal fun ClassFilterCard(
         OutlinedTextField(
             value = state.classKeyword,
             onValueChange = onClassKeywordChange,
-            label = { Text("搜索班级 / 专业") },
+            label = { Text(stringResource(R.string.campus_school_tab_003)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("campus_class_keyword"),
         )
@@ -226,7 +228,7 @@ internal fun ClassDetailHeader(
                 )
             }
             TextButton(onClick = onClose, modifier = Modifier.testTag("campus_class_back")) {
-                Text("返回列表")
+                Text(stringResource(R.string.campus_school_tab_002))
             }
         }
     }
@@ -241,7 +243,7 @@ internal fun CampusCourseCard(course: CampusScheduleCourse) {
         modifier = Modifier.fillMaxWidth().testTag("campus_course_card"),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(course.name.ifBlank { "未命名课程" }, fontWeight = FontWeight.SemiBold)
+            Text(course.name.ifBlank { stringResource(R.string.campus_school_tab_001) }, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetaText(course.sectionLabel, primary = true)
                 course.location?.takeIf { it.isNotBlank() }?.let { MetaText(it) }
