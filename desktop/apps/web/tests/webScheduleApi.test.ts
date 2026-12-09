@@ -58,3 +58,41 @@ describe('webScheduleApi 请求收敛', () => {
     expect((networkError?.detail as { reason: string }).reason).toBe('Failed to fetch')
   })
 })
+
+describe('webScheduleApi 覆盖导入', () => {
+  it('批量替换按学期投递草稿并广播变更', async () => {
+    installBrowserShim()
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ courses: [{ id: 1, name: '数据结构' }], replaced: 1 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const api = createWebScheduleApi()
+
+    const drafts = [
+      { name: '数据结构', dayOfWeek: 1, startSection: 1, endSection: 2, weeks: [1, 2] },
+    ]
+    const result = await api.batchReplaceCourses(7, drafts as never)
+
+    expect(result.replaced).toBe(1)
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/v1/semesters/7/courses/batch-replace')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({ drafts })
+  })
+
+  it('约束校验失败时保留服务端状态码与文案', async () => {
+    installBrowserShim()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ error: '课程星期或节次不合法：星期必须在 1-7 之间。', code: 'CONSTRAINT_VIOLATION' }, 422),
+      ),
+    )
+    const api = createWebScheduleApi()
+
+    const error = await api.batchReplaceCourses(3, [] as never).catch((err: unknown) => err)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(422)
+    expect((error as ApiError).message).toContain('星期或节次不合法')
+  })
+})
