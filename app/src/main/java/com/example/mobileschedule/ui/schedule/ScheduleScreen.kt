@@ -69,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.example.mobileschedule.ui.common.SettingsIconContainer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -211,11 +212,22 @@ fun ScheduleRoute(
         viewModel.refreshToday()
         displayOptions = displayStore.read()
     }
+    // 时间线若只在组合期取一次 LocalTime.now()，停留在页面上就会一直停在打开那一刻。
+    // 这里用分钟级 ticker 驱动，与今日页的实时状态保持一致（网格只需要分钟精度）。
+    var currentTime by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = LocalTime.now()
+            currentTime = now
+            delay(60_000L - now.second * 1_000L - now.nano / 1_000_000L)
+        }
+    }
     ScheduleScreen(
         state = state,
         detailState = detailState,
         formState = formState,
         displayOptions = displayOptions,
+        currentTime = currentTime,
         onPreviousWeek = viewModel::previousWeek,
         onNextWeek = viewModel::nextWeek,
         onSelectWeek = viewModel::selectWeek,

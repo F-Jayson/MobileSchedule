@@ -40,6 +40,7 @@ import com.example.mobileschedule.data.model.WeekPosition
 import com.example.mobileschedule.data.model.WeekSchedule
 import com.example.mobileschedule.data.model.toEntity
 import com.example.mobileschedule.data.model.toModel
+import com.example.mobileschedule.data.diagnostics.AppLog
 import com.example.mobileschedule.data.rules.ScheduleOverrideRules
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.data.reminder.CourseReminderNotifier
@@ -211,7 +212,11 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
                 now = now,
             )
         }
-    } catch (_: Exception) {
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (error: Exception) {
+        // 小组件拿不到数据时会退化成空课表，至少留下失败原因，便于排查是数据库还是规则异常。
+        AppLog.error("widget", "读取小组件课表失败，已回退为空课表", error)
         ScheduleRules.widgetSchedule(null, emptyList(), today, now)
     }
 

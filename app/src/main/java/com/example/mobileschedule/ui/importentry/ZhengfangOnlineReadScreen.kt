@@ -119,6 +119,8 @@ fun ZhengfangOnlineReadScreen(
     val currentTerm = remember { ZhengfangOnlineRead.currentTerm() }
     var yearText by remember { mutableStateOf(currentTerm.yearStart.toString()) }
     var termNumber by remember { mutableIntStateOf(currentTerm.term) }
+    var termEditedByUser by remember { mutableStateOf(false) }
+    var termSourceNote by remember { mutableStateOf<String?>(null) }
     var controlsExpanded by remember { mutableStateOf(true) }
     var pageUrl by remember { mutableStateOf("") }
     var pageLoading by remember { mutableStateOf(true) }
@@ -172,7 +174,23 @@ fun ZhengfangOnlineReadScreen(
                 override fun onPageFinished(view: WebView, url: String) {
                     pageLoading = false
                     pageUrl = url
-                    if (readState != OnlineReadState.Reading) return
+                    if (readState != OnlineReadState.Reading) {
+                        // 教务系统页面上的学年/学期下拉框是权威值：用户没有手动改过时以页面为准。
+                        if (!termEditedByUser) {
+                            view.evaluateJavascript(ZhengfangOnlineRead.READ_PAGE_TERM_SCRIPT) { result ->
+                                val pageTerm = ZhengfangOnlineRead.parsePageTerm(result) ?: return@evaluateJavascript
+                                if (pageTerm.yearStart.toString() != yearText || pageTerm.term != termNumber) {
+                                    onInvalidatePreview()
+                                    readState = OnlineReadState.Idle
+                                    previewRead = null
+                                    yearText = pageTerm.yearStart.toString()
+                                    termNumber = pageTerm.term
+                                }
+                                termSourceNote = "已按教务系统页面同步：${pageTerm.sourceLabel}"
+                            }
+                        }
+                        return
+                    }
                     if (!ZhengfangOnlineRead.isScheduleEndpoint(url)) {
                         readState = OnlineReadState.Failed(
                             if (isLoginPage(url)) "学校要求重新登录，请在页面完成认证后再读取。"
@@ -410,6 +428,8 @@ fun ZhengfangOnlineReadScreen(
                                         readState = OnlineReadState.Idle
                                         previewRead = null
                                     }
+                                    termEditedByUser = true
+                                    termSourceNote = null
                                     yearText = it.filter(Char::isDigit).take(4)
                                 },
                                 label = { Text("学年起始年") },
@@ -432,6 +452,8 @@ fun ZhengfangOnlineReadScreen(
                                                     previewRead = null
                                                     termNumber = number
                                                 }
+                                                termEditedByUser = true
+                                                termSourceNote = null
                                             },
                                             modifier = Modifier.testTag("online_term_$number"),
                                         )
@@ -440,6 +462,14 @@ fun ZhengfangOnlineReadScreen(
                                 }
                             }
                         }
+
+                        Text(
+                            termSourceNote
+                                ?: "已按当前日期推断为 ${currentTerm.sourceLabel}，登录后会自动对齐教务系统页面的学年与学期；如不一致可在上方修改。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("online_term_hint"),
+                        )
 
                         Row(
                             Modifier.fillMaxWidth(),

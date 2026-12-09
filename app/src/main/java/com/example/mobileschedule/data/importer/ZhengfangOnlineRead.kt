@@ -13,7 +13,22 @@ import kotlinx.serialization.json.contentOrNull
 
 data class ZhengfangSourceTerm(val yearStart: Int, val term: Int) {
     val sourceLabel: String get() = "$yearStart 学年起始年 · 第 $term 学期"
-    val xqm: Int get() = term * term * 3
+
+    /** 正方教务用 xqm=3 表示第一学期、xqm=12 表示第二学期，不做算术推导。 */
+    val xqm: Int get() = when (term) {
+        1 -> 3
+        2 -> 12
+        else -> throw IllegalArgumentException("学期只能是 1 或 2：$term")
+    }
+
+    companion object {
+        /** 把正方页面的 xqm 取值还原成学期序号；无法识别时返回 null。 */
+        fun termFromXqm(xqm: Int?): Int? = when (xqm) {
+            3 -> 1
+            12 -> 2
+            else -> null
+        }
+    }
 }
 
 /** The only school-specific request shape observed in the user's successful local API adapter. */
@@ -21,10 +36,31 @@ object ZhengfangOnlineRead {
     const val LOGIN_URL = "https://jwglxt.fjnu.edu.cn/jwglxt/xtgl/login_slogin.html"
     const val SCHEDULE_URL = "https://jwglxt.fjnu.edu.cn/jwglxt/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151"
 
+    /**
+     * 按校历粗推当前（或即将开始）的学期：秋季学期 9 月至次年 1 月，春季学期 2 月至 7 月，
+     * 8 月为暑期，默认指向即将开始的新学年第一学期。
+     *
+     * 推断结果只是默认值：页面能读到教务系统实际选中的学年/学期时以页面为准（见 [parsePageTerm]），
+     * 用户在界面上也可以随时改。
+     */
     fun currentTerm(today: LocalDate = LocalDate.now()): ZhengfangSourceTerm = when (today.monthValue) {
         1 -> ZhengfangSourceTerm(today.year - 1, 1)
-        in 2..8 -> ZhengfangSourceTerm(today.year - 1, 2)
+        in 2..7 -> ZhengfangSourceTerm(today.year - 1, 2)
         else -> ZhengfangSourceTerm(today.year, 1)
+    }
+
+    /** 在教务系统页面上读取学年/学期下拉框的当前选中值。 */
+    const val READ_PAGE_TERM_SCRIPT: String =
+        "(function(){var y=document.querySelector('#xnm');var q=document.querySelector('#xqm');" +
+            "if(!y||!q)return null;return JSON.stringify({xnm:y.value,xqm:q.value});})()"
+
+    /** 解析 [READ_PAGE_TERM_SCRIPT] 的结果；页面没有下拉框或取值不可识别时返回 null。 */
+    fun parsePageTerm(raw: String?): ZhengfangSourceTerm? {
+        val text = decodeWebViewText(raw ?: return null) ?: return null
+        val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+        val year = root.text("xnm")?.toIntOrNull() ?: return null
+        val term = ZhengfangSourceTerm.termFromXqm(root.text("xqm")?.toIntOrNull()) ?: return null
+        return selectTerm(year.toString(), term)
     }
 
     /** The enabled preference accepts this response as a snapshot; it does not attest full coverage. */

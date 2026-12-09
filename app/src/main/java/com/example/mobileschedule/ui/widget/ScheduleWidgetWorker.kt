@@ -7,6 +7,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.mobileschedule.data.diagnostics.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -26,7 +28,10 @@ class ScheduleWidgetWorker(
         try {
             ScheduleWidgetUpdater.updateAllWidgets(applicationContext)
             Result.success()
-        } catch (_: Exception) {
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            AppLog.warn("widget", "刷新小组件失败，稍后重试", error)
             Result.retry()
         }
     }

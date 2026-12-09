@@ -53,8 +53,12 @@ internal object ScheduleTimeIndicatorHelper {
                 val gapMinutes = ChronoUnit.MINUTES.between(prevInterval.end, nextInterval.start).coerceAtLeast(1)
                 val elapsed = ChronoUnit.MINUTES.between(prevInterval.end, now).coerceIn(0, gapMinutes)
                 val ratio = elapsed.toFloat() / gapMinutes.toFloat()
-                // Gently position right near the boundary between prevSection and nextSection
-                val position = prevSection.toFloat() + (nextSection - prevSection - 1) * ratio
+                // 行高按节次均分且相邻行首尾相接：课间没有纵向空间，时间线只能停在两行的分界线上，
+                // 因此相邻节次（nextSection - prevSection == 1）时位置恒为 prevSection，这是几何结果而非卡死。
+                // 若中间有节次未配置时间（例如只有 4 节和 6 节），才会按时间在空出来的行间插值。
+                val gapTop = prevSection.toFloat()
+                val gapBottom = (nextSection - 1).toFloat()
+                val position = gapTop + (gapBottom - gapTop) * ratio
                 return CurrentTimeIndicator(
                     activeSection = null,
                     sectionPosition = position.coerceIn(0f, config.totalSections.toFloat()),

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.example.mobileschedule.data.diagnostics.AppLog
 import com.example.mobileschedule.data.local.AppDatabase
 import com.example.mobileschedule.data.local.entity.toArrangement
 import com.example.mobileschedule.data.local.entity.toModel
@@ -12,6 +13,7 @@ import com.example.mobileschedule.data.model.CourseArrangement
 import com.example.mobileschedule.data.model.SemesterConfig
 import com.example.mobileschedule.data.model.WeekPosition
 import com.example.mobileschedule.data.rules.ScheduleRules
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,8 +102,11 @@ object ScheduleAutoRefreshScheduler {
         scope.launch {
             try {
                 scheduleNextRefreshInternal(appContext)
-            } catch (_: Exception) {
-                // Ignore transient errors
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                // 续排失败会让课表在跨天/跨周后停更，必须留下原因而不是静默忽略。
+                AppLog.error("auto-refresh", "安排下一次课表刷新失败", error)
             }
         }
     }
