@@ -79,10 +79,10 @@ class WeekGridLayoutTest {
             changeOptions = { options = it }
             WeekScheduleGrid(fixture(), displayOptions = options)
         } }
-        assertTrue(compose.onAllNodesWithText("实验楼 301", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithText("实验楼 301", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodesWithText("测试教师", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         compose.runOnIdle { changeOptions(ScheduleDisplayOptions(showLocation = false, showTeacher = false)) }
-        assertTrue(compose.onAllNodesWithText("实验楼 301", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("实验楼 301", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("测试教师", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("course_2").assertIsDisplayed()
     }

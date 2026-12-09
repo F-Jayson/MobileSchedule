@@ -155,6 +155,12 @@ class ScheduleAdvancedViewThemeTest {
     @Test
     fun testThemeModePersistenceAndDialogSelection() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        // 清空测试专用偏好：上一轮用例会把浅色模式写进同一份文件，
+        // 不清空时「默认跟随系统」断言会在重复运行时失败。
+        context.getSharedPreferences("test_preferences_theme", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
         val preferences = AppPreferencesStore(context, "test_preferences_theme")
 
         // 默认跟随系统

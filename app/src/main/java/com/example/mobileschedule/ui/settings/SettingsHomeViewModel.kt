@@ -3,6 +3,7 @@ package com.example.mobileschedule.ui.settings
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.data.model.AppUpdateInfo
 import com.example.mobileschedule.data.model.DownloadMirror
 import com.example.mobileschedule.data.model.RepoResult
@@ -390,6 +391,9 @@ class SettingsHomeViewModel @Inject constructor(
     fun checkUpdateOnStartup() {
         if (startupCheckDone) return
         startupCheckDone = true
+        // 调试包跳过启动自动检查：本机常同时装有正式版，检查结果会弹出覆盖界面的更新对话框，
+        // 干扰界面调试与仪器测试；需要验证更新流程时在设置页手动点击「检查更新」。
+        if (BuildConfig.DEBUG) return
         if (mutableAutoUpdate.value) checkUpdate(automatic = true)
     }
 

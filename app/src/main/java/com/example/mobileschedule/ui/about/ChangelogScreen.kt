@@ -255,8 +255,8 @@ private fun ChangelogCard(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            // Highlights summary list
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Highlights summary list：展开后由完整说明替代，避免同一条更新说明被渲染两次
+            if (!isExpanded || entry.fullNotes.isBlank()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 entry.highlights.forEach { highlight ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -281,7 +281,7 @@ private fun ChangelogCard(
 
             // Expanded Full Details
             AnimatedVisibility(
-                visible = isExpanded,
+                visible = isExpanded && entry.fullNotes.isNotBlank(),
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {

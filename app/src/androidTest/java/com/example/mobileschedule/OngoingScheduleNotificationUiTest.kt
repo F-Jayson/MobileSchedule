@@ -10,9 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mobileschedule.data.notification.CapsuleNotificationData
@@ -65,7 +67,8 @@ class OngoingScheduleNotificationUiTest {
             }
         }
 
-        // Initially disabled
+        // Initially disabled（设置页是 LazyColumn，先滚动到该行再断言）
+        compose.onNodeWithTag("settings_page").performScrollToNode(hasTestTag("settings_ongoing_notification_enabled"))
         compose.onNodeWithTag("settings_ongoing_notification_enabled").assertIsDisplayed()
         screenshot("settings-ongoing-notification-disabled.png", "settings_page")
 

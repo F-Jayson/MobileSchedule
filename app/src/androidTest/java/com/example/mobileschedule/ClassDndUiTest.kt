@@ -8,10 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.mobileschedule.data.dnd.ClassDndManager
@@ -51,7 +53,8 @@ class ClassDndUiTest {
             }
         }
 
-        // Toggle initially displayed in Settings
+        // Toggle initially displayed in Settings（设置页是 LazyColumn，先滚动到该行再断言）
+        compose.onNodeWithTag("settings_page").performScrollToNode(hasTestTag("settings_class_dnd_enabled"))
         compose.onNodeWithTag("settings_class_dnd_enabled").assertIsDisplayed()
         screenshot("settings-class-dnd-disabled.png", "settings_page")
 
@@ -88,6 +91,7 @@ class ClassDndUiTest {
             }
         }
 
+        compose.onNodeWithTag("settings_page").performScrollToNode(hasTestTag("settings_class_dnd_enabled"))
         compose.onNodeWithTag("settings_class_dnd_enabled").assertIsDisplayed()
         screenshot("settings-class-dnd-enabled.png", "settings_page")
 
