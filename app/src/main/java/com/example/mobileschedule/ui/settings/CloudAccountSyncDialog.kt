@@ -38,8 +38,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mobileschedule.R
 import com.example.mobileschedule.data.cloud.CloudAccountConfig
 import com.example.mobileschedule.data.cloud.CloudSyncDirection
 import com.example.mobileschedule.data.cloud.CloudSyncMode
@@ -74,7 +76,11 @@ fun CloudAccountSyncDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (config.isLoggedIn) "云端账号与同步" else "统一账号登录（可选）",
+                text = if (config.isLoggedIn) {
+                    stringResource(R.string.cloud_sync_title_logged_in)
+                } else {
+                    stringResource(R.string.cloud_sync_title_guest)
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -94,14 +100,14 @@ fun CloudAccountSyncDialog(
                         text = if (config.isLoggedIn) {
                             when (config.syncMode) {
                                 CloudSyncMode.MOBILE_TO_WEB ->
-                                    "当前为「仅手机 → 网页」单向同步：手机端导入正方教务课表或修改课程后自动同步到网页端（${config.normalizedOrigin}）展示，网页端改动不会覆盖手机课表。"
+                                    stringResource(R.string.cloud_sync_mode_desc_mobile_to_web, config.normalizedOrigin)
                                 CloudSyncMode.WEB_TO_MOBILE ->
-                                    "当前为「仅网页 → 手机」单向同步：以网页端（${config.normalizedOrigin}）课表为准同步到手机，手机本地修改不会覆盖网页。"
+                                    stringResource(R.string.cloud_sync_mode_desc_web_to_mobile, config.normalizedOrigin)
                                 CloudSyncMode.BIDIRECTIONAL ->
-                                    "当前为「手机 ⇄ 网页双向同步」：两端改动按最新版本自动互相覆盖同步（${config.normalizedOrigin}）。"
+                                    stringResource(R.string.cloud_sync_mode_desc_bidirectional, config.normalizedOrigin)
                             }
                         } else {
-                            "本功能为可选项：不登录亦可完整离线使用手机课表。登录同一 auth.fjayson.com 账号后，手机导入的课表将自动同步到网页端查看（默认仅手机 → 网页单向同步）。"
+                            stringResource(R.string.cloud_sync_guest_hint)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -134,9 +140,13 @@ fun CloudAccountSyncDialog(
                             }
                             val lastSyncLabel = if (config.lastSyncedAt > 0L) {
                                 val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-                                "最近同步：${fmt.format(Date(config.lastSyncedAt))}（v${config.lastSyncedRevision}）"
+                                stringResource(
+                                    R.string.cloud_sync_last_sync,
+                                    fmt.format(Date(config.lastSyncedAt)),
+                                    config.lastSyncedRevision,
+                                )
                             } else {
-                                "尚未同步，点击下方按钮立即同步"
+                                stringResource(R.string.cloud_sync_never_synced)
                             }
                             Text(
                                 text = lastSyncLabel,
@@ -153,12 +163,12 @@ fun CloudAccountSyncDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "课表变更自动同步",
+                                text = stringResource(R.string.cloud_sync_auto_sync_title),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = "导入正方课表或增删课程后自动同步至网页端",
+                                text = stringResource(R.string.cloud_sync_auto_sync_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -174,12 +184,12 @@ fun CloudAccountSyncDialog(
                 // 同步方向三档切换（默认「仅手机 → 网页」）
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "同步方向",
+                        text = stringResource(R.string.cloud_sync_direction_title),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "控制手机课表与网页课表之间的覆盖方向，当前：${config.syncMode.displayLabel}",
+                        text = stringResource(R.string.cloud_sync_direction_desc, config.syncMode.displayLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -210,7 +220,7 @@ fun CloudAccountSyncDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = if (mode == CloudSyncMode.MOBILE_TO_WEB) {
-                                            "${mode.displayLabel}（默认，推荐）"
+                                            stringResource(R.string.cloud_sync_mode_default_suffix, mode.displayLabel)
                                         } else {
                                             mode.displayLabel
                                         },
@@ -220,11 +230,11 @@ fun CloudAccountSyncDialog(
                                     Text(
                                         text = when (mode) {
                                             CloudSyncMode.MOBILE_TO_WEB ->
-                                                "手机教务导入和本地修改自动同步到网页展示；网页端改动不会覆盖手机课表"
+                                                stringResource(R.string.cloud_sync_mode_help_mobile_to_web)
                                             CloudSyncMode.WEB_TO_MOBILE ->
-                                                "以网页端课表为准单向同步到手机；手机本地修改不会覆盖网页"
+                                                stringResource(R.string.cloud_sync_mode_help_web_to_mobile)
                                             CloudSyncMode.BIDIRECTIONAL ->
-                                                "两端改动按最新版本自动互相覆盖同步"
+                                                stringResource(R.string.cloud_sync_mode_help_bidirectional)
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -232,7 +242,7 @@ fun CloudAccountSyncDialog(
                                 }
                                 if (selected) {
                                     Text(
-                                        text = "已选",
+                                        text = stringResource(R.string.cloud_sync_selected),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -284,9 +294,9 @@ fun CloudAccountSyncDialog(
                 if (config.isLoggedIn) {
                     // 主操作按当前同步方向决定文案与目标动作
                     val primaryLabel = when (config.syncMode) {
-                        CloudSyncMode.MOBILE_TO_WEB -> "立即同步（仅手机 → 网页）"
-                        CloudSyncMode.WEB_TO_MOBILE -> "立即同步（仅网页 → 手机）"
-                        CloudSyncMode.BIDIRECTIONAL -> "立即同步（手机 ⇄ 网页）"
+                        CloudSyncMode.MOBILE_TO_WEB -> stringResource(R.string.cloud_sync_action_sync_mobile_to_web)
+                        CloudSyncMode.WEB_TO_MOBILE -> stringResource(R.string.cloud_sync_action_sync_web_to_mobile)
+                        CloudSyncMode.BIDIRECTIONAL -> stringResource(R.string.cloud_sync_action_sync_bidirectional)
                     }
                     Button(
                         onClick = { onSyncNow(CloudSyncDirection.AUTO) },
@@ -306,9 +316,9 @@ fun CloudAccountSyncDialog(
                         ) {
                             Text(
                                 text = when (config.syncMode) {
-                                    CloudSyncMode.MOBILE_TO_WEB -> "上传到网页"
-                                    CloudSyncMode.WEB_TO_MOBILE -> "上传受限"
-                                    CloudSyncMode.BIDIRECTIONAL -> "上传覆盖云端"
+                                    CloudSyncMode.MOBILE_TO_WEB -> stringResource(R.string.cloud_sync_action_upload)
+                                    CloudSyncMode.WEB_TO_MOBILE -> stringResource(R.string.cloud_sync_action_upload_blocked)
+                                    CloudSyncMode.BIDIRECTIONAL -> stringResource(R.string.cloud_sync_action_upload_overwrite)
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                             )
@@ -320,9 +330,9 @@ fun CloudAccountSyncDialog(
                         ) {
                             Text(
                                 text = when (config.syncMode) {
-                                    CloudSyncMode.MOBILE_TO_WEB -> "拉取受限"
-                                    CloudSyncMode.WEB_TO_MOBILE -> "从网页拉取"
-                                    CloudSyncMode.BIDIRECTIONAL -> "拉取覆盖本地"
+                                    CloudSyncMode.MOBILE_TO_WEB -> stringResource(R.string.cloud_sync_action_pull_blocked)
+                                    CloudSyncMode.WEB_TO_MOBILE -> stringResource(R.string.cloud_sync_action_pull)
+                                    CloudSyncMode.BIDIRECTIONAL -> stringResource(R.string.cloud_sync_action_pull_overwrite)
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                             )
@@ -331,11 +341,11 @@ fun CloudAccountSyncDialog(
                     Text(
                         text = when (config.syncMode) {
                             CloudSyncMode.MOBILE_TO_WEB ->
-                                "「仅手机 → 网页」单向模式已保护本地课表，不会从网页拉取覆盖手机；如需拉取请先切换同步方向。"
+                                stringResource(R.string.cloud_sync_guard_mobile_to_web)
                             CloudSyncMode.WEB_TO_MOBILE ->
-                                "「仅网页 → 手机」单向模式已保护网页课表，手机不会上传覆盖网页；如需上传请先切换同步方向。"
+                                stringResource(R.string.cloud_sync_guard_web_to_mobile)
                             CloudSyncMode.BIDIRECTIONAL ->
-                                "双向模式下两端改动按最新版本互相覆盖，请谨慎使用上方强制推拉按钮。"
+                                stringResource(R.string.cloud_sync_guard_bidirectional)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -353,14 +363,24 @@ fun CloudAccountSyncDialog(
                                         Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)),
                                     )
                                 }.onFailure {
-                                    Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.cloud_sync_toast_browser_failed),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             }
                         },
                         enabled = !isSyncing,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (probingRoute) "正在检测可用线路..." else "在浏览器查看网页课表")
+                        Text(
+                            if (probingRoute) {
+                                stringResource(R.string.cloud_sync_probing_route)
+                            } else {
+                                stringResource(R.string.cloud_sync_open_web)
+                            },
+                        )
                     }
                     HorizontalDivider()
                     TextButton(
@@ -369,7 +389,7 @@ fun CloudAccountSyncDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "退出云端账号（保留手机本地课表）",
+                            text = stringResource(R.string.cloud_sync_logout),
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -386,17 +406,23 @@ fun CloudAccountSyncDialog(
                                     runCatching {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                     }.onFailure {
-                                        localError = "无法拉起系统浏览器完成登录，请检查浏览器应用"
+                                        localError = context.getString(R.string.cloud_sync_error_open_browser)
                                     }
                                 }.onFailure { err ->
-                                    localError = err.localizedMessage ?: "无法发起统一账号登录"
+                                    localError = err.localizedMessage ?: context.getString(R.string.cloud_sync_error_start_login)
                                 }
                             }
                         },
                         enabled = !isSyncing,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (probingRoute) "正在检测最优登录线路..." else "使用 fjayson 统一账号登录")
+                        Text(
+                            if (probingRoute) {
+                                stringResource(R.string.cloud_sync_probing_login)
+                            } else {
+                                stringResource(R.string.cloud_sync_login)
+                            },
+                        )
                     }
                 }
 
@@ -405,7 +431,11 @@ fun CloudAccountSyncDialog(
                     modifier = Modifier.align(Alignment.End),
                 ) {
                     Text(
-                        text = if (showServerEditor) "收起服务器地址" else "同步服务器：${config.normalizedOrigin}",
+                        text = if (showServerEditor) {
+                            stringResource(R.string.cloud_sync_collapse_server)
+                        } else {
+                            stringResource(R.string.cloud_sync_server_label, config.normalizedOrigin)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -414,7 +444,7 @@ fun CloudAccountSyncDialog(
                     OutlinedTextField(
                         value = serverOriginInput,
                         onValueChange = { serverOriginInput = it },
-                        label = { Text("课表网页服务地址") },
+                        label = { Text(stringResource(R.string.cloud_sync_server_field)) },
                         placeholder = { Text(CloudAccountConfig.DEFAULT_SERVER_ORIGIN) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -427,14 +457,14 @@ fun CloudAccountSyncDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("保存服务器地址")
+                        Text(stringResource(R.string.cloud_sync_server_save))
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("关闭")
+                Text(stringResource(R.string.common_close))
             }
         },
     )
