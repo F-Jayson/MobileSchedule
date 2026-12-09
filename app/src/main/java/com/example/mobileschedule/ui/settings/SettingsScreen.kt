@@ -37,6 +37,7 @@ import com.example.mobileschedule.data.cloud.CloudSyncStatus
 import com.example.mobileschedule.data.model.DownloadMirror
 import com.example.mobileschedule.data.preferences.AppThemeColor
 import com.example.mobileschedule.data.preferences.AppThemeMode
+import com.example.mobileschedule.data.reminder.ReminderDiagnostics
 import com.example.mobileschedule.ui.common.AppChevronIcon
 import com.example.mobileschedule.ui.common.SettingsIconContainer
 import com.example.mobileschedule.ui.common.pageHeaderBackground
@@ -150,6 +151,7 @@ fun SettingsHomeScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showThemeColorDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
+    var showReminderDiagnostics by remember { mutableStateOf(false) }
     var showCloudAccountDialog by remember { mutableStateOf(false) }
     var showScheduleShareDialog by remember { mutableStateOf(false) }
 
@@ -419,6 +421,16 @@ fun SettingsHomeScreen(
                     onChange = onToggleClassDnd,
                     tag = "settings_class_dnd_enabled",
                 )
+                SettingsDivider()
+                SettingsEntry(
+                    title = "提醒与免打扰诊断",
+                    description = "检查通知权限、精确闹钟、已排程数量与最近一次异常",
+                    iconRes = R.drawable.ic_notifications,
+                    iconBg = primaryIconBg,
+                    iconTint = primaryIconTint,
+                    tag = "settings_reminder_diagnostics",
+                    onClick = { showReminderDiagnostics = true },
+                )
             }
         }
         item {
@@ -538,6 +550,30 @@ fun SettingsHomeScreen(
                 showReminderDialog = false
             },
             onDismiss = { showReminderDialog = false },
+        )
+    }
+
+    if (showReminderDiagnostics) {
+        val diagnostics = remember { ReminderDiagnostics.snapshot(context).toLines() }
+        AlertDialog(
+            onDismissRequest = { showReminderDiagnostics = false },
+            modifier = Modifier.testTag("reminder_diagnostics_dialog"),
+            title = { Text("提醒与免打扰诊断", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    diagnostics.forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showReminderDiagnostics = false },
+                    modifier = Modifier.testTag("reminder_diagnostics_close"),
+                ) {
+                    Text("知道了")
+                }
+            },
         )
     }
 

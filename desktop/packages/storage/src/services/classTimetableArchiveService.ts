@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -19,6 +20,7 @@ import {
   inferArchiveTermFromJsonl,
   parseArchiveTermKey,
   parseClassTimetablesJsonl,
+  MAX_CLASS_JSONL_BYTES,
   type ClassArchiveLoadInfo,
   type ClassArchiveTermSummary,
   type ClassArchiveTermsOverview,
@@ -210,7 +212,7 @@ export class ClassTimetableArchiveService {
       const dataPath = this.termDataPath(item.termKey)
       if (!dataPath || !existsSync(dataPath)) continue
       try {
-        const raw = readFileSync(dataPath, 'utf8').replace(/^\uFEFF/, '')
+        const raw = this.readArchiveText(dataPath)
         const parsed = parseClassTimetablesJsonl(raw)
         this.installTermState({
           termKey: item.termKey,
@@ -673,8 +675,25 @@ export class ClassTimetableArchiveService {
 
   // ==================== 旧版单档案 API（100% 向后兼容） ====================
 
+  /**
+   * 读取档案文件前先按字节上限预检。
+   *
+   * `parseClassTimetablesJsonl` 内部也会校验，但那时整份内容已经被读进内存；
+   * 误选几百 MB 的文件会先把进程内存打满再报错，因此这里在读取前用 `stat` 拦截。
+   */
+  private readArchiveText(filePath: string): string {
+    const size = statSync(filePath).size
+    if (size > MAX_CLASS_JSONL_BYTES) {
+      const sizeMb = (size / (1024 * 1024)).toFixed(1)
+      throw new Error(
+        `课表文件过大（约 ${sizeMb} MB），单文件上限 ${MAX_CLASS_JSONL_BYTES / (1024 * 1024)} MB，请按学院或年级拆分后再导入`,
+      )
+    }
+    return readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')
+  }
+
   loadFromFile(filePath: string): ClassArchiveLoadInfo {
-    const raw = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')
+    const raw = this.readArchiveText(filePath)
     const sourceName = basename(filePath)
     return this.loadFromRawText(raw, sourceName, filePath)
   }
@@ -921,7 +940,7 @@ export class ClassTimetableArchiveService {
   }
 
   loadForecastArchiveFromFile(filePath: string): ForecastSourceInfo {
-    const raw = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')
+    const raw = this.readArchiveText(filePath)
     const sourceName = basename(filePath)
     return this.loadForecastArchiveFromRawText(raw, sourceName, filePath)
   }

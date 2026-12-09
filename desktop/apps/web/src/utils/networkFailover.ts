@@ -127,12 +127,31 @@ export function buildSwitchedOriginUrl(targetOrigin: string): string {
   return `${safeOrigin}${window.location.pathname}${window.location.search}${window.location.hash}`
 }
 
-export function registerFailoverServiceWorker(): void {
+/**
+ * 注册导航故障切换 Service Worker。
+ *
+ * 主/备域名不再写死在 `public/sw-failover.js` 里，而是由服务端下发的
+ * `AuthSessionStatus.primaryOrigin/fallbackOrigin` 决定，并通过注册地址的查询参数传入；
+ * 部署换域名时只需改服务端配置，无需重新发布前端脚本。
+ *
+ * 仅在 https 且当前来源确实是「主域名或备用域名」之一时注册——其它环境（localhost 调试、
+ * 自建镜像）没有对应的备选站点，注册了也只会在每次导航多等一次超时探测。
+ */
+export function registerFailoverServiceWorker(status: AuthSessionStatus | null): void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return
   if (window.location.protocol !== 'https:') return
-  const host = window.location.hostname
-  if (host !== 'kb.fjayson.com' && host !== 'cdn-kb.fjayson.com') return
-  navigator.serviceWorker.register('/sw-failover.js', { scope: '/' }).catch(() => {
-    // 静默忽略不支持或受限的浏览器环境
+  const { currentOrigin, primaryOrigin, fallbackOrigin } = getSiteOrigins(status)
+  if (!fallbackOrigin) return
+  if (currentOrigin !== primaryOrigin && currentOrigin !== fallbackOrigin) return
+  const search = new URLSearchParams({ primary: primaryOrigin, fallback: fallbackOrigin })
+  const scriptUrl = `/sw-failover.js?${search.toString()}`
+  if (registeredScriptUrl === scriptUrl) return
+  registeredScriptUrl = scriptUrl
+  navigator.serviceWorker.register(scriptUrl, { scope: '/' }).catch(() => {
+    // 静默忽略不支持或受限的浏览器环境；下次拿到状态时再试
+    registeredScriptUrl = null
   })
 }
+
+/** 已注册的脚本地址，避免每次拿到状态都重复 register（同 scope 重复注册会反复重启 worker） */
+let registeredScriptUrl: string | null = null

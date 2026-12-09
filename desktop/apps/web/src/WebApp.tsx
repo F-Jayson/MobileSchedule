@@ -200,8 +200,10 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const isAdminRoute = readIsAdminRoute(pathname)
 
   useEffect(() => {
-    registerFailoverServiceWorker()
-  }, [])
+    // 主/备域名来自服务端下发的登录状态，拿到之前无法判断当前站点是否有备选站点
+    if (!authStatus) return
+    registerFailoverServiceWorker(authStatus)
+  }, [authStatus])
 
   // 监听浏览器前进/后退与内部 pushState 触发的路径变化
   useEffect(() => {

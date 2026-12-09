@@ -269,6 +269,9 @@ object ClassDndManager {
             .apply()
     }
 
+    /** 诊断用：当前已排程的免打扰切换闹钟数量。 */
+    fun scheduledAlarmCount(context: Context): Int = getSavedRequestCodes(context).size
+
     private fun getSavedRequestCodes(context: Context): Set<Int> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getStringSet(KEY_SCHEDULED_REQUEST_CODES, emptySet())
@@ -287,8 +290,12 @@ object ClassDndManager {
         scope.launch {
             try {
                 rescheduleFromDatabase(context)
-            } catch (_: Exception) {
-                // Ignore transient errors
+            } catch (error: Exception) {
+                // 瞬时错误可以忽略，但要在诊断面板里留下原因
+                com.example.mobileschedule.data.reminder.ReminderDiagnostics.recordError(
+                    context,
+                    error.localizedMessage ?: error::class.java.simpleName,
+                )
             }
         }
     }

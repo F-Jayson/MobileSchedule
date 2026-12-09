@@ -8,7 +8,12 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,9 +26,12 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
@@ -318,7 +326,7 @@ class CampusRemoteClient @Inject constructor(
 
     // ---------------------------------------------------------------- 内部 HTTP 执行
 
-    private fun getJsonObject(
+    private suspend fun getJsonObject(
         path: String,
         originOverride: String?,
         extraFallbacks: List<String>,
@@ -334,7 +342,7 @@ class CampusRemoteClient @Inject constructor(
             ?: throw CampusRemoteException("校园课表服务返回了无法识别的数据，请稍后重试")
     }
 
-    private fun getJsonElements(
+    private suspend fun getJsonElements(
         path: String,
         originOverride: String?,
         extraFallbacks: List<String>,
@@ -358,7 +366,7 @@ class CampusRemoteClient @Inject constructor(
         return array.mapNotNull { it as? JsonObject }
     }
 
-    private fun executeJsonWithFailover(
+    private suspend fun executeJsonWithFailover(
         originOverride: String?,
         extraFallbacks: List<String>,
         requestFactory: (origin: String) -> Request,
@@ -368,6 +376,8 @@ class CampusRemoteClient @Inject constructor(
         if (candidates.isEmpty()) throw CampusRemoteException("校园课表服务地址无效，请检查服务器域名设置")
         var lastError: Exception? = null
         for ((index, origin) in candidates.withIndex()) {
+            // 用户退出页面或切换到别的学期时立刻停止后续节点的尝试
+            currentCoroutineContext().ensureActive()
             try {
                 val element = parseJson(executeRaw(requestFactory(origin)))
                 if (element == null) throw CampusRemoteException("校园课表服务返回了无效的 JSON 数据")
@@ -393,31 +403,74 @@ class CampusRemoteClient @Inject constructor(
         return runCatching { jsonParser.parseToJsonElement(trimmed) }.getOrNull()
     }
 
-    /** 执行请求：网关类错误视为可重试（触发故障转移），其余错误直接给出中文提示。 */
-    private fun executeRaw(request: Request): String {
-        return httpClient.newCall(request).execute().use { res ->
-            val rawText = res.body?.string().orEmpty()
-            val errorMessage = runCatching {
-                jsonParser.parseToJsonElement(rawText).jsonObject["error"]?.jsonPrimitive?.contentOrNull
-            }.getOrNull()
-            if (res.code in RETRYABLE_GATEWAY_CODES) {
-                // 交给上层继续尝试备用节点
-                throw IOException("校园课表节点暂时不可用（HTTP ${res.code}）")
+    /**
+     * 执行请求：网关类错误视为可重试（触发故障转移），其余错误直接给出中文提示。
+     *
+     * 用 `enqueue` + `suspendCancellableCoroutine` 而不是阻塞式 `execute()`：
+     * 前者在协程取消时会 `call.cancel()`，用户离开页面即可真正断开连接；
+     * 阻塞式 `execute()` 只能等读超时（15s）结束，期间线程一直被占用。
+     */
+    private suspend fun executeRaw(request: Request): String = suspendCancellableCoroutine { cont ->
+        val call = httpClient.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isCancelled) return
+                cont.resumeWithException(e)
             }
-            if (!res.isSuccessful) {
-                val fallback = when (res.code) {
-                    404 -> "管理员尚未发布该项校园课表数据（HTTP 404）"
-                    401, 403 -> "校园课表接口未开放访问（HTTP ${res.code}）"
-                    in 500..599 -> "校园课表服务异常（HTTP ${res.code}），请稍后重试"
-                    else -> "校园课表请求失败（HTTP ${res.code}）"
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use { res ->
+                    val outcome = runCatching { buildRawResult(res) }
+                    if (cont.isCancelled) return@use
+                    outcome.fold(
+                        onSuccess = { text -> cont.resume(text) },
+                        onFailure = { error -> cont.resumeWithException(error) },
+                    )
                 }
-                throw CampusRemoteException(errorMessage?.takeIf { it.isNotBlank() } ?: fallback)
             }
-            if (rawText.isBlank()) {
-                throw CampusRemoteException("校园课表服务返回了空响应，请稍后重试")
-            }
-            return rawText
+        })
+    }
+
+    /** 解析响应体；体积超过 [MAX_RESPONSE_BYTES] 时直接失败，避免整段内容读进内存。 */
+    private fun buildRawResult(res: Response): String {
+        val rawText = readBodyLimited(res)
+        val errorMessage = runCatching {
+            jsonParser.parseToJsonElement(rawText).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        if (res.code in RETRYABLE_GATEWAY_CODES) {
+            // 交给上层继续尝试备用节点
+            throw IOException("校园课表节点暂时不可用（HTTP ${res.code}）")
         }
+        if (!res.isSuccessful) {
+            val fallback = when (res.code) {
+                404 -> "管理员尚未发布该项校园课表数据（HTTP 404）"
+                401, 403 -> "校园课表接口未开放访问（HTTP ${res.code}）"
+                in 500..599 -> "校园课表服务异常（HTTP ${res.code}），请稍后重试"
+                else -> "校园课表请求失败（HTTP ${res.code}）"
+            }
+            throw CampusRemoteException(errorMessage?.takeIf { it.isNotBlank() } ?: fallback)
+        }
+        if (rawText.isBlank()) {
+            throw CampusRemoteException("校园课表服务返回了空响应，请稍后重试")
+        }
+        return rawText
+    }
+
+    /**
+     * 读取响应体，超过 [MAX_RESPONSE_BYTES] 立即中止。
+     *
+     * 只读接口的最大响应是全校空教室快照，正常在 2 MB 以内；不设上限时，
+     * 一个异常或被劫持的域名可以返回几百 MB 让 App OOM。
+     */
+    private fun readBodyLimited(res: Response): String {
+        val body = res.body ?: return ""
+        val source = body.source()
+        if (!source.request(MAX_RESPONSE_BYTES + 1L)) {
+            return source.readUtf8()
+        }
+        val limitMb = MAX_RESPONSE_BYTES / (1024 * 1024)
+        throw CampusRemoteException("校园课表服务返回的数据过大（超过 $limitMb MB），请稍后重试或联系管理员")
     }
 
     // ---------------------------------------------------------------- 宽容解析工具
@@ -571,6 +624,9 @@ class CampusRemoteClient @Inject constructor(
 
     companion object {
         private const val STICKY_TTL_MS = 15L * 60L * 1000L
+
+        /** 单个响应体的读取上限：全校空教室快照正常不超过 2 MB。 */
+        private const val MAX_RESPONSE_BYTES = 8L * 1024L * 1024L
         private val RETRYABLE_GATEWAY_CODES = setOf(502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
     }
 }

@@ -477,3 +477,18 @@ describe('ClassTimetableArchiveService multi-term archive library', () => {
     }
   })
 })
+
+describe('课表文件读取上限', () => {
+  it('超过 64MB 的文件在读取前就被拒绝，不会整份读进内存', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'class-archive-size-'))
+    try {
+      const filePath = join(dir, 'huge.jsonl')
+      // 64MB + 1 字节：足以触发上限，同时避免写更多无用数据
+      writeFileSync(filePath, Buffer.alloc(64 * 1024 * 1024 + 1, 0x20))
+      const service = new ClassTimetableArchiveService(join(dir, 'storage'))
+      expect(() => service.loadFromFile(filePath)).toThrow(/课表文件过大/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

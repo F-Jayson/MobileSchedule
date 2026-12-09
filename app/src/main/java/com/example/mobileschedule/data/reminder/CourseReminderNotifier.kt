@@ -81,8 +81,13 @@ object CourseReminderNotifier {
                 tasks = unfinishedTasks,
                 courseNames = courseNameMap
             )
-        } catch (_: Exception) {
-            // Silently fail — alarms will be rescheduled on next data change
+            ReminderDiagnostics.clearError(context)
+        } catch (error: Exception) {
+            // 闹钟会在下次数据变化时重排，但失败原因要留痕，否则用户只会看到「提醒不响」
+            ReminderDiagnostics.recordError(
+                context,
+                error.localizedMessage ?: error::class.java.simpleName,
+            )
         }
     }
 }

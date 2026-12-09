@@ -81,6 +81,13 @@ function removeWalSidecars(dbPath: string): void {
   }
 }
 
+/** 缓存语句的最小结构：只需要执行与取行，不关心 better-sqlite3 的泛型绑定元组。 */
+interface CachedStatement {
+  run(...params: SqlParam[]): { changes: number; lastInsertRowid: number | bigint }
+  get(...params: SqlParam[]): unknown
+  all(...params: SqlParam[]): unknown[]
+}
+
 function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
   const localRequire = createRequire(import.meta.url)
   const BetterSqlite3 = localRequire('better-sqlite3') as typeof import('better-sqlite3')
@@ -92,6 +99,29 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
 
   let fatalError: string | null = null
   let closed = false
+
+  // 语句缓存：better-sqlite3 的 prepare 有解析开销，而仓储层大量复用同一批 SQL。
+  // 上限 128 条，超出后按插入顺序淘汰最旧的一条（SQL 文本种类有限，不会无限增长）。
+  // 只用结构类型描述缓存里的语句：better-sqlite3 的 Statement 是按绑定参数泛型化的，
+  // 直接取 ReturnType<typeof db.prepare> 会把参数固定成 unknown 元组，导致展开 SqlParam[] 报错。
+  const statementCache = new Map<string, CachedStatement>()
+  const STATEMENT_CACHE_LIMIT = 128
+
+  const prepareCached = (sql: string): CachedStatement => {
+    const cached = statementCache.get(sql)
+    if (cached) {
+      return cached
+    }
+    const statement = db.prepare(sql) as unknown as CachedStatement
+    if (statementCache.size >= STATEMENT_CACHE_LIMIT) {
+      const oldest = statementCache.keys().next()
+      if (!oldest.done) {
+        statementCache.delete(oldest.value)
+      }
+    }
+    statementCache.set(sql, statement)
+    return statement
+  }
 
   const assertUsable = (): void => {
     if (closed) {
@@ -110,7 +140,7 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
     },
     run(sql: string, params: SqlParam[] = []) {
       assertUsable()
-      const info = db.prepare(sql).run(...params)
+      const info = prepareCached(sql).run(...params)
       return {
         changes: info.changes,
         lastInsertRowid: Number(info.lastInsertRowid),
@@ -118,11 +148,11 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
     },
     get<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
       assertUsable()
-      return db.prepare(sql).get(...params) as T | undefined
+      return prepareCached(sql).get(...params) as T | undefined
     },
     all<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []) {
       assertUsable()
-      return db.prepare(sql).all(...params) as T[]
+      return prepareCached(sql).all(...params) as T[]
     },
     transaction<T>(fn: () => T): T {
       assertUsable()
@@ -152,6 +182,8 @@ function createBetterSqliteAdapter(dbPath: string): SqliteAdapter {
     close() {
       if (closed) return
       closed = true
+      // 语句句柄依赖连接，必须先释放缓存再关闭连接。
+      statementCache.clear()
       db.close()
     },
   }

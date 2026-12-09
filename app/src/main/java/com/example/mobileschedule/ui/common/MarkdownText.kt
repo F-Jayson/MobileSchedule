@@ -286,14 +286,28 @@ private data class ListDraft(
 private class ListDraftNode(val draft: ListDraft) {
     val children = mutableListOf<ListDraftNode>()
 
+    /**
+     * 转为渲染用的列表项。
+     *
+     * `depth` 会直接决定缩进量，服务端下发的更新说明若被构造成几千层嵌套，
+     * 递归会爆栈、缩进也会把文字挤出屏幕，因此超过 [MAX_LIST_DEPTH] 后不再下钻，
+     * 多余层级的内容按同级渲染（信息不丢，只是不再缩进）。
+     */
     fun toItem(depth: Int = 0): MarkdownListItem = MarkdownListItem(
         text = draft.text,
         kind = draft.kind,
-        level = depth,
+        level = depth.coerceAtMost(MAX_LIST_DEPTH),
         order = draft.order,
-        children = children.map { it.toItem(depth + 1) },
+        children = if (depth >= MAX_LIST_DEPTH) {
+            emptyList()
+        } else {
+            children.map { it.toItem(depth + 1) }
+        },
     )
 }
+
+/** 列表最大嵌套层级；再深的层级只影响缩进，没有实际阅读价值。 */
+private const val MAX_LIST_DEPTH = 8
 
 private fun nestListDrafts(drafts: List<ListDraft>): List<MarkdownListItem> {
     val roots = mutableListOf<ListDraftNode>()

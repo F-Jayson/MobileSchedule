@@ -560,4 +560,29 @@ class MarkdownParserTest {
         assertEquals(MarkdownBlock.Heading(3, "桌面小组件与个性化壁纸"), blocks[2])
         assertEquals(2, (blocks[3] as MarkdownBlock.ListBlock).items.size)
     }
+
+    @Test
+    fun parseLists_deepNestingIsCappedButTextIsKept() {
+        // 服务端下发的更新说明若被构造成超深嵌套，递归会爆栈、缩进会把文字挤出屏幕
+        val markdown = buildString {
+            repeat(20) { index ->
+                append("  ".repeat(index))
+                append("- 第 ${index + 1} 层\n")
+            }
+        }
+
+        val blocks = parseMarkdownBlocks(markdown.trimEnd())
+        val roots = (blocks.single() as MarkdownBlock.ListBlock).items
+        var node = roots.single()
+        var depth = 0
+        while (node.children.isNotEmpty()) {
+            node = node.children.single()
+            depth += 1
+        }
+
+        assertEquals(8, depth)
+        assertEquals(8, node.level)
+        assertTrue(node.children.isEmpty())
+        assertEquals("第 9 层", node.text)
+    }
 }

@@ -179,6 +179,12 @@ object CourseReminderScheduler {
         saveRequestCodes(context, emptySet())
     }
 
+    /** 诊断用：当前已排程的课程提醒数量。 */
+    fun scheduledReminderCount(context: Context): Int = getSavedRequestCodes(context).size
+
+    /** 诊断用：当前已排程的任务提醒数量。 */
+    fun scheduledTaskReminderCount(context: Context): Int = getSavedTaskRequestCodes(context).size
+
     private fun getSavedTaskRequestCodes(context: Context): Set<Int> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getStringSet(KEY_SCHEDULED_TASK_REQUEST_CODES, emptySet())
