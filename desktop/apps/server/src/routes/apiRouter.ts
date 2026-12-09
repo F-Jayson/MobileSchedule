@@ -40,6 +40,7 @@ import type { AuthDatabase } from '../db/authDatabase.js'
 import type { CloudSyncService } from '../services/cloudSyncService.js'
 import { CloudSyncConflictError } from '../services/cloudSyncService.js'
 import { createSlidingRateLimiter } from '../services/rateLimiter.js'
+import { describeConstraintViolation } from './constraintMessages.js'
 import { resolvePersistedSecret } from '../services/secretStore.js'
 import type { UserWorkspace, UserWorkspaceManager } from '../services/userWorkspaceManager.js'
 
@@ -725,7 +726,14 @@ export function createApiRouter(options: {
       res.json(cloudSync.applySnapshot(ws, req.body))
     } catch (error) {
       if (error instanceof CloudSyncConflictError) {
-        res.status(409).json({ error: error.message, meta: error.currentMeta })
+        // 面向用户的文案与排查细节分开：客户端只展示 error，日志与技术支持看 detail。
+        res.status(409).json({
+          error: error.message,
+          code: error.code,
+          reason: error.reason,
+          detail: error.detail,
+          meta: error.currentMeta,
+        })
         return
       }
       throw error
@@ -1523,6 +1531,11 @@ export function createApiRouter(options: {
     const explicitStatus = (err as { status?: unknown }).status
     if (typeof explicitStatus === 'number' && explicitStatus >= 400 && explicitStatus < 600) {
       res.status(explicitStatus).json({ error: err instanceof Error ? err.message : '请求失败' })
+      return
+    }
+    const constraint = describeConstraintViolation(err)
+    if (constraint) {
+      res.status(constraint.status).json({ error: constraint.message, code: 'CONSTRAINT_VIOLATION' })
       return
     }
     if (err instanceof ZodError) {

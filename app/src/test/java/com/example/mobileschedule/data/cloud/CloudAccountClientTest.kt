@@ -252,7 +252,9 @@ class CloudAccountClientTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(409)
-                .setBody("""{"error":"云端数据已被更新","meta":{"revision":9}}"""),
+                .setBody(
+                    """{"error":"云端课表已在其它设备更新，本次上传已取消，请刷新后重试。","code":"SYNC_REVISION_CONFLICT","reason":"STALE_BASE_REVISION","meta":{"revision":9}}""",
+                ),
         )
 
         val origin = server.url("/").toString().trimEnd('/')
@@ -265,7 +267,10 @@ class CloudAccountClientTest {
         assertTrue(res.isFailure)
         val error = res.exceptionOrNull()
         assertTrue(error is CloudSyncConflictException)
-        assertEquals(9L, (error as CloudSyncConflictException).remoteRevision)
+        val conflict = error as CloudSyncConflictException
+        assertEquals(9L, conflict.remoteRevision)
+        assertEquals("SYNC_REVISION_CONFLICT", conflict.code)
+        assertEquals("云端课表已在其它设备更新，本次上传已取消，请刷新后重试。", conflict.message)
     }
 
 }

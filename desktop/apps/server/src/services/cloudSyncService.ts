@@ -187,11 +187,16 @@ function assertSnapshotShape(semesters: SyncSemesterPayload[]): void {
 
 /** 云同步版本冲突：请求所基于的 revision 与云端不一致。 */
 export class CloudSyncConflictError extends Error {
+  /** 机器可读的错误码，客户端据此区分「版本冲突」与其它 4xx。 */
+  readonly code = 'SYNC_REVISION_CONFLICT'
+
   constructor(
-    message: string,
+    /** 面向排查的技术细节（含 revision 数字），不直接展示给用户。 */
+    public readonly detail: string,
     public readonly currentMeta: CloudSyncMeta,
+    public readonly reason: 'MISSING_BASE_REVISION' | 'STALE_BASE_REVISION',
   ) {
-    super(message)
+    super('云端课表已在其它设备更新，本次上传已取消，请刷新后重试。')
     this.name = 'CloudSyncConflictError'
   }
 }
@@ -667,14 +672,16 @@ export class CloudSyncService {
     if (!options.skipRevisionCheck && currentSnap.revision > 0) {
       if (parsed.baseRevision === undefined) {
         throw new CloudSyncConflictError(
-          '云端已存在课表数据，推送必须携带 baseRevision。请先拉取最新快照后重试。',
+          '推送未携带 baseRevision',
           currentMeta,
+          'MISSING_BASE_REVISION',
         )
       }
       if (parsed.baseRevision !== currentSnap.revision) {
         throw new CloudSyncConflictError(
-          `云端数据已被更新（当前 revision ${currentSnap.revision}，本次推送基于 ${parsed.baseRevision}），请先拉取最新快照后重试。`,
+          `当前 revision ${currentSnap.revision}，本次推送基于 ${parsed.baseRevision}`,
           currentMeta,
+          'STALE_BASE_REVISION',
         )
       }
     }

@@ -2100,15 +2100,25 @@ describe('Schedule Fullstack Server', () => {
     expect(missingRes.status).toBe(409)
     const missingBody = (await missingRes.json()) as {
       error: string
+      code: string
+      reason: string
+      detail: string
       meta: { revision: number; totalCourses: number }
     }
-    expect(missingBody.error).toContain('baseRevision')
+    // 面向用户的文案与排查细节分开：客户端只看 error，技术支持看 detail
+    expect(missingBody.code).toBe('SYNC_REVISION_CONFLICT')
+    expect(missingBody.reason).toBe('MISSING_BASE_REVISION')
+    expect(missingBody.error).toBe('云端课表已在其它设备更新，本次上传已取消，请刷新后重试。')
+    expect(missingBody.detail).toContain('baseRevision')
     expect(missingBody.meta.revision).toBe(firstMeta.revision)
     expect(missingBody.meta.totalCourses).toBe(1)
 
     // 基于过期 revision 推送 → 同样 409，且不覆盖既有数据
     const staleRes = await putSnapshot(snapshotBody('过期覆盖', firstMeta.revision - 1))
     expect(staleRes.status).toBe(409)
+    const staleBody = (await staleRes.json()) as { reason: string; detail: string }
+    expect(staleBody.reason).toBe('STALE_BASE_REVISION')
+    expect(staleBody.detail).toContain(`当前 revision ${firstMeta.revision}`)
 
     const unchanged = (await (
       await fetchWithJar(baseUrl, jar, '/api/v1/sync/snapshot')

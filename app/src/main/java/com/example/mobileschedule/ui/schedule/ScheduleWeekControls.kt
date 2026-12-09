@@ -84,8 +84,12 @@ internal fun ScheduleSemesterHeader(
     onOpenCampusSchedules: (String) -> Unit = {},
 ) {
     val schedule = state.week.schedule
-    // 同 WeekScheduleGrid：缺配置时直接不渲染头部，避免崩溃。
-    val config = state.week.semester.config ?: return
+    // 同 WeekScheduleGrid：缺配置时渲染提示，不再整块消失。
+    val config = state.week.semester.config
+    if (config == null) {
+        MissingSemesterConfigNotice(Modifier.fillMaxWidth())
+        return
+    }
     val totalWeeks = config.totalWeeks
     var showOverflowMenu by remember { mutableStateOf(false) }
 

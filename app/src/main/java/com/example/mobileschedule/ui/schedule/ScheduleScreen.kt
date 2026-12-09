@@ -384,6 +384,27 @@ fun ScheduleScreen(
 }
 
 @Composable
+internal fun MissingSemesterConfigNotice(modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(24.dp).testTag("schedule_missing_config_notice"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "学期配置不完整",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "缺少总周数、总节数或作息时间，暂时无法展示课表。请到设置页补全后返回。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+@Composable
 internal fun ScheduleStatusPage(
     title: String, description: String, tag: String,
     primaryLabel: String, primaryTag: String, onPrimary: () -> Unit,

@@ -341,7 +341,12 @@ class CloudAccountSyncManager @Inject constructor(
                 }
                 Result.success(finalMeta)
             } catch (conflict: CloudSyncConflictException) {
-                val msg = conflict.message ?: "云端课表已被其它设备更新，正在重新同步"
+                // 服务端已给出可读文案，但这里统一改成「已自动拉取」，避免把 revision 数字抛给用户。
+                val msg = if (conflict.code == "SYNC_REVISION_CONFLICT") {
+                    "云端课表已在其它设备更新，已自动改为拉取最新课表"
+                } else {
+                    conflict.message ?: "云端课表已在其它设备更新，已自动改为拉取最新课表"
+                }
                 mutableSyncStatus.value = CloudSyncStatus.Error(msg)
                 scheduleConflictRecovery()
                 Result.failure(conflict)

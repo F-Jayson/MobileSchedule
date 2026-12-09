@@ -35,6 +35,7 @@ class CloudAuthUnauthorizedException(message: String) : Exception(message)
 class CloudSyncConflictException(
     message: String,
     val remoteRevision: Long,
+    val code: String? = null,
 ) : Exception(message)
 
 private class RetryableCloudGatewayException(
@@ -792,13 +793,14 @@ class CloudAccountClient @Inject constructor() {
             }
             if (response.code == 409) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
-                    ?: "云端课表已被其它设备更新，请重新同步"
+                    ?: "云端课表已在其它设备更新，本次上传已取消，请刷新后重试"
+                val code = parsed?.get("code")?.jsonPrimitive?.contentOrNull
                 val remoteRevision = parsed?.get("meta")
                     ?.jsonObject
                     ?.get("revision")
                     ?.jsonPrimitive
                     ?.longOrNull ?: 0L
-                throw CloudSyncConflictException(msg, remoteRevision)
+                throw CloudSyncConflictException(msg, remoteRevision, code)
             }
             if (response.code in RETRYABLE_GATEWAY_CODES) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
