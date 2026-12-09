@@ -11,6 +11,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 /**
  * 本机敏感字段的静态加密抽象。
@@ -50,6 +51,7 @@ class KeystoreSecretCipher : SecretCipher {
             val body = cipher.doFinal(plain.toByteArray(StandardCharsets.UTF_8))
             SecretCipherFormat.KEYSTORE_AES_GCM + Base64.encodeToString(iv + body, Base64.NO_WRAP)
         } catch (e: Exception) {
+            AppLog.warn("SecretCipher", "encrypt 执行失败", e)
             throw IllegalStateException("无法加密本机凭据：AndroidKeyStore 不可用（${e.javaClass.simpleName}）", e)
         }
     }
@@ -68,6 +70,7 @@ class KeystoreSecretCipher : SecretCipher {
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
             String(cipher.doFinal(body), StandardCharsets.UTF_8)
         } catch (e: Exception) {
+            AppLog.warn("SecretCipher", "decrypt 执行失败", e)
             throw IllegalStateException("无法解密本机凭据：密钥已失效或数据被篡改", e)
         }
     }

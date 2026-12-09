@@ -9,6 +9,7 @@ import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 sealed interface CampusSnapshotLoad {
     data object Empty : CampusSnapshotLoad
@@ -46,13 +47,15 @@ class CampusSnapshotStore(private val root: File) {
             CampusSnapshotCodec.decode(text)
         } catch (error: CampusSnapshotFormatException) {
             return CampusImportResult.Rejected(error.reason)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("CampusSnapshotStore", "import 执行失败", error)
             return CampusImportResult.Rejected("无法读取快照：不是有效的 JSON")
         }
         val destination = root.resolve("${snapshot.sourceDigest}.json")
         val reused = destination.isFile && try {
             CampusSnapshotCodec.decode(destination.readText(Charsets.UTF_8)).sourceDigest == snapshot.sourceDigest
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("CampusSnapshotStore", "import 执行失败", error)
             false
         }
         if (!reused) {

@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import javax.xml.parsers.DocumentBuilderFactory
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 @Singleton
 class WebDavClient(
@@ -245,7 +246,8 @@ class WebDavClient(
                 ?: href.removeSuffix("/").substringAfterLast("/")
             val decodedName = try {
                 URLDecoder.decode(rawName, "UTF-8")
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("WebDavClient", "parseMultiStatusXml 执行失败", error)
                 rawName
             }
 
@@ -297,12 +299,14 @@ class WebDavClient(
             ZonedDateTime.parse(dateStr, DateTimeFormatter.RFC_1123_DATE_TIME)
                 .toInstant()
                 .toEpochMilli()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("WebDavClient", "parseHttpDate 执行失败", error)
             try {
                 ZonedDateTime.parse(dateStr, DateTimeFormatter.ISO_DATE_TIME)
                     .toInstant()
                     .toEpochMilli()
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("WebDavClient", "parseHttpDate 执行失败", error)
                 System.currentTimeMillis()
             }
         }

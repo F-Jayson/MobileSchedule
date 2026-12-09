@@ -31,6 +31,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import com.example.mobileschedule.ui.widget.ScheduleAutoRefreshScheduler
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 /**
  * Pure data model representing the display information of the ongoing capsule notification.
@@ -272,7 +273,8 @@ object OngoingScheduleNotificationManager {
             try {
                 updateFromDatabase(context)
                 ScheduleAutoRefreshScheduler.scheduleNextRefresh(context)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("OngoingScheduleNotificationManager", "notifyDataChanged 执行失败", error)
                 // Ignore transient errors
             }
         }

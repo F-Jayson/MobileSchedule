@@ -14,6 +14,7 @@ import com.example.mobileschedule.data.model.ImportReceipt
 import com.example.mobileschedule.data.model.ImportRequest
 import com.example.mobileschedule.data.model.RepoResult
 import com.example.mobileschedule.data.repository.ScheduleRepository
+import com.example.mobileschedule.data.diagnostics.AppLog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -84,7 +85,8 @@ internal class OnlineImportPreviewSession(
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("OnlineImportPreviewViewModel", "show 执行失败", error)
                 if (requestedGeneration == generation) {
                     mutableState.value = OnlineImportPreviewState.Error("本地预览准备失败，请重新读取。")
                 }
@@ -103,7 +105,8 @@ internal class OnlineImportPreviewSession(
                 discard(oldId)
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("OnlineImportPreviewViewModel", "invalidate 执行失败", error)
                 // The ID is no longer exposed to the UI; the repository also expires pending previews.
             }
         }
@@ -139,7 +142,8 @@ internal class OnlineImportPreviewSession(
                             }
                         } catch (cancel: CancellationException) {
                             throw cancel
-                        } catch (_: Exception) {
+                        } catch (error: Exception) {
+                            AppLog.warn("OnlineImportPreviewViewModel", "confirm 执行失败", error)
                             "课程已保存，但切换到目标学期失败。请在设置中选择该学期。"
                         }
                         mutableState.value = OnlineImportPreviewState.Saved(summary, result.value, activationError)
@@ -147,7 +151,8 @@ internal class OnlineImportPreviewSession(
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("OnlineImportPreviewViewModel", "confirm 执行失败", error)
                 mutableState.value = OnlineImportPreviewState.SaveFailed(summary,
                     "保存状态未能确认，请重新读取并核对本地课表后重试。", retryable = false)
             }

@@ -6,6 +6,7 @@ import com.example.mobileschedule.data.security.KeystoreSecretCipher
 import com.example.mobileschedule.data.security.LocalTestSecretCipher
 import com.example.mobileschedule.data.security.SecretCipher
 import com.example.mobileschedule.data.security.SecretPrefsCodec
+import com.example.mobileschedule.data.diagnostics.AppLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -186,6 +187,7 @@ open class CloudAccountStore private constructor(
                 p.edit().putString(KEY_SESSION_TOKEN, ciphertext).apply()
             }
         } catch (e: Exception) {
+            AppLog.warn("CloudAccountStore", "readSessionToken 执行失败", e)
             // 密钥失效或数据损坏：视为未登录，并记录原因供设置页提示，绝不退回明文。
             lastCredentialError = "无法解密本机保存的登录状态，请重新登录"
             ""

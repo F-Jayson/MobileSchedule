@@ -16,6 +16,7 @@ import com.example.mobileschedule.data.model.SemesterConfig
 import com.example.mobileschedule.data.model.WeekPosition
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
 import com.example.mobileschedule.data.rules.ScheduleRules
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -291,6 +292,7 @@ object ClassDndManager {
             try {
                 rescheduleFromDatabase(context)
             } catch (error: Exception) {
+                AppLog.warn("ClassDndManager", "notifyDataChanged 执行失败", error)
                 // 瞬时错误可以忽略，但要在诊断面板里留下原因
                 com.example.mobileschedule.data.reminder.ReminderDiagnostics.recordError(
                     context,

@@ -105,6 +105,7 @@ object ScheduleAutoRefreshScheduler {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
+                AppLog.warn("ScheduleAutoRefreshScheduler", "scheduleNextRefresh 执行失败", error)
                 // 续排失败会让课表在跨天/跨周后停更，必须留下原因而不是静默忽略。
                 AppLog.error("auto-refresh", "安排下一次课表刷新失败", error)
             }

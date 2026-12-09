@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 object AppUpdateInstaller {
 
@@ -31,6 +32,7 @@ object AppUpdateInstaller {
             context.startActivity(intent)
             Result.success(Unit)
         } catch (e: Exception) {
+            AppLog.warn("AppUpdateInstaller", "installApk 执行失败", e)
             Result.failure(IllegalStateException("唤起安装器失败: ${e.localizedMessage ?: "未知错误"}", e))
         }
     }
@@ -48,6 +50,7 @@ object AppUpdateInstaller {
             context.startActivity(intent)
             Result.success(Unit)
         } catch (e: Exception) {
+            AppLog.warn("AppUpdateInstaller", "openInBrowser 执行失败", e)
             Result.failure(IllegalStateException("无法打开浏览器: ${e.localizedMessage ?: "未知错误"}", e))
         }
     }

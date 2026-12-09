@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import java.io.File
 import java.security.MessageDigest
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 /**
  * 更新包校验：解析下载到的 APK，确认它确实是「同一个应用、同一个签名」。
@@ -23,6 +24,7 @@ object ApkSignatureVerifier {
         val archive = try {
             packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
         } catch (e: Exception) {
+            AppLog.warn("ApkSignatureVerifier", "verify 执行失败", e)
             null
         } ?: return Result.failure(IllegalStateException("更新包无法解析，可能已损坏，请重新下载"))
 

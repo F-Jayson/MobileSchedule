@@ -3,6 +3,7 @@ package com.example.mobileschedule.data.updater
 import android.content.Context
 import android.os.Environment
 import com.example.mobileschedule.data.model.DownloadMirror
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -102,6 +103,8 @@ class AppUpdateDownloader(private val context: Context) {
             }
             Result.success(destinationFile)
         } catch (e: Exception) {
+            if (e is java.util.concurrent.CancellationException) throw e
+            AppLog.warn("AppUpdateDownloader", "downloadApk 执行失败", e)
             partialFile?.delete()
             Result.failure(IllegalStateException("下载更新包失败: ${e.localizedMessage ?: "网络中断"}"))
         } finally {

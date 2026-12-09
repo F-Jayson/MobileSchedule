@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -487,6 +487,58 @@ describe('课表文件读取上限', () => {
       writeFileSync(filePath, Buffer.alloc(64 * 1024 * 1024 + 1, 0x20))
       const service = new ClassTimetableArchiveService(join(dir, 'storage'))
       expect(() => service.loadFromFile(filePath)).toThrow(/课表文件过大/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('多学期索引写入去重', () => {
+  it('索引内容未变化时不再整份重写 terms/index.json', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'class-archive-index-dedupe-'))
+    try {
+      const service = new ClassTimetableArchiveService(dir)
+      service.upsertTermFromRawText(
+        buildTermJsonl({
+          yearStart: 2025,
+          term: 2,
+          gradeYear: 2024,
+          className: '2024级软件工程1班',
+          courseTitle: '软件工程导论',
+          teacher: '张教授',
+          place: '笃行1-201',
+          weekday: 1,
+        }),
+        { sourceName: 'timetables-2025-2.jsonl', setAsActive: false },
+      )
+      service.upsertTermFromRawText(
+        buildTermJsonl({
+          yearStart: 2026,
+          term: 1,
+          gradeYear: 2025,
+          className: '2025级软件工程1班',
+          courseTitle: '数据结构与算法',
+          teacher: '林老师',
+          place: '理工3-305',
+          weekday: 3,
+        }),
+        { sourceName: 'timetables-2026-1.jsonl', setAsActive: true },
+      )
+
+      const indexPath = join(dir, 'terms', 'index.json')
+      const before = readFileSync(indexPath, 'utf8')
+      expect(JSON.parse(before).activeTermKey).toBe('2026-1')
+
+      // 重新水合后把活跃学期设置为当前值：语义没变，索引不应被重写（updatedAt 保持不变）
+      const restarted = new ClassTimetableArchiveService(dir)
+      restarted.setActiveTerm('2026-1')
+      expect(readFileSync(indexPath, 'utf8')).toBe(before)
+
+      // 真正切换活跃学期时必须写盘
+      restarted.setActiveTerm('2025-2')
+      const after = readFileSync(indexPath, 'utf8')
+      expect(after).not.toBe(before)
+      expect(JSON.parse(after).activeTermKey).toBe('2025-2')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

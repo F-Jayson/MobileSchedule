@@ -11,6 +11,7 @@ import com.example.mobileschedule.data.model.CourseTaskType
 import com.example.mobileschedule.data.model.SemesterConfig
 import com.example.mobileschedule.data.model.WeekPosition
 import com.example.mobileschedule.data.rules.ScheduleRules
+import com.example.mobileschedule.data.diagnostics.AppLog
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -146,7 +147,8 @@ object CourseReminderScheduler {
                     try {
                         alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                         newRequestCodes.add(requestCode)
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        AppLog.warn("CourseReminderScheduler", "scheduleReminders 执行失败", error)
                         // ignore
                     }
                 }
@@ -307,7 +309,8 @@ object CourseReminderScheduler {
                     try {
                         alarmManager.set(AlarmManager.RTC_WAKEUP, schedule.triggerTimeMillis, pendingIntent)
                         newRequestCodes.add(schedule.requestCode)
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        AppLog.warn("CourseReminderScheduler", "scheduleTaskReminders 执行失败", error)
                         // ignore
                     }
                 }

@@ -69,6 +69,7 @@ import com.example.mobileschedule.data.preferences.WidgetSettingsStore
 import com.example.mobileschedule.data.preferences.WidgetTextColorMode
 import com.example.mobileschedule.ui.common.AppBackIconButton
 import com.example.mobileschedule.ui.common.AppPageTopBar
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -783,7 +784,8 @@ private fun PresetColorsGrid(
         WidgetCustomizationOptions.PRESETS.forEach { preset ->
             val color = try {
                 Color(android.graphics.Color.parseColor(preset.hex))
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("WidgetSettingsScreen", "PresetColorsGrid 执行失败", error)
                 Color.White
             }
             val isSelected = preset.hex.equals(selectedHex, ignoreCase = true)
@@ -824,7 +826,8 @@ private fun HexColorInputField(
     ) {
         val previewColor = try {
             Color(android.graphics.Color.parseColor(text))
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("WidgetSettingsScreen", "HexColorInputField 执行失败", error)
             Color.Transparent
         }
 
@@ -845,7 +848,8 @@ private fun HexColorInputField(
                     android.graphics.Color.parseColor(formatted)
                     isError = false
                     onHexChanged(formatted)
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    AppLog.warn("WidgetSettingsScreen", "HexColorInputField 执行失败", error)
                     isError = true
                 }
             },

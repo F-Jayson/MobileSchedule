@@ -215,6 +215,7 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "loadWidgetSchedule 执行失败", error)
         // 小组件拿不到数据时会退化成空课表，至少留下失败原因，便于排查是数据库还是规则异常。
         AppLog.error("widget", "读取小组件课表失败，已回退为空课表", error)
         ScheduleRules.widgetSchedule(null, emptyList(), today, now)
@@ -227,7 +228,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(ScheduleRules.weekPosition(config, today))
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "weekPosition 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_READ_FAILED))
     }
 
@@ -243,7 +245,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             }
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("OfflineScheduleRepository", "createSemester 执行失败", error)
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }
         if (result is RepoResult.Ok) {
@@ -287,7 +290,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             }
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("OfflineScheduleRepository", "saveSemesterConfig 执行失败", error)
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }
         if (result is RepoResult.Ok) {
@@ -309,7 +313,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             }
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("OfflineScheduleRepository", "setActiveSemester 执行失败", error)
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }
         if (result is RepoResult.Ok) {
@@ -352,7 +357,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             }
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("OfflineScheduleRepository", "createManualCourse 执行失败", error)
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }
         if (result is RepoResult.Ok) {
@@ -395,7 +401,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             }
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("OfflineScheduleRepository", "updateManualCourse 执行失败", error)
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }
         if (result is RepoResult.Ok) {
@@ -415,7 +422,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
             }
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("OfflineScheduleRepository", "deleteManualCourse 执行失败", error)
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }
         if (result is RepoResult.Ok) {
@@ -432,7 +440,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(ScheduleRules.findConflicts(draft, existing, excludingArrangementId))
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "checkArrangementConflict 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_READ_FAILED))
     }
 
@@ -460,7 +469,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(id)
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "createTask 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -474,7 +484,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         }
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "updateTask 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -488,7 +499,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         }
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "updateTaskCompletion 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -502,7 +514,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         }
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "deleteTask 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -544,7 +557,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(Unit)
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "saveCourseNote 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -560,7 +574,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(id)
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "createScheduleOverride 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -571,7 +586,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(Unit)
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "deleteScheduleOverride 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -584,7 +600,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(campusTasks.insertTask(task.toEntity()))
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "createCampusTask 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -593,7 +610,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(Unit)
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "updateCampusTaskCompletion 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 
@@ -602,7 +620,8 @@ class OfflineScheduleRepository @Inject constructor(private val database: AppDat
         RepoResult.Ok(Unit)
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.warn("OfflineScheduleRepository", "deleteCampusTask 执行失败", error)
         RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
     }
 

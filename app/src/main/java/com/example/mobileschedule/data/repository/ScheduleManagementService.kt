@@ -9,6 +9,7 @@ import com.example.mobileschedule.data.local.AppDatabase
 import com.example.mobileschedule.data.local.entity.*
 import com.example.mobileschedule.data.model.*
 import com.example.mobileschedule.data.rules.ScheduleRules
+import com.example.mobileschedule.data.diagnostics.AppLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -176,6 +177,8 @@ class ScheduleManagementService private constructor(
         val rootElement = try {
             Json.parseToJsonElement(jsonString)
         } catch (e: Exception) {
+            if (e is java.util.concurrent.CancellationException) throw e
+            AppLog.warn("ScheduleManagementService", "parseSemesterJsonInternal 执行失败", e)
             throw IllegalArgumentException("无法解析 JSON 数据：${e.localizedMessage ?: "格式错误"}")
         }
 

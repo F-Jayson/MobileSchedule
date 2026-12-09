@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 data class CalendarSyncResult(
     val success: Boolean,
@@ -168,6 +169,7 @@ class SystemCalendarSyncManager @Inject constructor(
                 message = "已成功同步 ${events.size} 节课程到系统本地日历",
             )
         } catch (e: Exception) {
+            AppLog.warn("SystemCalendarSyncManager", "syncEvents 执行失败", e)
             return CalendarSyncResult(
                 success = false,
                 message = "同步系统日历失败：${e.localizedMessage ?: e.message ?: "未知错误"}",
@@ -216,6 +218,7 @@ class SystemCalendarSyncManager @Inject constructor(
                 message = "已从系统日历中完全移除“$CALENDAR_DISPLAY_NAME”",
             )
         } catch (e: Exception) {
+            AppLog.warn("SystemCalendarSyncManager", "clearCalendar 执行失败", e)
             return CalendarSyncResult(
                 success = false,
                 message = "移除系统日历课表失败：${e.localizedMessage ?: e.message ?: "未知错误"}",

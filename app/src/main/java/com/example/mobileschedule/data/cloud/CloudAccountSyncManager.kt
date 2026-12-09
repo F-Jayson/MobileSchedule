@@ -6,6 +6,7 @@ import com.example.mobileschedule.data.local.AppDatabase
 import com.example.mobileschedule.data.notification.OngoingScheduleNotificationManager
 import com.example.mobileschedule.data.reminder.CourseReminderNotifier
 import com.example.mobileschedule.ui.widget.ScheduleWidgetNotifier
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -351,6 +352,8 @@ class CloudAccountSyncManager @Inject constructor(
                 )
                 Result.failure(unauthorized)
             } catch (err: Exception) {
+                if (err is java.util.concurrent.CancellationException) throw err
+                AppLog.warn("CloudAccountSyncManager", "syncNow 执行失败", err)
                 val msg = err.localizedMessage ?: "云端同步失败，稍后将自动重试"
                 mutableSyncStatus.value = CloudSyncStatus.Error(msg)
                 Result.failure(err)

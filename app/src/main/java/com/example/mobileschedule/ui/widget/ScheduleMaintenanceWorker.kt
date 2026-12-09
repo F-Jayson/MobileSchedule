@@ -10,6 +10,7 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 /**
  * 与桌面小组件解耦的常驻维护任务：续排上课提醒、刷新常驻通知与免打扰时段。
@@ -29,7 +30,9 @@ class ScheduleMaintenanceWorker(
             com.example.mobileschedule.data.notification.OngoingScheduleNotificationManager.notifyDataChanged()
             com.example.mobileschedule.data.dnd.ClassDndManager.notifyDataChanged()
             Result.success()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            AppLog.warn("ScheduleMaintenanceWorker", "doWork 执行失败", error)
             Result.retry()
         }
     }

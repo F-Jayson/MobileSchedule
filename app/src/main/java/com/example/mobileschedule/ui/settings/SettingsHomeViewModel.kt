@@ -30,6 +30,7 @@ import com.example.mobileschedule.data.cloud.WebDavConfig
 import com.example.mobileschedule.data.cloud.WebDavConfigStore
 import com.example.mobileschedule.data.cloud.WebDavSyncManager
 import com.example.mobileschedule.ui.widget.ScheduleWidgetNotifier
+import com.example.mobileschedule.data.diagnostics.AppLog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -464,6 +465,7 @@ class SettingsHomeViewModel @Inject constructor(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
+                AppLog.warn("SettingsHomeViewModel", "loadSemesterJsonBackup 执行失败", e)
                 mutableActionError.value = e.localizedMessage ?: "备份文件解析失败，请检查文件格式。"
             } finally {
                 mutableManaging.value = false
@@ -500,7 +502,8 @@ class SettingsHomeViewModel @Inject constructor(
                 mutableActionMessage.value = withContext(Dispatchers.IO) { action() }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.warn("SettingsHomeViewModel", "manage 执行失败", error)
                 mutableActionError.value = failureMessage
             } finally {
                 mutableManaging.value = false

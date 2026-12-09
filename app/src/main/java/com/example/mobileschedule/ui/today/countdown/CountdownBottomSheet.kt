@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.mobileschedule.R
 import com.example.mobileschedule.ui.common.AppIcon
+import com.example.mobileschedule.data.diagnostics.AppLog
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -301,7 +302,8 @@ private fun AddCountdownDialog(
                 onClick = {
                     val safeDate = try {
                         LocalDate.of(year, month, day)
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        AppLog.warn("CountdownBottomSheet", "AddCountdownDialog 执行失败", error)
                         LocalDate.now().plusDays(1)
                     }
                     onConfirm(title, safeDate, note)

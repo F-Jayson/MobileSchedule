@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 @Singleton
 class CountdownStore @Inject constructor(
@@ -76,7 +77,8 @@ class CountdownStore @Inject constructor(
                 )
             }
             list
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("CountdownStore", "loadCustomCountdowns 执行失败", error)
             emptyList()
         }
     }

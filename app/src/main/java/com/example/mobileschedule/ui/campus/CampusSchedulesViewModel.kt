@@ -15,6 +15,7 @@ import com.example.mobileschedule.data.campus.CampusRoomSummary
 import com.example.mobileschedule.data.campus.CampusSchoolSchedule
 import com.example.mobileschedule.data.campus.CampusTermCatalog
 import com.example.mobileschedule.data.campus.CampusTermInfo
+import com.example.mobileschedule.data.diagnostics.AppLog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -254,6 +255,7 @@ class CampusSchedulesViewModel @Inject constructor(
                     searchClasses()
                 }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "loadTerms 执行失败", err)
                 _state.update {
                     it.copy(
                         termsLoading = false,
@@ -313,6 +315,7 @@ class CampusSchedulesViewModel @Inject constructor(
                     )
                 }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "searchClasses 执行失败", err)
                 _state.update {
                     it.copy(classesLoading = false, classesError = err.toUserMessage(), classes = emptyList())
                 }
@@ -338,6 +341,7 @@ class CampusSchedulesViewModel @Inject constructor(
                 )
                 _state.update { it.copy(classSchedule = schedule, classScheduleLoading = false) }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "openClass 执行失败", err)
                 _state.update {
                     it.copy(classScheduleLoading = false, classScheduleError = err.toUserMessage())
                 }
@@ -392,6 +396,7 @@ class CampusSchedulesViewModel @Inject constructor(
                 )
                 _state.update { it.copy(rooms = rooms, roomsLoading = false, roomsError = null) }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "searchRooms 执行失败", err)
                 _state.update {
                     it.copy(roomsLoading = false, roomsError = err.toUserMessage(), rooms = emptyList())
                 }
@@ -416,6 +421,7 @@ class CampusSchedulesViewModel @Inject constructor(
                     )
                 }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "loadRoomOverview 执行失败", err)
                 _state.update { it.copy(roomOverview = null, roomsError = err.toUserMessage()) }
             }
         }
@@ -439,6 +445,7 @@ class CampusSchedulesViewModel @Inject constructor(
                 )
                 _state.update { it.copy(roomDetail = detail, roomDetailLoading = false) }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "openRoom 执行失败", err)
                 _state.update { it.copy(roomDetailLoading = false, roomDetailError = err.toUserMessage()) }
             }
         }
@@ -471,6 +478,7 @@ class CampusSchedulesViewModel @Inject constructor(
                     loadForecastOptions()
                 }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "loadForecastTargets 执行失败", err)
                 _state.update { it.copy(forecastTargets = emptyList(), forecastError = err.toUserMessage()) }
             }
         }
@@ -521,6 +529,7 @@ class CampusSchedulesViewModel @Inject constructor(
                     )
                 }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "loadForecastOptions 执行失败", err)
                 _state.update { it.copy(forecastOptions = emptyList(), forecastError = err.toUserMessage()) }
             }
         }
@@ -590,6 +599,7 @@ class CampusSchedulesViewModel @Inject constructor(
                     it.copy(forecastResult = result, forecastLoading = false, forecastComputed = true)
                 }
             } catch (err: Exception) {
+                AppLog.warn("CampusSchedulesViewModel", "computeForecast 执行失败", err)
                 _state.update {
                     it.copy(forecastLoading = false, forecastError = err.toUserMessage(), forecastResult = null)
                 }

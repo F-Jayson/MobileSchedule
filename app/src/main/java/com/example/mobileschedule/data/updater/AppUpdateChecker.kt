@@ -4,6 +4,7 @@ import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.data.model.AppUpdateInfo
 import com.example.mobileschedule.data.model.DownloadMirror
 import com.example.mobileschedule.data.model.VersionComparator
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -126,6 +127,7 @@ class AppUpdateChecker(
                 Result.failure(IllegalStateException("从个人博客检查更新失败 (HTTP $responseCode)，请稍后重试。"))
             }
         } catch (e: Exception) {
+            AppLog.warn("AppUpdateChecker", "checkSingleBlogOrigin 执行失败", e)
             Result.failure(IllegalStateException("无法连接到个人博客服务 ($endpoint)，请检查网络连接 (${e.localizedMessage ?: "网络异常"})。"))
         } finally {
             connection?.disconnect()
@@ -202,6 +204,7 @@ class AppUpdateChecker(
                 Result.failure(IllegalStateException("检查更新失败 (HTTP $responseCode)，请稍后重试。"))
             }
         } catch (e: Exception) {
+            AppLog.warn("AppUpdateChecker", "checkGithubUpdate 执行失败", e)
             Result.failure(IllegalStateException("无法连接到 GitHub 更新服务器，请切换下载源重试 (${e.localizedMessage ?: "网络异常"})。"))
         } finally {
             connection?.disconnect()

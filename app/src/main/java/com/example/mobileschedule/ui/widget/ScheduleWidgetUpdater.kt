@@ -23,6 +23,7 @@ import com.example.mobileschedule.data.preferences.WidgetSettingsStore
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.theme.CourseColorStore
 import com.example.mobileschedule.ui.today.LunarCalendarHelper
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -164,7 +165,9 @@ object ScheduleWidgetUpdater {
             } else {
                 ScheduleRules.widgetSchedule(null, emptyList(), today, now, showAllCourses = showAllCourses)
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            AppLog.warn("ScheduleWidgetUpdater", "loadWidgetData 执行失败", error)
             ScheduleRules.widgetSchedule(null, emptyList(), today, now, showAllCourses = showAllCourses)
         }
     }
@@ -684,7 +687,9 @@ object ScheduleWidgetUpdater {
                     todayDayOfWeek = today.dayOfWeek.value,
                 )
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            AppLog.warn("ScheduleWidgetUpdater", "loadWeeklyScheduleData 执行失败", error)
             WidgetWeeklyScheduleData(
                 semesterName = "移动课表",
                 weekTitle = "课表数据加载中",

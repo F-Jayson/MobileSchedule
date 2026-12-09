@@ -5,6 +5,7 @@ import com.example.mobileschedule.data.local.AppDatabase
 import com.example.mobileschedule.data.local.entity.toArrangement
 import com.example.mobileschedule.data.local.entity.toModel
 import com.example.mobileschedule.data.preferences.AppPreferencesStore
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -83,6 +84,8 @@ object CourseReminderNotifier {
             )
             ReminderDiagnostics.clearError(context)
         } catch (error: Exception) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            AppLog.warn("CourseReminderNotifier", "rescheduleFromDatabase 执行失败", error)
             // 闹钟会在下次数据变化时重排，但失败原因要留痕，否则用户只会看到「提醒不响」
             ReminderDiagnostics.recordError(
                 context,

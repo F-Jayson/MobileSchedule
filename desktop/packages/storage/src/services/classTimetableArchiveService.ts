@@ -91,6 +91,14 @@ function writeAtomic(targetPath: string, content: string): void {
   renameSync(tmpPath, targetPath)
 }
 
+/**
+ * 索引内容签名：只覆盖会真正改变语义的字段，`updatedAt` 不参与比较，
+ * 这样「读取一次就回写一次」的场景不会产生新的写盘。
+ */
+function buildTermsIndexSignature(activeTermKey: string | null, terms: TermIndexEntry[]): string {
+  return JSON.stringify({ activeTermKey, terms })
+}
+
 function collectArchiveGradeLabels(archive: ParsedClassTimetableArchive): string[] {
   const set = new Set<string>()
   for (const entry of archive.entries) {
@@ -133,6 +141,8 @@ export class ClassTimetableArchiveService {
   /** 多学期档案库：termKey -> 学期运行时状态 */
   private terms = new Map<string, TermArchiveState>()
   private activeTermKey: string | null = null
+  /** 已落盘的索引内容签名（不含 updatedAt），用于跳过内容未变的整文件重写 */
+  private persistedIndexSignature: string | null = null
   /** termsOverview 内存缓存版本号（写入时自增） */
   private cacheVersion = 0
   private cachedOverview: { version: number; value: ClassArchiveTermsOverview } | null = null
@@ -239,8 +249,20 @@ export class ClassTimetableArchiveService {
     } else {
       this.activeTermKey = this.pickLatestTermKey()
     }
+    // 记住已落盘内容，避免「加载后立刻回写」把索引文件整份重写一遍。
+    this.persistedIndexSignature = buildTermsIndexSignature(
+      this.activeTermKey,
+      this.sortedTermIndexEntries(),
+    )
     this.cacheVersion += 1
     return true
+  }
+
+  /** 按学期倒序生成索引条目（写盘与签名共用） */
+  private sortedTermIndexEntries(): TermIndexEntry[] {
+    return Array.from(this.terms.values())
+      .sort((a, b) => b.yearStart * 2 + b.term - (a.yearStart * 2 + a.term))
+      .map((state) => this.buildTermIndexEntry(state))
   }
 
   /**
@@ -453,21 +475,25 @@ export class ClassTimetableArchiveService {
     }
   }
 
-  /** 将多学期索引写盘（terms/index.json） */
+  /** 将多学期索引写盘（terms/index.json），内容未变化时不重写文件 */
   private persistTermsIndex(): void {
     const indexPath = this.termsIndexPath
     if (!indexPath || !this.termsDir) return
+    const terms = this.sortedTermIndexEntries()
+    const signature = buildTermsIndexSignature(this.activeTermKey, terms)
+    if (signature === this.persistedIndexSignature) {
+      // 学期集合与元信息都没有变化（例如只是切换了缓存引用），跳过整文件重写。
+      return
+    }
     mkdirSync(this.termsDir, { recursive: true })
-    const sorted = Array.from(this.terms.values()).sort(
-      (a, b) => b.yearStart * 2 + b.term - (a.yearStart * 2 + a.term),
-    )
     const index: TermIndexFile = {
       formatVersion: 1,
       activeTermKey: this.activeTermKey,
       updatedAt: Date.now(),
-      terms: sorted.map((state) => this.buildTermIndexEntry(state)),
+      terms,
     }
     writeAtomic(indexPath, JSON.stringify(index, null, 2))
+    this.persistedIndexSignature = signature
   }
 
   private buildLoadInfo(

@@ -13,6 +13,7 @@ import com.example.mobileschedule.data.local.entity.toModel
 import com.example.mobileschedule.data.model.*
 import com.example.mobileschedule.data.rules.ImportValidator
 import com.example.mobileschedule.data.rules.ScheduleRules
+import com.example.mobileschedule.data.diagnostics.AppLog
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -50,7 +51,8 @@ internal class ImportCoordinator(private val database: AppDatabase) {
             RepoResult.Ok(state.preview.deepCopy())
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("ImportCoordinator", "prepare 执行失败", error)
             RepoResult.Err(DataError(DataErrorCode.STORAGE_READ_FAILED))
         }
     }
@@ -112,7 +114,8 @@ internal class ImportCoordinator(private val database: AppDatabase) {
             result
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("ImportCoordinator", "commit 执行失败", error)
             // Room rolls back the binding, batch, deletion, courses and weeks together.
             RepoResult.Err(DataError(DataErrorCode.STORAGE_WRITE_FAILED))
         }

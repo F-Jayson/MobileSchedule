@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.mobileschedule.data.model.ActiveWeek
 import com.example.mobileschedule.data.rules.ScheduleRules
 import com.example.mobileschedule.ui.schedule.ScheduleDisplayOptions
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -377,6 +378,7 @@ fun ScheduleExportSheet(
                                     Toast.makeText(context, "保存失败，请检查存储权限", Toast.LENGTH_SHORT).show()
                                 }
                             } catch (e: Exception) {
+                                AppLog.warn("ScheduleExportSheet", "ScheduleExportSheet 执行失败", e)
                                 Toast.makeText(context, "导出异常: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                             } finally {
                                 isExporting = false
@@ -435,6 +437,7 @@ fun ScheduleExportSheet(
                                 context.startActivity(chooser)
                                 onDismiss()
                             } catch (e: Exception) {
+                                AppLog.warn("ScheduleExportSheet", "ScheduleExportSheet 执行失败", e)
                                 Toast.makeText(context, "调起分享失败: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                             } finally {
                                 isExporting = false

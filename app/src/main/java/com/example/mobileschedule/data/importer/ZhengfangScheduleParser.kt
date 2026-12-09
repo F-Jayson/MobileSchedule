@@ -7,6 +7,7 @@ import com.example.mobileschedule.data.model.ImportIssue
 import com.example.mobileschedule.data.model.ImportIssueCode
 import com.example.mobileschedule.data.model.ImportIssueStage
 import com.example.mobileschedule.data.model.ImportRequest
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -184,7 +185,8 @@ object ZhengfangScheduleParser {
         }
         return try {
             Json.parseToJsonElement(trimmed)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("ZhengfangScheduleParser", "parseJson 执行失败", error)
             fail(ZhengfangParseErrorCode.MALFORMED_JSON)
         }
     }

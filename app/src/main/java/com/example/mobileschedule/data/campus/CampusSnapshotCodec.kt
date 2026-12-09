@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import com.example.mobileschedule.data.diagnostics.AppLog
 
 object CampusSnapshotCodec {
     private val json = Json { prettyPrint = false }
@@ -58,7 +59,8 @@ object CampusSnapshotCodec {
     fun decode(text: String): CampusSnapshot {
         val root = try {
             json.parseToJsonElement(text).jsonObject
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("CampusSnapshotCodec", "decode 执行失败", error)
             throw CampusSnapshotFormatException("无法读取快照：不是有效的 JSON")
         }
         val version = root.int("formatVersion")

@@ -4,6 +4,7 @@ import com.example.mobileschedule.R
 import com.example.mobileschedule.data.preferences.WidgetCornerRadius
 import com.example.mobileschedule.data.preferences.WidgetCustomizationOptions
 import com.example.mobileschedule.data.preferences.WidgetTextColorMode
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlin.math.pow
 
 data class WidgetResolvedColors(
@@ -37,7 +38,8 @@ object WidgetThemeHelper {
                 }
                 else -> defaultColor
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("WidgetThemeHelper", "parseHexColor 执行失败", error)
             defaultColor
         }
     }

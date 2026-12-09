@@ -2,6 +2,7 @@ package com.example.mobileschedule.data.cloud
 
 import com.example.mobileschedule.data.model.SemesterImportPreview
 import com.example.mobileschedule.data.repository.ScheduleManagementService
+import com.example.mobileschedule.data.diagnostics.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -117,7 +118,8 @@ class WebDavSyncManager @Inject constructor(
             val root = Json.parseToJsonElement(jsonString).jsonObject
             val semesterObj = root["semester"]?.jsonObject
             semesterObj?.get("displayName")?.jsonPrimitive?.content ?: "课程表"
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.warn("WebDavSyncManager", "parseSemesterDisplayName 执行失败", error)
             "课程表"
         }
     }

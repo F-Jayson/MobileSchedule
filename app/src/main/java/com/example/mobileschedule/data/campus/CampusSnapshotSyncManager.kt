@@ -5,6 +5,7 @@ import com.example.mobileschedule.data.cloud.CloudAccountConfig
 import com.example.mobileschedule.data.cloud.CloudAccountStore
 import com.example.mobileschedule.data.cloud.CloudAuthUnauthorizedException
 import com.example.mobileschedule.data.cloud.RemoteCampusSnapshotManifest
+import com.example.mobileschedule.data.diagnostics.AppLog
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,6 +50,8 @@ class CampusSnapshotSyncManager @Inject constructor(
             // 公开接口理论上不会 401；若被网关拦截则退化成「未发布」，不破坏本地缓存。
             return CampusCloudSyncResult.NotPublished
         } catch (error: Exception) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            AppLog.warn("CampusSnapshotSyncManager", "syncFromCloud 执行失败", error)
             return CampusCloudSyncResult.Failed(describeFailure(error))
         }
 
@@ -66,6 +69,8 @@ class CampusSnapshotSyncManager @Inject constructor(
         } catch (error: CloudAuthUnauthorizedException) {
             return CampusCloudSyncResult.NotPublished
         } catch (error: Exception) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            AppLog.warn("CampusSnapshotSyncManager", "syncFromCloud 执行失败", error)
             return CampusCloudSyncResult.Failed(describeFailure(error))
         }
         if (rawJson.isNullOrBlank()) {
@@ -75,6 +80,8 @@ class CampusSnapshotSyncManager @Inject constructor(
         val imported = try {
             store.import(rawJson)
         } catch (error: Exception) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            AppLog.warn("CampusSnapshotSyncManager", "syncFromCloud 执行失败", error)
             return CampusCloudSyncResult.Failed(describeFailure(error))
         }
 

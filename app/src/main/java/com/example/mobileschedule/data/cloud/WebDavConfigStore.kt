@@ -6,6 +6,7 @@ import com.example.mobileschedule.data.security.KeystoreSecretCipher
 import com.example.mobileschedule.data.security.LocalTestSecretCipher
 import com.example.mobileschedule.data.security.SecretCipher
 import com.example.mobileschedule.data.security.SecretPrefsCodec
+import com.example.mobileschedule.data.diagnostics.AppLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -99,6 +100,7 @@ open class WebDavConfigStore private constructor(
                 }
             }
         } catch (e: Exception) {
+            AppLog.warn("WebDavConfigStore", "readPassword 执行失败", e)
             lastCredentialError = "无法解密已保存的 WebDAV 密码，请重新填写"
             ""
         }
