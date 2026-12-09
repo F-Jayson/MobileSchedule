@@ -23,6 +23,9 @@ interface ScheduleStoreState {
   clearError: () => void
 }
 
+/** 最近一次 refreshAll 的序号，用于丢弃过期响应 */
+let latestRefreshId = 0
+
 export const useScheduleStore = create<ScheduleStoreState>((set, get) => ({
   semesters: [],
   activeWeek: null,
@@ -37,6 +40,9 @@ export const useScheduleStore = create<ScheduleStoreState>((set, get) => ({
     const api = window.scheduleApi
     if (!api) return
     const targetWeek = requestedWeek !== undefined ? requestedWeek : get().selectedWeek
+    // 请求序号：切换周次会连续触发多次刷新，先发出的请求可能后返回；
+    // 只有最后一次请求的结果允许落库，否则界面会回退到旧周次的数据。
+    const requestId = ++latestRefreshId
     set({ loading: true, error: null })
     try {
       const [semesters, activeWeek, todaySchedule] = await Promise.all([
@@ -44,6 +50,7 @@ export const useScheduleStore = create<ScheduleStoreState>((set, get) => ({
         api.getActiveWeek(targetWeek),
         api.getTodaySchedule(),
       ])
+      if (requestId !== latestRefreshId) return
       set({
         semesters,
         activeWeek,
@@ -52,6 +59,7 @@ export const useScheduleStore = create<ScheduleStoreState>((set, get) => ({
         loading: false,
       })
     } catch (error) {
+      if (requestId !== latestRefreshId) return
       set({
         loading: false,
         error: error instanceof Error ? error.message : String(error),

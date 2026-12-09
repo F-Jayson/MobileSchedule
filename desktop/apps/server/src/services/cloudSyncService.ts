@@ -160,6 +160,22 @@ function assertSnapshotShape(semesters: SyncSemesterPayload[]): void {
         )
       }
     }
+    // 库级触发器会拒绝越界课程，这里提前给出可定位的错误，避免整份快照因单条脏数据被 SQLITE_CONSTRAINT 打断。
+    const totalWeeks = sem.totalWeeks ?? 0
+    for (const [index, item] of sem.arrangements.entries()) {
+      const label = `学期「${sem.displayName}」第 ${index + 1} 条课程「${item.name}」`
+      if (item.endSection < item.startSection) {
+        throw new CloudSyncPayloadError(`${label}的结束节次小于开始节次`)
+      }
+      if (item.startSection > sem.totalSections) {
+        throw new CloudSyncPayloadError(
+          `${label}的开始节次（${item.startSection}）超过学期总节数（${sem.totalSections}）`,
+        )
+      }
+      if (item.weeks.some((week) => week > totalWeeks)) {
+        throw new CloudSyncPayloadError(`${label}的周次超出学期总周数（${totalWeeks}）`)
+      }
+    }
   }
 
   if (totalRows > MAX_ROWS_PER_SNAPSHOT) {

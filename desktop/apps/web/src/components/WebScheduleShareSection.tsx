@@ -240,8 +240,11 @@ export function WebScheduleShareManagerCard() {
       {/* 生成表单 */}
       <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="mb-1 block text-[11px] text-slate-500">分享学期</label>
+          <label className="mb-1 block text-[11px] text-slate-500" htmlFor="share-semester">
+            分享学期
+          </label>
           <select
+            id="share-semester"
             value={semesterId}
             onChange={(e) => setSemesterId(Number(e.target.value))}
             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
@@ -255,8 +258,11 @@ export function WebScheduleShareManagerCard() {
           </select>
         </div>
         <div>
-          <label className="mb-1 block text-[11px] text-slate-500">备注（可选）</label>
+          <label className="mb-1 block text-[11px] text-slate-500" htmlFor="share-label">
+            备注（可选）
+          </label>
           <input
+            id="share-label"
             type="text"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
@@ -266,8 +272,11 @@ export function WebScheduleShareManagerCard() {
           />
         </div>
         <div>
-          <label className="mb-1 block text-[11px] text-slate-500">有效期</label>
+          <label className="mb-1 block text-[11px] text-slate-500" htmlFor="share-ttl">
+            有效期
+          </label>
           <select
+            id="share-ttl"
             value={ttlMinutes}
             onChange={(e) => setTtlMinutes(Number(e.target.value))}
             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
@@ -280,8 +289,11 @@ export function WebScheduleShareManagerCard() {
           </select>
         </div>
         <div>
-          <label className="mb-1 block text-[11px] text-slate-500">使用次数上限</label>
+          <label className="mb-1 block text-[11px] text-slate-500" htmlFor="share-max-uses">
+            使用次数上限
+          </label>
           <select
+            id="share-max-uses"
             value={maxUses === null ? 'UNLIMITED' : String(maxUses)}
             onChange={(e) => setMaxUses(e.target.value === 'UNLIMITED' ? null : Number(e.target.value))}
             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"

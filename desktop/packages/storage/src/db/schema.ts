@@ -1,4 +1,4 @@
-export const LATEST_SCHEMA_VERSION = 3
+export const LATEST_SCHEMA_VERSION = 4
 
 /** 迁移前必须先能读到版本号，因此单独抽出 schema_meta 的最小 DDL。 */
 export const SCHEMA_META_DDL = `
@@ -286,3 +286,48 @@ export const SCHEMA_COLUMN_SPECS: Record<string, SchemaColumnSpec[]> = {
     { name: 'created_at', ddl: 'INTEGER NOT NULL' },
   ],
 }
+
+/**
+ * v4：把业务不变式下沉到库级。
+ *
+ * 早期所有范围校验只存在于应用层：只要有一条写入路径漏掉校验（备份导入、云同步、测试辅助代码），
+ * 库里就会留下 `day_of_week = 9` 或 `end_section < start_section` 的课程，
+ * 渲染层只能 clamp，表现为课程被静默画到错误位置。SQLite 无法给已有表追加 CHECK，
+ * 因此用 BEFORE INSERT/UPDATE 触发器实现同等约束，并在升级时先把存量脏数据修到合法范围。
+ */
+export const SCHEMA_V4_DDL = `
+DROP TRIGGER IF EXISTS trg_courses_validate_insert;
+DROP TRIGGER IF EXISTS trg_courses_validate_update;
+DROP TRIGGER IF EXISTS trg_course_weeks_validate_insert;
+
+UPDATE courses SET day_of_week = 1 WHERE day_of_week < 1;
+UPDATE courses SET day_of_week = 7 WHERE day_of_week > 7;
+UPDATE courses SET start_section = 1 WHERE start_section < 1;
+UPDATE courses SET end_section = start_section WHERE end_section < start_section;
+DELETE FROM course_weeks WHERE week < 1 OR week > 60;
+
+CREATE TRIGGER IF NOT EXISTS trg_courses_validate_insert
+BEFORE INSERT ON courses
+WHEN NEW.day_of_week < 1 OR NEW.day_of_week > 7
+  OR NEW.start_section < 1
+  OR NEW.end_section < NEW.start_section
+BEGIN
+  SELECT RAISE(ABORT, '课程星期或节次不合法：星期必须在 1-7 之间，结束节次不得小于开始节次');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_courses_validate_update
+BEFORE UPDATE OF day_of_week, start_section, end_section ON courses
+WHEN NEW.day_of_week < 1 OR NEW.day_of_week > 7
+  OR NEW.start_section < 1
+  OR NEW.end_section < NEW.start_section
+BEGIN
+  SELECT RAISE(ABORT, '课程星期或节次不合法：星期必须在 1-7 之间，结束节次不得小于开始节次');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_course_weeks_validate_insert
+BEFORE INSERT ON course_weeks
+WHEN NEW.week < 1 OR NEW.week > 60
+BEGIN
+  SELECT RAISE(ABORT, '课程周次必须在 1-60 之间');
+END;
+`

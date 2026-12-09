@@ -16,6 +16,7 @@ import {
   SCHEMA_META_DDL,
   SCHEMA_V2_DDL,
   SCHEMA_V3_DDL,
+  SCHEMA_V4_DDL,
 } from './schema.js'
 
 export type SqliteEngine = 'better-sqlite3' | 'sql.js'
@@ -401,6 +402,13 @@ export class DesktopDatabase {
         up: () => {
           this.reconcileColumns()
           this.adapter.exec(SCHEMA_V3_DDL)
+        },
+      },
+      {
+        version: 4,
+        description: '业务不变式下沉：修正存量脏数据并安装星期/节次/周次校验触发器',
+        up: () => {
+          this.adapter.exec(SCHEMA_V4_DDL)
         },
       },
     ]

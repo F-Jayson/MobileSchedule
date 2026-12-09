@@ -169,7 +169,14 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
     setLastBusEvent,
     setErrorMessage,
   } = useAppStore()
-  const { semesters, activeWeek, refreshAll } = useScheduleStore()
+  const {
+    semesters,
+    activeWeek,
+    refreshAll,
+    loading: scheduleLoading,
+    error: scheduleError,
+    clearError: clearScheduleError,
+  } = useScheduleStore()
 
   const [authStatus, setAuthStatus] = useState<AuthSessionStatus | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -248,18 +255,26 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
   const loadAuthenticatedWorkspace = useCallback(async () => {
     const api = window.scheduleApi
     if (!api) return
-    const [info, health, meta] = await Promise.all([
+    // 三项独立请求用 allSettled 分开结算：任何一项失败都不应连带丢弃另外两项已取回的数据。
+    const [infoResult, healthResult, metaResult] = await Promise.allSettled([
       api.getBootstrap(),
       api.checkDatabaseHealth(),
-      webSyncApi.getMeta().catch(() => null),
-      refreshAll(null),
+      webSyncApi.getMeta(),
     ])
-    setBootstrap(info)
-    setDbHealth(health)
-    if (meta) {
-      setSyncMeta(meta)
-      lastRevisionRef.current = meta.revision
+    if (infoResult.status === 'fulfilled') {
+      setBootstrap(infoResult.value)
+    } else {
+      throw infoResult.reason
     }
+    if (healthResult.status === 'fulfilled') {
+      setDbHealth(healthResult.value)
+    }
+    if (metaResult.status === 'fulfilled') {
+      setSyncMeta(metaResult.value)
+      lastRevisionRef.current = metaResult.value.revision
+    }
+    // 课表刷新失败由 scheduleStore 自身记录错误，不阻塞壳层加载
+    await refreshAll(null)
     setErrorMessage(null)
   }, [refreshAll, setBootstrap, setDbHealth, setErrorMessage])
 
@@ -1156,6 +1171,25 @@ export function WebApp({ onCapabilityUpdate }: WebAppProps) {
           </div>
 
           <div className="flex items-center gap-3">
+            {scheduleLoading && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                同步课表…
+              </span>
+            )}
+            {scheduleError && (
+              <span className="inline-flex max-w-xs items-center gap-1 truncate rounded-lg bg-rose-50 px-2 py-1 text-[11px] text-rose-700 md:max-w-md dark:bg-rose-950/50 dark:text-rose-300">
+                课表加载失败：{scheduleError}
+                <button
+                  type="button"
+                  onClick={clearScheduleError}
+                  className="ml-1 rounded px-1 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/60"
+                  aria-label="关闭课表加载错误提示"
+                >
+                  ×
+                </button>
+              </span>
+            )}
             {errorMessage && (
               <span className="max-w-xs truncate text-xs text-rose-600 md:max-w-md dark:text-rose-400">
                 {errorMessage}

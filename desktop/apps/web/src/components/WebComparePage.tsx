@@ -59,6 +59,8 @@ export function WebComparePage() {
 
   // 我的限时比对密钥管理
   const [shareKeys, setShareKeys] = useState<ShareKeySummary[]>([])
+  const [keyListError, setKeyListError] = useState<string | null>(null)
+  const maxCompareWeek = Math.max(1, activeWeek?.semester.config?.totalWeeks ?? 25)
   const [justCreated, setJustCreated] = useState<ShareKeyCreated | null>(null)
   const [copiedKey, setCopiedKey] = useState(false)
   const [creatingKey, setCreatingKey] = useState(false)
@@ -79,8 +81,10 @@ export function WebComparePage() {
     try {
       const list = await webAccountApi.listShareKeys()
       setShareKeys(list)
-    } catch {
-      // ignore if unavailable
+      setKeyListError(null)
+    } catch (err) {
+      // 密钥列表加载失败不阻塞课表比对，但必须让用户看到原因，否则会误以为「没有任何密钥」。
+      setKeyListError(err instanceof Error ? err.message : String(err))
     }
   }, [])
 
@@ -305,21 +309,28 @@ export function WebComparePage() {
                         setExtraParticipants((prev) => prev.filter((item) => item.id !== p.id))
                       }
                       className="text-slate-400 hover:text-rose-500"
+                      aria-label={`移除比对对象 ${p.name}`}
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
                     </button>
                   )}
                 </span>
               ))}
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-500">对比周次</span>
+              <label className="text-slate-500" htmlFor="compare-week-input">
+                对比周次
+              </label>
               <input
+                id="compare-week-input"
                 type="number"
                 min={1}
-                max={activeWeek?.semester.config?.totalWeeks ?? 25}
+                max={maxCompareWeek}
                 value={week}
-                onChange={(e) => setWeek(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) =>
+                  setWeek(Math.min(maxCompareWeek, Math.max(1, Number(e.target.value) || 1)))
+                }
+                aria-label="对比周次"
                 className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center font-medium dark:border-slate-700 dark:bg-slate-800"
               />
             </div>
@@ -524,6 +535,11 @@ export function WebComparePage() {
       </div>
 
       {/* 已生成密钥列表与一键作废 */}
+      {keyListError && (
+        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
+          比对密钥列表加载失败：{keyListError}
+        </div>
+      )}
       {shareKeys.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="mb-3 flex items-center gap-2">

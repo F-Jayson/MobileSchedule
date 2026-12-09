@@ -4,6 +4,7 @@ import {
   formatWeekInterval,
   laneHorizontalStyle,
   layoutOverlappingIntervals,
+  type SectionTime,
 } from '@fjnu-schedule/core'
 import {
   Calendar,
@@ -44,6 +45,11 @@ interface ReadOnlyWeekGridProps {
   emptyMessage?: string
   toolbarRight?: React.ReactNode
   /**
+   * 该视图对应的作息时间表。班级/教室/前瞻课表来自校园档案，不一定与当前学期配置一致，
+   * 因此由调用方显式传入；不传时按福师大默认 12 节展示。
+   */
+  sectionTimes?: SectionTime[]
+  /**
    * 可选的本地视图隐藏记忆键。传入时按场景（班级/教室/前瞻条件）持久化到 localStorage，
    * 不传则隐藏状态仅保存在当前页面内存中。
    */
@@ -59,7 +65,6 @@ interface PositionedGridItem {
 
 const WEEKDAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const ROW_HEIGHT = 60
-const TOTAL_SECTIONS = 12
 
 /** 只读课表本地隐藏项存储前缀（与个人课表隐藏数据相互隔离） */
 const READ_ONLY_HIDDEN_STORAGE_PREFIX = 'fjnu-schedule-ro-hidden-v1'
@@ -99,9 +104,13 @@ function writeStoredHiddenIds(storageKey: string | undefined, ids: ReadonlySet<s
   }
 }
 
-function getSectionTimeRange(startSection: number, endSection: number): string {
-  const s = FJNU_DEFAULT_SECTION_TIMES.find((t) => t.section === startSection)
-  const e = FJNU_DEFAULT_SECTION_TIMES.find((t) => t.section === endSection)
+function getSectionTimeRange(
+  sectionTimes: readonly SectionTime[],
+  startSection: number,
+  endSection: number,
+): string {
+  const s = sectionTimes.find((t) => t.section === startSection)
+  const e = sectionTimes.find((t) => t.section === endSection)
   if (s && e) return `${s.start} - ${e.end}`
   return `第 ${startSection}-${endSection} 节`
 }
@@ -114,6 +123,7 @@ export function ReadOnlyWeekGrid({
   headerSubtitle,
   emptyMessage = '当前筛选周次暂无排课记录',
   toolbarRight,
+  sectionTimes,
   storageKey,
 }: ReadOnlyWeekGridProps) {
   const [selectedWeek, setSelectedWeek] = useState<number>(defaultWeek)
@@ -192,7 +202,20 @@ export function ReadOnlyWeekGrid({
     [visibleItems],
   )
   const days = showWeekend || hasWeekendItems ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5]
-  const sections = useMemo(() => Array.from({ length: TOTAL_SECTIONS }, (_, i) => i + 1), [])
+  const effectiveSectionTimes = useMemo(
+    () => (sectionTimes && sectionTimes.length > 0 ? sectionTimes : FJNU_DEFAULT_SECTION_TIMES),
+    [sectionTimes],
+  )
+  // 节次数取「作息表长度」与「数据中最大节次」的较大值：档案数据可能超出默认 12 节，
+  // 若按固定 12 节渲染，超出的课程会被静默裁切到最后一节而互相重叠。
+  const totalSections = useMemo(() => {
+    const maxFromItems = items.reduce((max, item) => Math.max(max, item.endSection), 0)
+    return Math.max(1, effectiveSectionTimes.length, maxFromItems)
+  }, [effectiveSectionTimes, items])
+  const sections = useMemo(
+    () => Array.from({ length: totalSections }, (_, i) => i + 1),
+    [totalSections],
+  )
   const totalHeight = sections.length * ROW_HEIGHT
 
   const visibleCount = useMemo(() => {
@@ -464,7 +487,7 @@ export function ReadOnlyWeekGrid({
         {/* 左侧节次时间轴 */}
         <div className="w-16 shrink-0 border-r border-slate-200 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/50">
           {sections.map((section) => {
-            const time = FJNU_DEFAULT_SECTION_TIMES.find((t) => t.section === section)
+            const time = effectiveSectionTimes.find((t) => t.section === section)
             return (
               <div
                 key={section}
@@ -510,10 +533,10 @@ export function ReadOnlyWeekGrid({
                 ))}
 
                 {positioned.map(({ item, isActive, lane, laneCount }) => {
-                  const clampedStart = Math.max(1, Math.min(TOTAL_SECTIONS, item.startSection))
+                  const clampedStart = Math.max(1, Math.min(totalSections, item.startSection))
                   const clampedEnd = Math.max(
                     clampedStart,
-                    Math.min(TOTAL_SECTIONS, item.endSection),
+                    Math.min(totalSections, item.endSection),
                   )
                   const top = (clampedStart - 1) * ROW_HEIGHT + 2
                   const height = (clampedEnd - clampedStart + 1) * ROW_HEIGHT - 4
@@ -634,7 +657,7 @@ export function ReadOnlyWeekGrid({
                 <span>
                   {WEEKDAY_NAMES[inspectItem.dayOfWeek]} 第 {inspectItem.startSection}-
                   {inspectItem.endSection} 节（
-                  {getSectionTimeRange(inspectItem.startSection, inspectItem.endSection)}）
+                  {getSectionTimeRange(effectiveSectionTimes, inspectItem.startSection, inspectItem.endSection)}）
                 </span>
               </div>
               <div className="flex items-center gap-2">

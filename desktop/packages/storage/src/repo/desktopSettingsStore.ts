@@ -46,11 +46,16 @@ export class DesktopSettingsStore {
   }
 
   updatePreferences(patch: Partial<DesktopPreferences>): DesktopPreferences {
-    const current = this.getPreferences()
-    const merged = DesktopPreferencesSchema.parse({ ...current, ...patch })
-    this.db.run('UPDATE app_settings SET preferences_json = ? WHERE id = 0', [
-      JSON.stringify(merged),
-    ])
+    // 读-改-写必须在同一事务内完成：主窗口与挂件/服务端可能同时写 preferences_json，
+    // 分开执行会让后写者基于过期快照覆盖前者刚写入的字段。
+    const merged = this.db.transaction(() => {
+      const current = this.getPreferences()
+      const next = DesktopPreferencesSchema.parse({ ...current, ...patch })
+      this.db.run('UPDATE app_settings SET preferences_json = ? WHERE id = 0', [
+        JSON.stringify(next),
+      ])
+      return next
+    })
     this.changeBus.emitChange('settings', null)
     return merged
   }

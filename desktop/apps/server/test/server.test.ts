@@ -2161,6 +2161,29 @@ describe('Schedule Fullstack Server', () => {
     const incompleteBody = (await incompleteRes.json()) as { error: string }
     expect(incompleteBody.error).toContain('totalSections')
 
+    // 越界课程在写库前被拒绝：库级触发器只能给出 SQLITE_CONSTRAINT，接口层要给出可定位的 422
+    const outOfRangeRes = await putSnapshot({
+      formatVersion: 1,
+      updatedBy: 'android',
+      baseRevision: acceptedMeta.revision,
+      semesters: [
+        {
+          displayName: '2026-2027 学年第 1 学期',
+          isActive: true,
+          firstWeekMonday: '2026-09-07',
+          totalWeeks: 20,
+          totalSections: 12,
+          sectionTimes: FJNU_DEFAULT_SECTION_TIMES,
+          arrangements: [
+            { name: '节次倒序', dayOfWeek: 1, startSection: 5, endSection: 2, weeks: [1] },
+          ],
+        },
+      ],
+    })
+    expect(outOfRangeRes.status).toBe(422)
+    const outOfRangeBody = (await outOfRangeRes.json()) as { error: string }
+    expect(outOfRangeBody.error).toContain('结束节次小于开始节次')
+
     // 未完成基础配置的学期（无作息）导出日历时给出明确错误，而不是返回空日历
     const noConfigRes = await putSnapshot({
       formatVersion: 1,

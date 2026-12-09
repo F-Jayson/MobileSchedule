@@ -114,6 +114,7 @@ export function WebAdminConsole({ user, onReturnToUser, onLoggedOut }: WebAdminC
   const [confirmingClear, setConfirmingClear] = useState<DatasetKey | null>(null)
   const [dragOverKey, setDragOverKey] = useState<DatasetKey | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [partialWarning, setPartialWarning] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   // ---- 多学期全校课表库：上传表单状态 ----
@@ -136,8 +137,20 @@ export function WebAdminConsole({ user, onReturnToUser, onLoggedOut }: WebAdminC
     try {
       const [nextStatus, nextManifest, logs] = await Promise.all([
         webAdminApi.getCampusStatus(),
-        webAdminApi.getCampusManifest().catch(() => null),
-        webAdminApi.listAuditLogs(50).catch(() => null),
+        // 档案清单与审计日志是附加信息：单独失败时保留上一份数据，并把原因显示出来，
+        // 不能让一次次要接口异常看起来像「管理台完全不可用」。
+        webAdminApi.getCampusManifest().catch((err: unknown) => {
+          setPartialWarning(
+            `档案清单加载失败：${err instanceof Error ? err.message : String(err)}`,
+          )
+          return null
+        }),
+        webAdminApi.listAuditLogs(50).catch((err: unknown) => {
+          setPartialWarning(
+            `审计日志加载失败：${err instanceof Error ? err.message : String(err)}`,
+          )
+          return null
+        }),
       ])
       setStatus(nextStatus)
       setManifest(nextManifest)
@@ -632,6 +645,20 @@ export function WebAdminConsole({ user, onReturnToUser, onLoggedOut }: WebAdminC
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{error}</span>
+            </div>
+          )}
+          {partialWarning && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="flex-1">{partialWarning}</span>
+              <button
+                type="button"
+                onClick={() => setPartialWarning(null)}
+                className="rounded px-1 text-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                aria-label="关闭部分数据加载失败提示"
+              >
+                ×
+              </button>
             </div>
           )}
           {notice && (
