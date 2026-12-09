@@ -114,10 +114,26 @@ export function validateSemesterConfig(draft: SemesterConfigDraft): RuleIssue[] 
   return issues
 }
 
+/** 课程名上限：与接口层 zod 校验（`ArrangementDraftSchema.name` ≤ 120）保持一致并留余量。 */
+export const MAX_ARRANGEMENT_NAME_LENGTH = 120
+/** 教师与地点上限，避免超长文本把周视图单元格撑坏或写爆本地库。 */
+export const MAX_ARRANGEMENT_TEXT_LENGTH = 80
+
 export function validateArrangement(config: SemesterConfig, draft: ArrangementDraft): RuleIssue[] {
   const issues: RuleIssue[] = []
-  if (draft.name.trim().length === 0) {
+  const name = draft.name.trim()
+  if (name.length === 0) {
     issues.push({ field: 'NAME', code: 'ARRANGEMENT_NAME_REQUIRED' })
+  } else if (name.length > MAX_ARRANGEMENT_NAME_LENGTH) {
+    issues.push({ field: 'NAME', code: 'ARRANGEMENT_NAME_TOO_LONG' })
+  }
+  const teacher = (draft.teacher ?? '').trim()
+  if (teacher.length > MAX_ARRANGEMENT_TEXT_LENGTH) {
+    issues.push({ field: 'TEACHER', code: 'TEACHER_TOO_LONG' })
+  }
+  const location = (draft.location ?? '').trim()
+  if (location.length > MAX_ARRANGEMENT_TEXT_LENGTH) {
+    issues.push({ field: 'LOCATION', code: 'LOCATION_TOO_LONG' })
   }
   if (!Number.isInteger(draft.dayOfWeek) || draft.dayOfWeek < 1 || draft.dayOfWeek > 7) {
     issues.push({ field: 'DAY_OF_WEEK', code: 'DAY_OUT_OF_RANGE' })
@@ -136,6 +152,9 @@ export function validateArrangement(config: SemesterConfig, draft: ArrangementDr
   }
   if (draft.weeks.some((w) => !Number.isInteger(w) || w < 1 || w > config.totalWeeks)) {
     issues.push({ field: 'WEEKS', code: 'WEEK_OUT_OF_RANGE' })
+  }
+  if (new Set(draft.weeks).size !== draft.weeks.length) {
+    issues.push({ field: 'WEEKS', code: 'WEEKS_DUPLICATED' })
   }
   return issues
 }

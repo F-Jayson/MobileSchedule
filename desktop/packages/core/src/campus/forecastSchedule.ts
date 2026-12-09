@@ -271,6 +271,21 @@ export function buildForecastSchedule(
   const normalizedMajor = normalizeMajorName(params.majorName, '')
   const collegeFilter = params.collegeName?.trim() || ''
 
+  // 空专业名会让下面的过滤退化成「专业名为空的历史班级」，从而凭空算出无关课程，直接按未找到处理。
+  if (normalizedMajor.length === 0) {
+    return {
+      targetGrade: params.targetGrade,
+      referenceGrade,
+      collegeName: collegeFilter || '全部学院',
+      majorName: '',
+      matchMode: 'NOT_FOUND',
+      referenceClasses: [],
+      selectedReferenceClassKey: null,
+      courses: [],
+      notice: '请先填写专业名称再生成前瞻课表，空专业无法匹配历史班级。',
+    }
+  }
+
   // 1. 精确同专业（优先同学院）匹配 referenceGrade 且有课的班级
   let matchedEntries: ClassTimetableEntry[] = archive.entries.filter((entry) => {
     if (entry.courseCount === 0) return false
@@ -354,8 +369,12 @@ export function buildForecastSchedule(
       continue
     }
     for (const candidate of parsed.candidates) {
+      // 合并键必须带上教师与地点：同一门课由不同教师在不同教室分别开课时是两条独立记录，
+      // 只按课程名与节次合并会把它们错误地压成一条。
       const dedupeKey = [
         candidate.draft.name,
+        candidate.draft.teacher ?? '',
+        candidate.draft.location ?? '',
         candidate.draft.dayOfWeek,
         candidate.draft.startSection,
         candidate.draft.endSection,

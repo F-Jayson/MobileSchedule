@@ -83,7 +83,10 @@ export function buildRoomScheduleIndex(archive: ParsedClassTimetableArchive): Ro
       const campus = entry.campus.trim() || '未分类校区'
       campusSet.add(campus)
 
-      let roomBucket = roomMap.get(roomName)
+      // 教室名在不同校区会重复（如两个校区都有「笃行1-101」），
+      // 只按 roomName 建索引会把两个校区的排课混进同一条记录，因此用「校区 + 教室名」作键。
+      const roomKey = `${campus}\u0000${roomName}`
+      let roomBucket = roomMap.get(roomKey)
       if (!roomBucket) {
         roomBucket = {
           roomName,
@@ -91,7 +94,7 @@ export function buildRoomScheduleIndex(archive: ParsedClassTimetableArchive): Ro
           building: inferBuildingFromRoomName(roomName),
           slotMap: new Map(),
         }
-        roomMap.set(roomName, roomBucket)
+        roomMap.set(roomKey, roomBucket)
       }
 
       const weeksKey = candidate.draft.weeks.join(',')
@@ -111,7 +114,7 @@ export function buildRoomScheduleIndex(archive: ParsedClassTimetableArchive): Ro
         }
       } else {
         roomBucket.slotMap.set(dedupeKey, {
-          id: `${roomName}:${roomBucket.slotMap.size + 1}`,
+          id: `${campus}/${roomName}:${roomBucket.slotMap.size + 1}`,
           roomName,
           campus: roomBucket.campus,
           courseName: candidate.draft.name,

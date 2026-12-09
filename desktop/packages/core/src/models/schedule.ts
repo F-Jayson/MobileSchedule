@@ -86,6 +86,8 @@ export type RuleField =
   | 'TOTAL_SECTIONS'
   | 'SECTION_TIMES'
   | 'NAME'
+  | 'TEACHER'
+  | 'LOCATION'
   | 'DAY_OF_WEEK'
   | 'SECTION_RANGE'
   | 'WEEKS'
@@ -102,9 +104,13 @@ export type RuleIssueCode =
   | 'TIME_RANGE_INVALID'
   | 'TIME_OVERLAP'
   | 'ARRANGEMENT_NAME_REQUIRED'
+  | 'ARRANGEMENT_NAME_TOO_LONG'
+  | 'TEACHER_TOO_LONG'
+  | 'LOCATION_TOO_LONG'
   | 'DAY_OUT_OF_RANGE'
   | 'SECTION_RANGE_INVALID'
   | 'WEEKS_REQUIRED'
+  | 'WEEKS_DUPLICATED'
   | 'WEEK_OUT_OF_RANGE'
 
 export interface RuleIssue {

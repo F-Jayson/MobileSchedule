@@ -24,27 +24,37 @@ const BackupOriginSchema = z.discriminatedUnion('type', [
   }),
 ])
 
+/** 单份备份允许的课程条数上限：防止误导入超大文件把主进程内存打满。 */
+export const MAX_BACKUP_ARRANGEMENTS = 5000
+
 const BackupArrangementSchema = z.object({
-  name: z.string().trim().min(1),
-  teacher: z.string().nullable().optional(),
-  location: z.string().nullable().optional(),
+  name: z.string().trim().min(1).max(160),
+  teacher: z.string().max(160).nullable().optional(),
+  location: z.string().max(160).nullable().optional(),
   dayOfWeek: z.number().int().min(1).max(7),
   startSection: z.number().int().min(1).max(99),
   endSection: z.number().int().min(1).max(99),
-  weeks: z.array(z.number().int().min(1).max(60)).min(1),
+  weeks: z
+    .array(z.number().int().min(1).max(60))
+    .min(1)
+    .max(60)
+    // 重复周次会让同一门课在周视图里叠两条，导入前直接拒绝。
+    .refine((weeks) => new Set(weeks).size === weeks.length, {
+      message: '周次不能重复',
+    }),
   origin: BackupOriginSchema.optional().default({ type: 'MANUAL' }),
 })
 
 export const SemesterBackupSnapshotSchema = z.object({
   formatVersion: z.literal(1),
   semester: z.object({
-    displayName: z.string().trim().min(1),
+    displayName: z.string().trim().min(1).max(120),
     firstWeekMonday: IsoDateSchema.optional(),
     totalWeeks: z.number().int().min(1).max(60).optional(),
     totalSections: z.number().int().min(1).max(99).optional(),
-    sectionTimes: z.array(BackupSectionTimeSchema).optional(),
+    sectionTimes: z.array(BackupSectionTimeSchema).max(99).optional(),
   }),
-  arrangements: z.array(BackupArrangementSchema),
+  arrangements: z.array(BackupArrangementSchema).max(MAX_BACKUP_ARRANGEMENTS),
 })
 
 export type SemesterBackupSnapshot = z.infer<typeof SemesterBackupSnapshotSchema>

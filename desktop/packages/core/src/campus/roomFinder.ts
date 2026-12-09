@@ -30,15 +30,29 @@ export type OccupancyCell = z.infer<typeof OccupancyCellSchema>
 /** 兼容紧凑字符串（"1:3:3,1:3:4,..."）与对象数组两种 occupancy 表达 */
 const OccupancyEntrySchema = z.union([z.string(), z.array(OccupancyCellSchema)])
 
-export const CampusSnapshotSchema = z.object({
-  formatVersion: z.number().int().default(1),
-  academicYear: z.string().optional().default(''),
-  term: z.number().int().optional().default(1),
-  verifiedWeeks: z.array(z.number().int()).optional().default([]),
-  verifiedSections: z.array(z.number().int()).optional().default([]),
-  rooms: z.array(CampusRoomSchema),
-  occupancy: z.record(z.string(), OccupancyEntrySchema).default({}),
-}).passthrough()
+/** 单份空教室快照允许的教室条数上限：防止异常档案把渲染与内存拖垮。 */
+export const MAX_CAMPUS_ROOMS = 20_000
+/** occupancy 键（按教室 id 索引）数量上限。 */
+export const MAX_CAMPUS_OCCUPANCY_KEYS = 40_000
+
+export const CampusSnapshotSchema = z
+  .object({
+    formatVersion: z.number().int().default(1),
+    academicYear: z.string().optional().default(''),
+    term: z.number().int().optional().default(1),
+    verifiedWeeks: z.array(z.number().int()).max(200).optional().default([]),
+    verifiedSections: z.array(z.number().int()).max(200).optional().default([]),
+    rooms: z.array(CampusRoomSchema).max(MAX_CAMPUS_ROOMS),
+    occupancy: z
+      .record(z.string(), OccupancyEntrySchema)
+      .refine((record) => Object.keys(record).length <= MAX_CAMPUS_OCCUPANCY_KEYS, {
+        message: `occupancy 条目过多，单份快照上限 ${MAX_CAMPUS_OCCUPANCY_KEYS} 条`,
+      })
+      .default({}),
+  })
+  // 保留未知字段：Android 端 CampusSnapshotCodec 会写入 sourceDigest / sourceFingerprints 等，
+  // 桌面端原样透传才能保证两端快照互通（见 campusViews.test.ts 的 lossless passthrough 用例）。
+  .passthrough()
 
 export type CampusRoom = z.infer<typeof CampusRoomSchema>
 export type CampusSnapshot = z.infer<typeof CampusSnapshotSchema>
