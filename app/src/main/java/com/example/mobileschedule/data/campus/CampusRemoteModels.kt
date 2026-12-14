@@ -73,6 +73,52 @@ data class CampusClassArchiveItem(
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" · ")
+
+    /**
+     * 列表项的业务唯一键：优先服务端班级主键，缺失时按「班级号 + 班级名」兜底。
+     *
+     * 注意：服务端档案里同一班级可能被重复登记（线上实测出现过 key 完全相同的两条），
+     * 因此该键**不保证在列表内唯一**，渲染时必须配合下标使用，详见 [CampusListKeys]。
+     */
+    val stableKey: String get() = key.ifBlank { classId + className }
+}
+
+/**
+ * Compose 列表（`LazyColumn` / `LazyRow`）安全键构造工具。
+ *
+ * Compose 要求同一次组合中的 key 全局唯一，否则直接抛
+ * `IllegalArgumentException: Key "xxx" was already used`。服务端数据无法保证业务键唯一
+ * （历史档案重复登记、同名教室跨校区等），因此所有由远端数据驱动的列表都必须在这里
+ * 生成带下标的 key。
+ */
+object CampusListKeys {
+
+    /** 给业务键追加列表下标，保证同一次组合中的 key 唯一且顺序稳定。 */
+    fun unique(businessKey: String, index: Int): String = "$businessKey#$index"
+
+    /**
+     * 按业务键稳定去重：保留首次出现的位置，同键重复时保留 [prefer] 更大的那条。
+     */
+    fun <T> dedupeBy(
+        items: List<T>,
+        keyOf: (T) -> String,
+        prefer: (T) -> Int = { 0 },
+    ): List<T> {
+        if (items.size <= 1) return items
+        val positions = HashMap<String, Int>(items.size)
+        val result = ArrayList<T>(items.size)
+        for (item in items) {
+            val key = keyOf(item)
+            val existingIndex = positions[key]
+            if (existingIndex == null) {
+                positions[key] = result.size
+                result.add(item)
+            } else if (prefer(item) > prefer(result[existingIndex])) {
+                result[existingIndex] = item
+            }
+        }
+        return result
+    }
 }
 
 /** `GET /api/v1/campus/school-schedule/{classKey}` 单个班级的全校课表。 */
@@ -131,6 +177,14 @@ data class CampusRoomSummary(
 ) {
     val subtitle: String
         get() = listOf(campus, building).filter { it.isNotBlank() }.joinToString(" · ")
+
+    /**
+     * 教室的业务唯一键：校区 + 教学楼 + 教室名。
+     *
+     * 不同校区可能存在同名教室，仅用教室名会冲突；该键同样不保证在列表内唯一，
+     * 渲染时必须配合下标使用，详见 [CampusListKeys]。
+     */
+    val stableKey: String get() = "$campus|$building|$roomName"
 }
 
 /** `GET /api/v1/campus/rooms/detail` 单间教室的完整排课占用。 */

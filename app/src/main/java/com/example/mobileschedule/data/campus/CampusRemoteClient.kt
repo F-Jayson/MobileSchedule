@@ -111,7 +111,13 @@ class CampusRemoteClient @Inject constructor(
             "limit" to limit.toString(),
         )
         val elements = getJsonElements("/api/v1/campus/class-archive/search$query", originOverride, extraFallbacks)
-        elements.map { it.toClassArchiveItem() }
+        // 服务端档案里同一班级可能被重复登记（线上实测同一条记录返回两次），
+        // 这里按业务键稳定去重，避免列表出现重复行以及下游的重复 key 崩溃。
+        CampusListKeys.dedupeBy(
+            items = elements.map { it.toClassArchiveItem() },
+            keyOf = { it.stableKey },
+            prefer = { it.courseCount },
+        )
     }
 
     /** `GET /api/v1/campus/school-schedule/{classKey}`：单个班级的全校课表。 */
@@ -172,7 +178,12 @@ class CampusRemoteClient @Inject constructor(
             "limit" to limit.toString(),
         )
         val elements = getJsonElements("/api/v1/campus/rooms$query", originOverride, extraFallbacks)
-        elements.map { it.toRoomSummary() }
+        // 同源去重：不同校区可能同名教室、服务端也可能重复登记同一间教室。
+        CampusListKeys.dedupeBy(
+            items = elements.map { it.toRoomSummary() },
+            keyOf = { it.stableKey },
+            prefer = { it.slotCount },
+        )
     }
 
     /** `GET /api/v1/campus/rooms/detail`：单间教室的完整排课占用。 */

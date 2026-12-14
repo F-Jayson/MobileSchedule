@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -41,6 +41,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.WindowInsets
 import com.example.mobileschedule.R
+import com.example.mobileschedule.data.campus.CampusListKeys
 import com.example.mobileschedule.data.campus.CampusQueryResult
 import com.example.mobileschedule.data.campus.RoomAvailability
 import com.example.mobileschedule.data.campus.RoomQueryHit
@@ -137,7 +138,11 @@ fun RoomFinderScreen(
                 val visible = result.matched.filter {
                     state.showOccupied || it.availability == RoomAvailability.FREE_IN_SNAPSHOT
                 }
-                items(visible, key = { "${it.availability}-${it.room.id}" }) { hit ->
+                // 同一间教室在快照里可能命中多次（多节占用展开），key 追加下标保证唯一。
+                itemsIndexed(
+                    items = visible,
+                    key = { index, hit -> CampusListKeys.unique("${hit.availability}-${hit.room.id}", index) },
+                ) { _, hit ->
                     RoomResultCard(hit, state)
                 }
             }

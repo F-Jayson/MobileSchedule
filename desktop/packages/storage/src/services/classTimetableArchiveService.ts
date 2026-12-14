@@ -807,6 +807,7 @@ export class ClassTimetableArchiveService {
     const limit = options.limit ?? 80
 
     const matched: ClassTimetableSummary[] = []
+    const matchedIndexByKey = new Map<string, number>()
     for (const entry of state.archive.entries) {
       if (onlyWithCourses && entry.courseCount === 0) continue
       if (college !== 'ALL' && entry.collegeName !== college) continue
@@ -820,7 +821,7 @@ export class ClassTimetableArchiveService {
           `${entry.className} ${entry.majorName} ${entry.collegeName} ${entry.gradeId} ${entry.campus}`.toLowerCase()
         if (!hay.includes(kw)) continue
       }
-      matched.push({
+      const summary: ClassTimetableSummary = {
         key: entry.key,
         classId: entry.classId,
         className: entry.className,
@@ -829,7 +830,17 @@ export class ClassTimetableArchiveService {
         majorName: entry.majorName,
         campus: entry.campus,
         courseCount: entry.courseCount,
-      })
+      }
+      const dedupeKey = entry.key || `${entry.classId}|${entry.className}`
+      const existingIndex = matchedIndexByKey.get(dedupeKey)
+      if (existingIndex !== undefined) {
+        if (entry.courseCount > matched[existingIndex]!.courseCount) {
+          matched[existingIndex] = summary
+        }
+        continue
+      }
+      matchedIndexByKey.set(dedupeKey, matched.length)
+      matched.push(summary)
       if (matched.length >= limit) break
     }
     return matched

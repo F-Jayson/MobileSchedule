@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.mobileschedule.R
+import com.example.mobileschedule.data.campus.CampusListKeys
 import com.example.mobileschedule.data.campus.CampusRoomSummary
 @Composable
 internal fun RoomScheduleTab(
@@ -132,7 +133,11 @@ internal fun RoomScheduleTab(
         if (!state.roomsLoading && state.rooms.isEmpty() && state.roomsError == null) {
             item { EmptyHint(stringResource(R.string.campus_room_tab_002)) }
         }
-        items(state.rooms, key = { "${it.campus}_${it.building}_${it.roomName}" }) { room ->
+        // key 追加下标：不同校区可能存在同名教室，服务端也未必保证业务键唯一。
+        itemsIndexed(
+            items = state.rooms,
+            key = { index, room -> CampusListKeys.unique(room.stableKey, index) },
+        ) { _, room ->
             RoomResultRow(room = room, onSelect = { onRoomSelected(room) })
         }
     }

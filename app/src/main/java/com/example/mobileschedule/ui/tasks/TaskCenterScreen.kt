@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -46,6 +46,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.example.mobileschedule.R
+import com.example.mobileschedule.data.campus.CampusListKeys
 import com.example.mobileschedule.data.model.CampusTask
 import com.example.mobileschedule.data.model.CourseTaskType
 import com.example.mobileschedule.data.model.RepoResult
@@ -316,7 +317,11 @@ fun TaskCenterScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 84.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(filteredItems, key = { "${it.isCampusTask}_${it.id}" }) { item ->
+                    // key 追加下标：个体任务与校园任务的 id 可能撞号，避免重复 key 崩溃。
+                    itemsIndexed(
+                        items = filteredItems,
+                        key = { index, item -> CampusListKeys.unique("${item.isCampusTask}_${item.id}", index) },
+                    ) { _, item ->
                         val deadline = Instant.ofEpochMilli(item.deadlineEpochMillis)
                             .atZone(ZoneId.systemDefault()).toLocalDateTime()
                         val isOverdue = !item.isCompleted && deadline.isBefore(now)

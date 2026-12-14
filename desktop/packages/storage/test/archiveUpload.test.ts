@@ -544,3 +544,75 @@ describe('多学期索引写入去重', () => {
     }
   })
 })
+
+describe('班级检索按 key 去重', () => {
+  it('档案中同一班级重复出现时，search 按 key 去重并保留课程数更高的条目', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'class-archive-search-dedupe-'))
+    try {
+      const service = new ClassTimetableArchiveService(dir)
+      const firstLine = JSON.stringify({
+        class_id: '1B49CCF227C5CA23E06302C14D3B203A',
+        class_name: '2024级网络空间安全1班',
+        grade_id: '2024',
+        college_name: '计算机与网络空间安全学院（软件学院）',
+        major_name: '网络空间安全',
+        campus: '旗山校区',
+        course_count: 1,
+        courses: [
+          {
+            title: '计算机网络',
+            teacher: '陈老师',
+            place: '计网楼203',
+            weekday: 1,
+            start_section: 1,
+            end_section: 2,
+            weeks: [1, 2, 3],
+          },
+        ],
+      })
+      const duplicateLine = JSON.stringify({
+        class_id: '1B49CCF227C5CA23E06302C14D3B203A',
+        class_name: '2024级网络空间安全1班',
+        grade_id: '2024',
+        college_name: '计算机与网络空间安全学院（软件学院）',
+        major_name: '网络空间安全',
+        campus: '旗山校区',
+        course_count: 2,
+        courses: [
+          {
+            title: '计算机网络',
+            teacher: '陈老师',
+            place: '计网楼203',
+            weekday: 1,
+            start_section: 1,
+            end_section: 2,
+            weeks: [1, 2, 3],
+          },
+          {
+            title: '密码学基础',
+            teacher: '王老师',
+            place: '计网楼301',
+            weekday: 3,
+            start_section: 3,
+            end_section: 4,
+            weeks: [1, 2, 3],
+          },
+        ],
+      })
+      service.upsertTermFromRawText(`${firstLine}\n${duplicateLine}\n`, {
+        sourceName: 'timetables-2026-1.jsonl',
+        setAsActive: true,
+      })
+
+      const results = service.search(
+        { college: '计算机与网络空间安全学院（软件学院）', onlyWithCourses: true, limit: 50 },
+        '2026-1',
+      )
+      expect(results).toHaveLength(1)
+      expect(results[0]?.className).toBe('2024级网络空间安全1班')
+      expect(results[0]?.courseCount).toBe(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

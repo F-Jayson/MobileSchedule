@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusClassArchiveItem
+import com.example.mobileschedule.data.campus.CampusListKeys
 @Composable
 internal fun SchoolScheduleTab(
     state: CampusSchedulesUiState,
@@ -83,7 +84,12 @@ internal fun SchoolScheduleTab(
         if (!state.classesLoading && state.classes.isEmpty() && state.classesError == null) {
             item { EmptyHint(state.classTotalHint.ifBlank { stringResource(R.string.campus_school_tab_009) }) }
         }
-        items(state.classes, key = { it.key.ifBlank { it.classId + it.className } }) { item ->
+        // key 必须全局唯一：服务端班级档案可能出现重复登记（key 相同），
+        // 因此业务键一律追加下标，避免 Compose 抛 "Key ... was already used" 闪退。
+        itemsIndexed(
+            items = state.classes,
+            key = { index, item -> CampusListKeys.unique(item.stableKey, index) },
+        ) { _, item ->
             ClassResultRow(item = item, onSelect = { onClassSelected(item) })
         }
     }
