@@ -1,7 +1,9 @@
 package com.example.mobileschedule.data.cloud
 
 import com.example.mobileschedule.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -13,16 +15,21 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class CloudAuthUnauthorizedException(message: String) : Exception(message)
 
@@ -42,6 +49,28 @@ private class RetryableCloudGatewayException(
     val statusCode: Int,
     message: String,
 ) : IOException(message)
+
+/** 粘滞路由快照：origin 与过期时间必须作为同一个不可变对象原子读写。 */
+private data class StickyRoute(
+    val origin: String,
+    val expiresAtMs: Long,
+)
+
+/**
+ * 与 [runCatching] 相同，但**不吞协程取消**。
+ *
+ * 协程被取消时 OkHttp / withContext 抛出的 [CancellationException] 若被 `runCatching`
+ * 捕获并转换成 `Result.failure`，取消信号就丢失了：调用方会当成普通失败继续跑，
+ * 快速退出页面时表现为「取消后仍在跑逻辑」。这里先重抛取消，再兜住真正错误。
+ */
+private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }
 
 data class MobileLoginResult(
     val token: String,
@@ -166,11 +195,13 @@ class CloudAccountClient @Inject constructor() {
     private val jsonParser = Json { ignoreUnknownKeys = true }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    /**
+     * 粘滞路由：最近一次成功响应的节点 + 其粘滞过期时间。
+     * origin 与 expiresAt 合成单个不可变值对象并用单一 `@Volatile` 引用发布，
+     * 避免并发读写读到「新 origin + 旧过期时间」的撕裂组合。
+     */
     @Volatile
-    private var stickyOrigin: String? = null
-
-    @Volatile
-    private var stickyExpiresAt: Long = 0L
+    private var stickyRoute: StickyRoute? = null
 
     fun validateServerOrigin(rawOrigin: String): String {
         val trimmed = rawOrigin.trim().trimEnd('/')
@@ -211,17 +242,18 @@ class CloudAccountClient @Inject constructor() {
             runCatching { validateServerOrigin(extra) }.getOrNull()?.let { baseList.add(it) }
         }
         val candidates = baseList.toList()
-        val currentSticky = stickyOrigin
-        if (currentSticky != null && nowMillis < stickyExpiresAt && currentSticky in candidates) {
-            return listOf(currentSticky) + candidates.filter { it != currentSticky }
+        val currentSticky = stickyRoute
+        if (currentSticky != null && nowMillis < currentSticky.expiresAtMs && currentSticky.origin in candidates) {
+            return listOf(currentSticky.origin) + candidates.filter { it != currentSticky.origin }
         }
         return candidates
     }
 
     fun clearStickyRoute() {
-        stickyOrigin = null
-        stickyExpiresAt = 0L
+        stickyRoute = null
     }
+
+    private fun stickyOriginOrNull(): String? = stickyRoute?.origin
 
     fun currentActiveOrigin(rawOrigin: String): String {
         val candidates = resolveCandidateOrigins(rawOrigin)
@@ -262,7 +294,7 @@ class CloudAccountClient @Inject constructor() {
         resolveReachableOriginFrom(candidates) ?: candidates.first()
     }
 
-    private fun resolveReachableOriginFrom(candidates: List<String>): String? {
+    private suspend fun resolveReachableOriginFrom(candidates: List<String>): String? {
         if (candidates.size <= 1) return candidates.firstOrNull()
         for (origin in candidates) {
             if (probeUrlOk("$origin/api/health")) {
@@ -272,7 +304,7 @@ class CloudAccountClient @Inject constructor() {
         return null
     }
 
-    private fun resolveBestAuthChannel(): String {
+    private suspend fun resolveBestAuthChannel(): String {
         val primaryDiscovery = "${CloudAccountConfig.DEFAULT_AUTH_ISSUER}/.well-known/openid-configuration"
         if (probeUrlOk(primaryDiscovery)) {
             return "primary"
@@ -284,20 +316,27 @@ class CloudAccountClient @Inject constructor() {
         return "primary"
     }
 
-    private fun probeUrlOk(url: String): Boolean {
+    /** 短超时探活：同样走可取消的 enqueue，3 秒超时不会把 IO 线程钉死。 */
+    private suspend fun probeUrlOk(url: String): Boolean {
         val req = Request.Builder()
             .url(url)
             .header("Cache-Control", "no-store")
             .get()
             .build()
-        return runCatching {
-            probeClient.newCall(req).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
+        return try {
+            executeSuspend(req, probeClient).use { it.isSuccessful }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            false
+        }
     }
 
     private fun rememberWorkingOrigin(origin: String) {
-        stickyOrigin = origin
-        stickyExpiresAt = System.currentTimeMillis() + STICKY_FALLBACK_TTL_MS
+        stickyRoute = StickyRoute(
+            origin = origin,
+            expiresAtMs = System.currentTimeMillis() + STICKY_FALLBACK_TTL_MS,
+        )
     }
 
     suspend fun exchangeMobileTicket(
@@ -306,7 +345,7 @@ class CloudAccountClient @Inject constructor() {
         codeVerifier: String,
         extraFallbacks: List<String> = emptyList(),
     ): Result<MobileLoginResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val body = buildJsonObject {
                 put("ticket", ticket)
                 put("codeVerifier", codeVerifier)
@@ -322,7 +361,7 @@ class CloudAccountClient @Inject constructor() {
     }
 
     suspend fun logout(rawOrigin: String, token: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val candidates = resolveCandidateOrigins(rawOrigin)
             for (origin in candidates) {
                 val req = Request.Builder()
@@ -330,7 +369,14 @@ class CloudAccountClient @Inject constructor() {
                     .header("Authorization", "Bearer $token")
                     .post("{}".toRequestBody(jsonMediaType))
                     .build()
-                val ok = runCatching { httpClient.newCall(req).execute().use { it.code < 500 } }.getOrDefault(false)
+                // 逐个节点尝试，任意节点返回非 5xx 即视为登出成功；协程取消时立即断开连接。
+                val ok = try {
+                    executeSuspend(req).use { it.code < 500 }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    false
+                }
                 if (ok) break
             }
         }
@@ -341,7 +387,7 @@ class CloudAccountClient @Inject constructor() {
         token: String,
         extraFallbacks: List<String> = emptyList(),
     ): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
                 Request.Builder()
                     .url("$origin/api/v1/sync/meta")
@@ -358,7 +404,7 @@ class CloudAccountClient @Inject constructor() {
         token: String,
         extraFallbacks: List<String> = emptyList(),
     ): Result<JsonObject> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
                 Request.Builder()
                     .url("$origin/api/v1/sync/snapshot")
@@ -376,7 +422,7 @@ class CloudAccountClient @Inject constructor() {
         baseRevision: Long? = null,
         extraFallbacks: List<String> = emptyList(),
     ): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val body = withBaseRevision(payloadJson, baseRevision)
             val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
                 Request.Builder()
@@ -400,7 +446,7 @@ class CloudAccountClient @Inject constructor() {
         syncMode: CloudSyncMode,
         extraFallbacks: List<String> = emptyList(),
     ): Result<CloudSyncMeta> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val body = buildJsonObject {
                 put("syncMode", syncMode.wireValue)
             }.toString()
@@ -424,7 +470,7 @@ class CloudAccountClient @Inject constructor() {
         label: String? = null,
         extraFallbacks: List<String> = emptyList(),
     ): Result<CreatedShareKeyResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val body = buildJsonObject {
                 if (!label.isNullOrBlank()) put("label", label.trim())
                 put("ttlMinutes", ttlMinutes)
@@ -455,7 +501,7 @@ class CloudAccountClient @Inject constructor() {
         shareKeyId: Long,
         extraFallbacks: List<String> = emptyList(),
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
                 Request.Builder()
                     .url("$origin/api/v1/share-keys/$shareKeyId")
@@ -472,7 +518,7 @@ class CloudAccountClient @Inject constructor() {
         key: String,
         extraFallbacks: List<String> = emptyList(),
     ): Result<RedeemedShareScheduleResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val body = buildJsonObject { put("key", key.trim()) }.toString()
             val root = executeJsonWithFailover(rawOrigin, extraFallbacks) { origin ->
                 Request.Builder()
@@ -480,11 +526,24 @@ class CloudAccountClient @Inject constructor() {
                     .post(body.toRequestBody(jsonMediaType))
                     .build()
             }
-            val ownerLabel = root["ownerLabel"]?.jsonPrimitive?.contentOrNull ?: "同学"
-            val semesterName = root["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val privacyMode = root["privacyMode"]?.jsonPrimitive?.contentOrNull ?: "BUSY_ONLY"
-            val slots = root["arrangements"]?.jsonArray.orEmpty().mapNotNull { elem ->
-                val obj = elem.jsonObject
+            parseRedeemedShareSchedule(root)
+        }
+    }
+
+    /**
+     * 解析比对密钥兑换结果。
+     *
+     * 元素级容错 + 外层中文报错：
+     * - 非对象元素（`null` / 字符串 / 数字）直接跳过，一条脏数据不能炸掉整个兑换；
+     * - 字段类型不符 / 结构被截断时统一抛清晰中文，不把序列化库的英文异常甩给 UI。
+     */
+    private fun parseRedeemedShareSchedule(root: JsonObject): RedeemedShareScheduleResult {
+        val ownerLabel = root["ownerLabel"]?.jsonPrimitive?.contentOrNull ?: "同学"
+        val semesterName = root["semesterName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val privacyMode = root["privacyMode"]?.jsonPrimitive?.contentOrNull ?: "BUSY_ONLY"
+        val slots = try {
+            root["arrangements"]?.jsonArray.orEmpty().mapNotNull { elem ->
+                val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
                 val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "已排课"
                 val day = obj["dayOfWeek"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
                 val start = obj["startSection"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
@@ -498,13 +557,17 @@ class CloudAccountClient @Inject constructor() {
                     null
                 }
             }
-            RedeemedShareScheduleResult(
-                ownerLabel = ownerLabel,
-                semesterName = semesterName,
-                privacyMode = privacyMode,
-                slots = slots,
-            )
+        } catch (e: IllegalArgumentException) {
+            throw IllegalStateException("服务器返回的比对结果无法识别（课程安排格式异常），请稍后重试")
+        } catch (e: kotlinx.serialization.SerializationException) {
+            throw IllegalStateException("服务器返回的比对结果无法识别（数据格式异常），请稍后重试")
         }
+        return RedeemedShareScheduleResult(
+            ownerLabel = ownerLabel,
+            semesterName = semesterName,
+            privacyMode = privacyMode,
+            slots = slots,
+        )
     }
 
     // ==================== 课表分享码（SC-XXXX-XXXX-XXXX） ====================
@@ -628,8 +691,10 @@ class CloudAccountClient @Inject constructor() {
                 .get()
                 .build()
         }
+        // 畸形 JSON（HTML 错误页 / 被截断的响应 / 网关占位内容）必须显式失败：
+        // 静默返回空列表会让用户误以为「自己没创建过分享码」。
         val array = runCatching { jsonParser.parseToJsonElement(root).jsonArray }.getOrNull()
-            ?: return@withContext ArrayList<ScheduleShareSummaryItem>()
+            ?: throw IllegalStateException("服务器返回了无效的分享码列表")
         array.mapNotNull { elem ->
             val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
             ScheduleShareSummaryItem(
@@ -708,7 +773,7 @@ class CloudAccountClient @Inject constructor() {
         )
     }
 
-    private fun executeJsonWithFailover(
+    private suspend fun executeJsonWithFailover(
         rawOrigin: String,
         extraFallbacks: List<String> = emptyList(),
         requestFactory: (origin: String) -> Request,
@@ -721,13 +786,18 @@ class CloudAccountClient @Inject constructor() {
                 if (index > 0) {
                     // 故障切换到备用线路成功后短暂粘滞，避免连续请求反复等待超时
                     rememberWorkingOrigin(origin)
-                } else if (origin == CloudAccountConfig.DEFAULT_SERVER_ORIGIN && stickyOrigin != null && stickyOrigin != origin) {
+                } else if (origin == CloudAccountConfig.DEFAULT_SERVER_ORIGIN &&
+                    stickyOriginOrNull() != null &&
+                    stickyOriginOrNull() != origin
+                ) {
                     clearStickyRoute()
                 }
                 return result
+            } catch (err: CancellationException) {
+                throw err
             } catch (err: IOException) {
                 lastRetryableError = err
-                if (stickyOrigin == origin) {
+                if (stickyOriginOrNull() == origin) {
                     clearStickyRoute()
                 }
             }
@@ -736,7 +806,7 @@ class CloudAccountClient @Inject constructor() {
     }
 
     /** 与 [executeJsonWithFailover] 相同的故障转移策略，但返回原始响应文本（用于快照等非对象 JSON）。 */
-    private fun executeTextWithFailover(
+    private suspend fun executeTextWithFailover(
         rawOrigin: String,
         extraFallbacks: List<String> = emptyList(),
         requestFactory: (origin: String) -> Request,
@@ -748,13 +818,18 @@ class CloudAccountClient @Inject constructor() {
                 val result = executeRawRequest(requestFactory(origin))
                 if (index > 0) {
                     rememberWorkingOrigin(origin)
-                } else if (origin == CloudAccountConfig.DEFAULT_SERVER_ORIGIN && stickyOrigin != null && stickyOrigin != origin) {
+                } else if (origin == CloudAccountConfig.DEFAULT_SERVER_ORIGIN &&
+                    stickyOriginOrNull() != null &&
+                    stickyOriginOrNull() != origin
+                ) {
                     clearStickyRoute()
                 }
                 return result
+            } catch (err: CancellationException) {
+                throw err
             } catch (err: IOException) {
                 lastRetryableError = err
-                if (stickyOrigin == origin) {
+                if (stickyOriginOrNull() == origin) {
                     clearStickyRoute()
                 }
             }
@@ -776,22 +851,32 @@ class CloudAccountClient @Inject constructor() {
         return merged.toString()
     }
 
-    private fun executeJsonRequest(request: Request): JsonObject {
+    private suspend fun executeJsonRequest(request: Request): JsonObject {
         val rawText = executeRawRequest(request)
         val parsed = runCatching { jsonParser.parseToJsonElement(rawText).jsonObject }.getOrNull()
         return parsed ?: throw IllegalStateException("服务器返回了无效的 JSON 响应")
     }
 
-    /** 执行请求并按状态码抛出统一的异常语义，返回成功响应的原始文本。 */
-    private fun executeRawRequest(request: Request): String {
-        httpClient.newCall(request).execute().use { response ->
-            val rawText = response.body?.string().orEmpty()
+    /**
+     * 执行请求并按状态码抛出统一的异常语义，返回成功响应的原始文本。
+     *
+     * 用 `enqueue` + `suspendCancellableCoroutine` 而不是阻塞式 `execute()`：
+     * 前者在协程取消时会 `call.cancel()`，用户离开页面即可真正断开连接；
+     * 阻塞式 `execute()` 只能等读超时（20s）结束，期间线程一直被占用。
+     *
+     * 响应体一律经过 [readBodyLimited] 的流式限长读取，避免异常 / 被劫持的服务器
+     * 返回超大响应把整段内容读进内存导致 OOM。
+     */
+    private suspend fun executeRawRequest(request: Request): String {
+        val response = executeSuspend(request, httpClient)
+        response.use { res ->
+            val rawText = readBodyLimited(res)
             val parsed = runCatching { jsonParser.parseToJsonElement(rawText).jsonObject }.getOrNull()
-            if (response.code == 401) {
+            if (res.code == 401) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull ?: "登录状态已失效，请重新登录"
                 throw CloudAuthUnauthorizedException(msg)
             }
-            if (response.code == 409) {
+            if (res.code == 409) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
                     ?: "云端课表已在其它设备更新，本次上传已取消，请刷新后重试"
                 val code = parsed?.get("code")?.jsonPrimitive?.contentOrNull
@@ -802,19 +887,62 @@ class CloudAccountClient @Inject constructor() {
                     ?.longOrNull ?: 0L
                 throw CloudSyncConflictException(msg, remoteRevision, code)
             }
-            if (response.code in RETRYABLE_GATEWAY_CODES) {
+            if (res.code in RETRYABLE_GATEWAY_CODES) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
-                    ?: "云端节点暂时不可用（HTTP ${response.code}）"
-                throw RetryableCloudGatewayException(response.code, msg)
+                    ?: "云端节点暂时不可用（HTTP ${res.code}）"
+                throw RetryableCloudGatewayException(res.code, msg)
             }
-            if (!response.isSuccessful) {
+            if (!res.isSuccessful) {
                 val msg = parsed?.get("error")?.jsonPrimitive?.contentOrNull
-                    ?: "云端请求失败（HTTP ${response.code}）"
+                    ?: "云端请求失败（HTTP ${res.code}）"
                 throw IllegalStateException(msg)
             }
             if (rawText.isBlank()) throw IllegalStateException("服务器返回了空响应")
             return rawText
         }
+    }
+
+    /**
+     * 可取消地执行一个请求并返回响应（调用方负责 `use { }` 关闭）。
+     *
+     * 协程取消时立刻 `call.cancel()`，不让读超时把线程钉死。
+     */
+    private suspend fun executeSuspend(
+        request: Request,
+        client: OkHttpClient = httpClient,
+    ): Response = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isCancelled) return
+                cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isCancelled) {
+                    response.close()
+                    return
+                }
+                cont.resume(response)
+            }
+        })
+    }
+
+    /**
+     * 读取响应体，超过 [MAX_RESPONSE_BYTES]（8 MB）立即中止。
+     *
+     * 服务端正常响应都在 2 MB 以内（最大的是完整校园快照）；不设上限时，
+     * 一个异常或被劫持的域名可以返回几百 MB 让 App OOM。
+     */
+    private fun readBodyLimited(res: Response): String {
+        val body = res.body ?: return ""
+        val source = body.source()
+        if (!source.request(MAX_RESPONSE_BYTES + 1L)) {
+            return source.readUtf8()
+        }
+        val limitMb = MAX_RESPONSE_BYTES / (1024 * 1024)
+        throw IllegalStateException("服务器返回的数据过大（超过 $limitMb MB），请稍后重试或联系管理员")
     }
 
     private fun parseLoginResult(root: JsonObject): MobileLoginResult {
@@ -846,6 +974,9 @@ class CloudAccountClient @Inject constructor() {
     companion object {
         private const val STICKY_FALLBACK_TTL_MS = 15L * 60L * 1000L
         private val RETRYABLE_GATEWAY_CODES = setOf(502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
+
+        /** 单个响应体的读取上限：8 MB（服务端正常响应均在 2 MB 以内）。 */
+        private const val MAX_RESPONSE_BYTES = 8L * 1024L * 1024L
 
         val EMPTY_CAMPUS_MANIFEST = RemoteCampusSnapshotManifest(
             loaded = false,

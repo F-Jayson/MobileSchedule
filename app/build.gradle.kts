@@ -1,4 +1,4 @@
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+import com.android.build.api.variant.impl.VariantOutputImpl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -14,13 +14,13 @@ val ciVersionName = (project.findProperty("appVersionName") as? String)
     ?.removePrefix("v")
     ?.removePrefix("V")
     ?.takeIf { it.isNotEmpty() }
-    ?: "1.9.0"
+    ?: "1.9.1"
 
 val ciVersionCode = (project.findProperty("appVersionCode") as? String)
     ?.trim()
     ?.toIntOrNull()
     ?.takeIf { it > 0 }
-    ?: 10900
+    ?: 10901
 
 val releaseKeystorePath = (project.findProperty("ANDROID_KEYSTORE_PATH") as? String)
     ?.trim()
@@ -41,6 +41,14 @@ val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank() &&
     !releaseKeystorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
+
+// 缺少正式签名密钥时，Release 打包默认直接失败（禁止静默回退 debug keystore）。
+// 只有显式传入 -PallowDebugReleaseSigning=true 或环境变量
+// ALLOW_DEBUG_RELEASE_SIGNING=true 才允许临时用 debug 签名。
+val allowDebugReleaseSigning = (project.findProperty("allowDebugReleaseSigning") as? String)
+    ?.trim()
+    ?.equals("true", ignoreCase = true) == true ||
+    System.getenv("ALLOW_DEBUG_RELEASE_SIGNING")?.trim()?.equals("true", ignoreCase = true) == true
 
 android {
     namespace = "com.example.mobileschedule"
@@ -72,10 +80,12 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKeystore -> signingConfigs.getByName("release")
+                // 显式放行时仍允许 debug 签名，仅用于本地 / CI 临时验证。
+                allowDebugReleaseSigning -> signingConfigs.getByName("debug")
+                // 否则保持未配置状态：下方 taskGraph 守卫会在真正执行 Release 打包时 fail-fast。
+                else -> null
             }
         }
     }
@@ -104,19 +114,46 @@ android {
     }
 }
 
-configure<com.android.build.gradle.AppExtension> {
-    applicationVariants.configureEach {
-        val appVersion = versionName
-        val buildTypeName = buildType.name
-        outputs.configureEach {
-            val output = this as BaseVariantOutputImpl
-            val abi = output.getFilter("ABI")
-            if (abi != null) {
-                output.outputFileName = "mobileschedule-v$appVersion-$abi-$buildTypeName.apk"
+androidComponents {
+    onVariants { variant ->
+        val appVersion = ciVersionName
+        val buildTypeName = variant.buildType ?: "release"
+        variant.outputs.forEach { output ->
+            // AGP 8.x 中 outputFileName 只存在于 VariantOutputImpl 上，
+            // 旧写法依赖已废弃的 AppExtension / applicationVariants，
+            // 这里改为在 onVariants 内做安全转换。
+            val impl = output as? VariantOutputImpl ?: return@forEach
+            val abi = output.filters
+                .firstOrNull { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            val fileName = if (abi != null) {
+                "mobileschedule-v$appVersion-$abi-$buildTypeName.apk"
             } else {
-                output.outputFileName = "mobileschedule-v$appVersion-universal-$buildTypeName.apk"
+                "mobileschedule-v$appVersion-universal-$buildTypeName.apk"
             }
+            impl.outputFileName.set(fileName)
         }
+    }
+}
+
+// P1-1：缺少正式签名密钥时禁止静默回退 debug keystore。
+// 只在真正的 Release 打包任务（assembleRelease / bundleRelease / packageRelease…）执行前 fail-fast，
+// assembleDebug / testDebugUnitTest / lintDebug 完全不受影响。
+gradle.taskGraph.whenReady {
+    if (hasReleaseKeystore || allowDebugReleaseSigning) return@whenReady
+    val releasePackagingTasks = allTasks.filter { task ->
+        val name = task.name
+        val isReleaseTask = name.contains("Release", ignoreCase = true)
+        val isPackaging = name.startsWith("assemble") ||
+            name.startsWith("bundle") ||
+            name.startsWith("package")
+        isReleaseTask && isPackaging
+    }
+    if (releasePackagingTasks.isNotEmpty()) {
+        throw GradleException(
+            "Release 构建缺少正式签名密钥配置（ANDROID_KEYSTORE_*）。" +
+                "如需临时使用 debug 签名测试，请显式传 -PallowDebugReleaseSigning=true",
+        )
     }
 }
 

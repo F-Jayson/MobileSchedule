@@ -24,7 +24,7 @@ class WebDavSyncManager @Inject constructor(
      * Verifies WebDAV server connectivity and ensures directory existence.
      */
     suspend fun testConnection(config: WebDavConfig = configStore.getConfig()): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             require(config.isConfigured) { "请先配置 WebDAV 服务器地址、用户名及密码" }
             client.testConnection(config).getOrThrow()
             client.ensureRemoteDir(config).getOrThrow()
@@ -39,7 +39,7 @@ class WebDavSyncManager @Inject constructor(
         semesterId: Long,
         config: WebDavConfig = configStore.getConfig(),
     ): Result<WebDavBackupItem> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             require(config.isConfigured) { "WebDAV 未配置，无法上传备份" }
 
             val jsonContent = scheduleManagementService.exportSemester(semesterId)
@@ -67,7 +67,7 @@ class WebDavSyncManager @Inject constructor(
     suspend fun listCloudBackups(
         config: WebDavConfig = configStore.getConfig(),
     ): Result<List<WebDavBackupItem>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             require(config.isConfigured) { "WebDAV 未配置" }
             val rawFiles = client.listFiles(config).getOrThrow()
 
@@ -82,9 +82,27 @@ class WebDavSyncManager @Inject constructor(
                         sizeBytes = file.contentLength,
                     )
                 }
-                .sortedByDescending { it.lastModifiedEpochMillis }
+                // 先按修改时间倒序；时间未知（缺失 getlastmodified，值为 0）时按文件名倒序兜底，
+                // 保证排序结果稳定，不会因为时间戳缺失而每次刷新顺序都变。
+                .sortedWith(
+                    compareByDescending<WebDavBackupItem> { it.lastModifiedEpochMillis }
+                        .thenByDescending { it.fileName },
+                )
         }
     }
+
+    /**
+     * 选择下载 / 删除的目标：
+     * - `item.fileUrl` 是由 PROPFIND 的 `href` 解析得到的绝对地址，只有与配置的
+     *   [WebDavConfig.serverUrl] 严格同源时才使用（避免把 Basic 凭据发往第三方域名）；
+     * - 否则回退到按配置重新拼装的安全编码路径（[WebDavConfig.resolveFileUrl]）。
+     */
+    private fun resolveItemTarget(item: WebDavBackupItem, config: WebDavConfig): String =
+        item.fileUrl.takeIf { url ->
+            url.isNotBlank() &&
+                (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) &&
+                config.isSameOriginAsConfig(url)
+        } ?: config.resolveFileUrl(item.fileName)
 
     /**
      * Downloads a remote backup JSON and prepares a [SemesterImportPreview] using existing validation logic.
@@ -93,9 +111,9 @@ class WebDavSyncManager @Inject constructor(
         item: WebDavBackupItem,
         config: WebDavConfig = configStore.getConfig(),
     ): Result<SemesterImportPreview> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             require(config.isConfigured) { "WebDAV 未配置" }
-            val jsonString = client.downloadFile(config, item.fileName).getOrThrow()
+            val jsonString = client.downloadFile(config, resolveItemTarget(item, config)).getOrThrow()
             scheduleManagementService.importSemesterFromJson(jsonString).getOrThrow()
         }
     }
@@ -107,9 +125,9 @@ class WebDavSyncManager @Inject constructor(
         item: WebDavBackupItem,
         config: WebDavConfig = configStore.getConfig(),
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             require(config.isConfigured) { "WebDAV 未配置" }
-            client.deleteFile(config, item.fileName).getOrThrow()
+            client.deleteFile(config, resolveItemTarget(item, config)).getOrThrow()
         }
     }
 
@@ -146,3 +164,18 @@ class WebDavSyncManager @Inject constructor(
         const val BACKUP_PREFIX = "backup_semester_"
     }
 }
+
+/**
+ * 与 [runCatching] 相同，但**不吞协程取消**。
+ *
+ * 取消时 `withContext` / OkHttp 抛出的 [kotlinx.coroutines.CancellationException]
+ * 若被转成 `Result.failure`，调用方会把它当成普通失败继续处理，取消就失效了。
+ */
+private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }

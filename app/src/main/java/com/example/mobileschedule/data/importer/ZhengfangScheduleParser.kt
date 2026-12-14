@@ -43,7 +43,15 @@ data class ZhengfangParseDiagnostic(
     val code: ZhengfangParseErrorCode,
     val sourceIndex: Int? = null,
     val field: String? = null,
-)
+) {
+    /**
+     * 传输给 [ImportIssue.detail] 的安全细节串：只包含错误码与字段名，
+     * 例如 `MISSING_REQUIRED_FIELD:kcmc`；字段缺失时为 `MISSING_REQUIRED_FIELD`。
+     *
+     * 两者都是编译期常量式的枚举名 / 字段标识，不携带任何原始响应文本值。
+     */
+    fun detailText(): String = field?.takeIf { it.isNotBlank() }?.let { "${code.name}:$it" } ?: code.name
+}
 
 /** A source-level failure has no import preview. Row failures are returned as diagnostics instead. */
 class ZhengfangParseException(val diagnostic: ZhengfangParseDiagnostic) :
@@ -88,7 +96,8 @@ object ZhengfangScheduleParser {
     fun parseNormalizedApiResult(rawJson: String, context: ZhengfangParseContext): ParsedZhengfangSchedule {
         val root = parseJson(rawJson) as? JsonObject
             ?: fail(ZhengfangParseErrorCode.NON_SCHEDULE_RESPONSE)
-        when ((root["code"] as? JsonPrimitive)?.intOrNull) {
+        // 兼容字符串型状态码：适配器有时把 code / count 序列化成 "1000" 而不是 1000。
+        when (root.primitiveIntOrNull("code")) {
             1006 -> fail(ZhengfangParseErrorCode.LOGIN_REQUIRED)
             1005 -> fail(ZhengfangParseErrorCode.EMPTY_SCHEDULE)
             1000 -> Unit
@@ -96,7 +105,7 @@ object ZhengfangScheduleParser {
         }
         val data = root["data"] as? JsonObject
             ?: fail(ZhengfangParseErrorCode.NON_SCHEDULE_RESPONSE)
-        val count = (data["count"] as? JsonPrimitive)?.intOrNull
+        val count = data.primitiveIntOrNull("count")
             ?: fail(ZhengfangParseErrorCode.NON_SCHEDULE_RESPONSE)
         if (count < 0) fail(ZhengfangParseErrorCode.NON_SCHEDULE_RESPONSE)
         val extra = data["extra_courses"] as? JsonArray
@@ -170,7 +179,14 @@ object ZhengfangScheduleParser {
                 context.targetSemesterId, "fjnu", context.sourceId, context.sourceTermId,
                 context.sourceTermLabel, observed, context.reportedSourceTotalCount, candidates,
                 diagnostics.mapNotNull { diagnostic -> diagnostic.sourceIndex?.let { index ->
-                    ImportIssue(ImportIssueStage.PARSE, ImportIssueCode.INVALID_ARRANGEMENT, index)
+                    ImportIssue(
+                        stage = ImportIssueStage.PARSE,
+                        code = ImportIssueCode.INVALID_ARRANGEMENT,
+                        sourceIndex = index,
+                        // 只透传错误码与字段名（形如 "MISSING_REQUIRED_FIELD:kcmc"），
+                        // 绝不包含原始响应文本值或个人数据。
+                        detail = diagnostic.detailText(),
+                    )
                 } }, context.completeness,
             ), candidates.size, diagnostics,
         )
@@ -202,6 +218,15 @@ object ZhengfangScheduleParser {
             ?: fail(ZhengfangParseErrorCode.MISSING_REQUIRED_FIELD, index, key)
     }
 
+    /**
+     * 读取文本字段。
+     *
+     * 注意：这里**必须**保持「只接受字符串字面量」的强契约——
+     * `ZhengfangScheduleBoundaryTest.wrongOptionalFieldTypeIsAVisibleRowErrorRatherThanMissingWarning`
+     * 明确要求 `xm:7`（数字型文本字段）报 [ZhengfangParseErrorCode.INVALID_FIELD_TYPE]
+     * 而不是退化成「教师缺失」告警。因此本轮只放宽字符串型状态码 / 计数
+     * （见 [primitiveIntOrNull]），文本字段的严格类型校验保持不变。
+     */
     private fun JsonObject.optionalText(key: String, index: Int): String? {
         val value = this[key] ?: return null
         if (value == JsonNull) return null
@@ -216,6 +241,14 @@ object ZhengfangScheduleParser {
         if (value == JsonNull) fail(ZhengfangParseErrorCode.MISSING_REQUIRED_FIELD, index, key)
         return (value as? JsonPrimitive)?.intOrNull
             ?: fail(ZhengfangParseErrorCode.INVALID_FIELD_TYPE, index, key)
+    }
+
+    /** 宽容读取整数型字段：同时接受 `1000` 与 `"1000"` 两种 JSON 表示。 */
+    private fun JsonObject.primitiveIntOrNull(key: String): Int? {
+        val value = this[key] ?: return null
+        if (value == JsonNull) return null
+        val primitive = value as? JsonPrimitive ?: return null
+        return primitive.intOrNull ?: primitive.contentOrNull?.trim()?.toIntOrNull()
     }
 
     private fun JsonObject.requiredIntList(key: String, index: Int): List<Int> {

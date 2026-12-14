@@ -41,6 +41,45 @@ import {
 
 export type { ClassArchiveLoadInfo, ClassArchiveTermSummary, ClassArchiveTermsOverview }
 
+/** 业务错误码白名单：服务端统一错误出口据此映射 `code`（不透出内部 `err.name`）。 */
+export type ArchiveServiceErrorCode =
+  | 'ARCHIVE_NOT_LOADED'
+  | 'TERM_NOT_FOUND'
+  | 'INVALID_TERM_KEY'
+  | 'FORECAST_REFERENCE_NOT_FOUND'
+  | 'FORECAST_TARGET_UNAVAILABLE'
+  | 'PAYLOAD_TOO_LARGE'
+
+/**
+ * 面向用户的业务错误：自带 `statusCode` 与 `code`，服务端错误出口可直接映射为
+ * 404 / 422 等 4xx 响应并保留中文可读提示（生产环境不会被替换成「服务器内部错误」）。
+ *
+ * 继承 `Error`，因此既有的 `instanceof Error` / `toThrow(/…/)` 断言全部保持兼容。
+ */
+export class ArchiveServiceError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+    readonly code: ArchiveServiceErrorCode,
+  ) {
+    super(message)
+    this.name = 'ArchiveServiceError'
+  }
+}
+
+/** 未找到某个学期的全校课表档案（404） */
+function termNotFoundError(message: string, code: ArchiveServiceErrorCode = 'TERM_NOT_FOUND') {
+  return new ArchiveServiceError(message, 404, code)
+}
+
+/** 参数/数据状态不满足推算前置条件（422） */
+function unprocessableError(
+  message: string,
+  code: ArchiveServiceErrorCode = 'FORECAST_TARGET_UNAVAILABLE',
+) {
+  return new ArchiveServiceError(message, 422, code)
+}
+
 interface ArchiveMeta {
   originalPath: string
   sourceName: string
@@ -576,8 +615,9 @@ export class ClassTimetableArchiveService {
     const rawTermKey = options?.termKey?.trim()
     const explicitKey = rawTermKey ? sanitizeTermKeyInput(rawTermKey) : null
     if (rawTermKey && !explicitKey) {
-      throw new Error(
+      throw unprocessableError(
         `学期标识「${rawTermKey}」格式不正确，请使用形如 2026-1 或 2026-2027-1 的写法`,
+        'INVALID_TERM_KEY',
       )
     }
     const keyParsed = parseArchiveTermKey(explicitKey ?? '')
@@ -638,10 +678,13 @@ export class ClassTimetableArchiveService {
   setActiveTerm(termKey: string): ClassArchiveTermsOverview {
     const normalized = sanitizeTermKeyInput(termKey)
     if (!normalized) {
-      throw new Error(`学期标识「${termKey}」格式不正确，请使用形如 2026-1 的写法`)
+      throw unprocessableError(
+        `学期标识「${termKey}」格式不正确，请使用形如 2026-1 的写法`,
+        'INVALID_TERM_KEY',
+      )
     }
     if (!this.terms.has(normalized)) {
-      throw new Error(`未找到学期「${termKey}」的全校课表档案，请先上传该学期课表`)
+      throw termNotFoundError(`未找到学期「${termKey}」的全校课表档案，请先上传该学期课表`)
     }
     this.activeTermKey = normalized
     this.cacheVersion += 1
@@ -653,10 +696,13 @@ export class ClassTimetableArchiveService {
   deleteTerm(termKey: string): ClassArchiveTermsOverview {
     const normalized = sanitizeTermKeyInput(termKey)
     if (!normalized) {
-      throw new Error(`学期标识「${termKey}」格式不正确，请使用形如 2026-1 的写法`)
+      throw unprocessableError(
+        `学期标识「${termKey}」格式不正确，请使用形如 2026-1 的写法`,
+        'INVALID_TERM_KEY',
+      )
     }
     if (!this.terms.has(normalized)) {
-      throw new Error(`未找到学期「${termKey}」的全校课表档案`)
+      throw termNotFoundError(`未找到学期「${termKey}」的全校课表档案`)
     }
     this.terms.delete(normalized)
     const dataPath = this.termDataPath(normalized)
@@ -711,8 +757,10 @@ export class ClassTimetableArchiveService {
     const size = statSync(filePath).size
     if (size > MAX_CLASS_JSONL_BYTES) {
       const sizeMb = (size / (1024 * 1024)).toFixed(1)
-      throw new Error(
+      throw new ArchiveServiceError(
         `课表文件过大（约 ${sizeMb} MB），单文件上限 ${MAX_CLASS_JSONL_BYTES / (1024 * 1024)} MB，请按学院或年级拆分后再导入`,
+        413,
+        'PAYLOAD_TOO_LARGE',
       )
     }
     return readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')
@@ -1085,19 +1133,23 @@ export class ClassTimetableArchiveService {
     if (referenceTermKey) {
       archive = this.getEffectiveForecastArchive(referenceTermKey)
       if (!archive) {
-        throw new Error(`未找到参考学期「${referenceTermKey}」的全校课表档案，请先上传该学期课表`)
+        throw termNotFoundError(
+          `未找到参考学期「${referenceTermKey}」的全校课表档案，请先上传该学期课表`,
+          'FORECAST_REFERENCE_NOT_FOUND',
+        )
       }
     } else if (targetTermKey) {
       const target = this.resolveForecastTarget(targetTermKey)
       if (!target) {
-        throw new Error(
+        throw unprocessableError(
           `未找到目标学期「${targetTermKey}」可用的历史同季节参考学期，请先上传对应季节的历届全校课表`,
         )
       }
       archive = this.getEffectiveForecastArchive(target.defaultReferenceTermKey)
       if (!archive) {
-        throw new Error(
+        throw termNotFoundError(
           `未找到目标学期「${targetTermKey}」默认参考学期「${target.defaultReferenceTermKey}」的全校课表档案`,
+          'FORECAST_REFERENCE_NOT_FOUND',
         )
       }
       if (gradeDelta === undefined) gradeDelta = target.defaultGradeDelta
@@ -1106,7 +1158,25 @@ export class ClassTimetableArchiveService {
     }
 
     if (!archive) {
-      throw new Error('请先加载全校课表 JSONL 档案或选择历史学期参考档案')
+      throw new ArchiveServiceError(
+        '请先加载全校课表 JSONL 档案或选择历史学期参考档案',
+        404,
+        'ARCHIVE_NOT_LOADED',
+      )
+    }
+    // 年级（届次）必须是可识别的四位年份，否则无法定位历史参考班级。
+    if (
+      !Number.isInteger(params.targetGrade) ||
+      params.targetGrade < 2000 ||
+      params.targetGrade > 2099
+    ) {
+      throw unprocessableError(
+        `不支持的年级「${String(params.targetGrade)}」，请填写形如 2024 的四位入学年份`,
+        'FORECAST_TARGET_UNAVAILABLE',
+      )
+    }
+    if (gradeDelta !== undefined && !Number.isInteger(gradeDelta)) {
+      throw unprocessableError('届次差必须为整数', 'FORECAST_TARGET_UNAVAILABLE')
     }
     return buildForecastSchedule(archive, {
       collegeName: params.collegeName,

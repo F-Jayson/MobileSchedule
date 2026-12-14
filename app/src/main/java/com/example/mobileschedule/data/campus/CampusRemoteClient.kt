@@ -1,5 +1,6 @@
 package com.example.mobileschedule.data.campus
 
+import com.example.mobileschedule.BuildConfig
 import com.example.mobileschedule.data.cloud.CloudAccountConfig
 import com.example.mobileschedule.data.cloud.CloudAccountStore
 import java.io.IOException
@@ -37,8 +38,26 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /**
  * 校园课表远端错误：网络不可达、节点不可用、服务端返回异常或数据格式错误时统一抛出。
  * message 一律是可读的中文提示，UI 可直接展示。
+ *
+ * [retryable] 标记该错误是否值得换备用节点重试：
+ * - `false`（默认）：404 / 401 / 403 等业务语义错误，换节点也不会变，必须立即失败，
+ *   否则备用节点的超时会把真正的错误原因覆盖掉；
+ * - `true`：408 / 429 / 5xx 等节点级 / 网关级错误，可以继续尝试备用节点。
  */
-class CampusRemoteException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class CampusRemoteException(
+    message: String,
+    cause: Throwable? = null,
+    val retryable: Boolean = false,
+) : Exception(message, cause)
+
+/**
+ * 粘滞路由快照：origin 与过期时间必须是同一个不可变对象，
+ * 否则并发读写可能读到「新 origin + 旧过期时间」这种撕裂组合。
+ */
+private data class StickyRoute(
+    val origin: String,
+    val expiresAtMs: Long,
+)
 
 /**
  * 管理员后台统一发布的校园课表公开只读客户端。
@@ -70,12 +89,14 @@ class CampusRemoteClient @Inject constructor(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    /** 最近一次成功响应的节点，短时间粘滞以避免连续请求反复等待主节点超时。 */
+    /**
+     * 最近一次成功响应的节点 + 其粘滞过期时间，短时间粘滞以避免连续请求反复等待主节点超时。
+     *
+     * origin 与 expiresAt 合成单个不可变值对象并用单一 `@Volatile` 引用发布，
+     * 保证读取方看到的一定是自洽的一组值（不会出现 origin 已更新而过期时间还是旧的）。
+     */
     @Volatile
-    private var stickyOrigin: String? = null
-
-    @Volatile
-    private var stickyExpiresAt: Long = 0L
+    private var stickyRoute: StickyRoute? = null
 
     // ---------------------------------------------------------------- 9 个公开只读接口
 
@@ -279,7 +300,8 @@ class CampusRemoteClient @Inject constructor(
      * 解析有序候选节点：
      * 1. 主域名 `https://kb.fjayson.com` 优先，失败后切备用 `https://cdn-kb.fjayson.com`；
      * 2. 若配置的就是备用域名，则先试备用域名再由主域名兜底；
-     * 3. 允许 HTTPS 自定义域名，以及测试 / 本地调试用的 `http://127.0.0.1`、`http://localhost`；
+     * 3. 允许 HTTPS 自定义域名；明文 `http://127.0.0.1`、`http://localhost`、`http://10.0.2.2`
+     *    仅在 `BuildConfig.DEBUG` 构建放行，Release 正式包一律要求 HTTPS；
      * 4. 最近 15 分钟内已切换到备用节点时，优先复用该节点，避免连续请求反复超时。
      */
     fun resolveCandidateOrigins(
@@ -304,15 +326,21 @@ class CampusRemoteClient @Inject constructor(
             runCatching { normalizeOrigin(extra) }.getOrNull()?.let { ordered.add(it) }
         }
         val candidates = ordered.toList()
-        val sticky = stickyOrigin
-        return if (sticky != null && nowMillis < stickyExpiresAt && sticky in candidates) {
-            listOf(sticky) + candidates.filter { it != sticky }
+        val sticky = stickyRoute
+        return if (sticky != null && nowMillis < sticky.expiresAtMs && sticky.origin in candidates) {
+            listOf(sticky.origin) + candidates.filter { it != sticky.origin }
         } else {
             candidates
         }
     }
 
-    /** 校验并规范化域名：只允许 HTTPS，或本地调试 / 单元测试用的回环 HTTP 地址。 */
+    /**
+     * 校验并规范化域名：只允许 HTTPS。
+     *
+     * 唯一例外是明文 `http://` 回环 / 模拟器地址，且**仅 Debug 构建**放行
+     * （与 [com.example.mobileschedule.data.cloud.CloudAccountClient.validateServerOrigin] 保持一致）：
+     * Release 正式包一律强制 HTTPS，避免中间人篡改校园课表数据。
+     */
     fun normalizeOrigin(rawOrigin: String): String {
         val trimmed = rawOrigin.trim().trimEnd('/')
         if (trimmed.isBlank()) throw CampusRemoteException("校园课表服务地址为空，请检查账号设置中的服务器域名")
@@ -322,17 +350,21 @@ class CampusRemoteClient @Inject constructor(
             ?: throw CampusRemoteException("校园课表服务地址缺少协议：$trimmed")
         val host = uri.host?.lowercase()
             ?: throw CampusRemoteException("校园课表服务地址缺少域名：$trimmed")
-        val isLoopback = host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "10.0.2.2"
-        if (scheme != "https" && !(isLoopback && scheme == "http")) {
+        if (scheme != "https" && !(isLocalDebugHost(host) && scheme == "http")) {
             throw CampusRemoteException("校园课表服务必须使用 HTTPS 地址：$trimmed")
         }
         return trimmed
     }
 
+    /** 明文回环地址只在 Debug 构建放行，Release 构建永远返回 false。 */
+    private fun isLocalDebugHost(host: String): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host == "10.0.2.2"
+    }
+
     /** 清除故障转移粘滞状态（例如用户手动切换了服务器域名）。 */
     fun clearStickyRoute() {
-        stickyOrigin = null
-        stickyExpiresAt = 0L
+        stickyRoute = null
     }
 
     // ---------------------------------------------------------------- 内部 HTTP 执行
@@ -391,21 +423,27 @@ class CampusRemoteClient @Inject constructor(
             currentCoroutineContext().ensureActive()
             try {
                 val element = parseJson(executeRaw(requestFactory(origin)))
-                if (element == null) throw CampusRemoteException("校园课表服务返回了无效的 JSON 数据")
+                if (element == null) {
+                    // 解析失败通常是 CDN 返回了截断 / 错误页，换个节点仍可能成功。
+                    throw CampusRemoteException("校园课表服务返回了无效的 JSON 数据", retryable = true)
+                }
                 if (index > 0) rememberWorkingOrigin(origin)
                 return element
             } catch (err: CampusRemoteException) {
+                // 业务语义错误（404 未发布 / 401 / 403 等）换节点也不会改变结果：
+                // 立即原样抛出，避免备用节点的连接超时把真正的原因覆盖成「网络不可达」。
+                if (!err.retryable) throw err
                 lastError = err
             } catch (err: IOException) {
-                lastError = CampusRemoteException("无法连接校园课表服务，请检查网络后重试", err)
+                // 连接 / 读写失败属于节点级问题，可以继续尝试备用节点。
+                lastError = CampusRemoteException("无法连接校园课表服务，请检查网络后重试", err, retryable = true)
             }
         }
-        throw lastError ?: CampusRemoteException("校园课表服务暂时不可用，请稍后重试")
+        throw lastError ?: CampusRemoteException("校园课表服务暂时不可用，请稍后重试", retryable = true)
     }
 
     private fun rememberWorkingOrigin(origin: String) {
-        stickyOrigin = origin
-        stickyExpiresAt = System.currentTimeMillis() + STICKY_TTL_MS
+        stickyRoute = StickyRoute(origin = origin, expiresAtMs = System.currentTimeMillis() + STICKY_TTL_MS)
     }
 
     private fun parseJson(rawText: String): JsonElement? {
@@ -443,33 +481,48 @@ class CampusRemoteClient @Inject constructor(
         })
     }
 
-    /** 解析响应体；体积超过 [MAX_RESPONSE_BYTES] 时直接失败，避免整段内容读进内存。 */
+    /** 解析响应体；体积超过 [MAX_RESPONSE_BYTES]（8 MB）时直接失败，避免整段内容读进内存。 */
     private fun buildRawResult(res: Response): String {
         val rawText = readBodyLimited(res)
         val errorMessage = runCatching {
             jsonParser.parseToJsonElement(rawText).jsonObject["error"]?.jsonPrimitive?.contentOrNull
         }.getOrNull()
         if (res.code in RETRYABLE_GATEWAY_CODES) {
-            // 交给上层继续尝试备用节点
+            // 网关类错误：交给上层继续尝试备用节点
             throw IOException("校园课表节点暂时不可用（HTTP ${res.code}）")
         }
         if (!res.isSuccessful) {
             val fallback = when (res.code) {
                 404 -> "管理员尚未发布该项校园课表数据（HTTP 404）"
                 401, 403 -> "校园课表接口未开放访问（HTTP ${res.code}）"
+                408 -> "校园课表请求超时（HTTP 408），请稍后重试"
+                429 -> "校园课表服务请求过于频繁（HTTP 429），请稍后重试"
                 in 500..599 -> "校园课表服务异常（HTTP ${res.code}），请稍后重试"
                 else -> "校园课表请求失败（HTTP ${res.code}）"
             }
-            throw CampusRemoteException(errorMessage?.takeIf { it.isNotBlank() } ?: fallback)
+            throw CampusRemoteException(
+                message = errorMessage?.takeIf { it.isNotBlank() } ?: fallback,
+                retryable = isRetryableStatusCode(res.code),
+            )
         }
         if (rawText.isBlank()) {
-            throw CampusRemoteException("校园课表服务返回了空响应，请稍后重试")
+            throw CampusRemoteException("校园课表服务返回了空响应，请稍后重试", retryable = true)
         }
         return rawText
     }
 
     /**
-     * 读取响应体，超过 [MAX_RESPONSE_BYTES] 立即中止。
+     * 状态码是否值得换备用节点重试。
+     *
+     * 只有节点级 / 限流 / 网关级错误才有意义（408 / 429 / 5xx 以及 CDN 自定义 52x）；
+     * 404 未发布、401 / 403 权限、以及其余 4xx 业务错误换节点也不会变，
+     * 必须视为终态，否则备用节点的连接超时会覆盖掉真正的原因。
+     */
+    private fun isRetryableStatusCode(code: Int): Boolean =
+        code == 408 || code == 429 || code in 500..599 || code in RETRYABLE_GATEWAY_CODES
+
+    /**
+     * 读取响应体，超过 [MAX_RESPONSE_BYTES]（8 MB）立即中止。
      *
      * 只读接口的最大响应是全校空教室快照，正常在 2 MB 以内；不设上限时，
      * 一个异常或被劫持的域名可以返回几百 MB 让 App OOM。
@@ -636,7 +689,7 @@ class CampusRemoteClient @Inject constructor(
     companion object {
         private const val STICKY_TTL_MS = 15L * 60L * 1000L
 
-        /** 单个响应体的读取上限：全校空教室快照正常不超过 2 MB。 */
+        /** 单个响应体的读取上限：8 MB（全校空教室快照正常不超过 2 MB，留足冗余仍可挡住异常超大响应）。 */
         private const val MAX_RESPONSE_BYTES = 8L * 1024L * 1024L
         private val RETRYABLE_GATEWAY_CODES = setOf(502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
     }

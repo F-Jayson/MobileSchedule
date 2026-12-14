@@ -10,15 +10,22 @@
 
 # 2. kotlinx.serialization：保留 @Serializable 类的伴生序列化器，
 #    避免 JSON 解析在压缩后因序列化器被裁掉而抛 SerializationException。
-# 生成器产出的序列化器整体保留：仅保留 descriptor 不足以覆盖嵌套类型。
+#    生成器产出的序列化器整体保留：仅保留 descriptor 不足以覆盖嵌套类型。
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault
+
 -keep class **$$serializer {
     *;
 }
 -keepclasseswithmembers class * {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.example.mobileschedule.data.model.** {
+# 覆盖整个 app 包（含 ui / data / campus 等所有 @Serializable 模型），
+# 之前只限于 data.model 子包，其他模块新增的 @Serializable 类会漏掉。
+-keep,includedescriptorclasses class com.example.mobileschedule.** {
     *** Companion;
+}
+-keepclasseswithmembers class com.example.mobileschedule.** {
+    kotlinx.serialization.KSerializer serializer(...);
 }
 
 # 3. 反射与可选依赖：OkHttp/Okio 在部分平台会引用未打包的可选类，

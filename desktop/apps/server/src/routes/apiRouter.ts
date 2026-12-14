@@ -47,6 +47,13 @@ import type { UserWorkspace, UserWorkspaceManager } from '../services/userWorksp
 declare global {
   namespace Express {
     interface Request {
+      /**
+       * 当前请求的登录用户。
+       *
+       * 注意：这是一个**懒加载 getter**（见 createApiRouter 中的初始化中间件），
+       * 只有真正被读取时才查询一次会话库，并在本次请求内缓存结果。
+       * 公开只读接口（`/campus/*`）不读取该字段，因此不会触发同步 SQLite 查询。
+       */
       authUser?: AuthUser | null
     }
   }
@@ -199,9 +206,129 @@ export class HttpError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** 可选的对外错误类别（白名单形态，如 `SYNC_REVISION_CONFLICT`） */
+    public readonly code?: string,
   ) {
     super(message)
+    this.name = 'HttpError'
   }
+}
+
+export interface ErrorResponsePayload {
+  status: number
+  error: string
+  code: string
+}
+
+/**
+ * 统一错误映射（供 apiRouter 与 app 全局错误出口共用，保证两层语义完全一致）。
+ *
+ * 分类优先级（从具体到一般）：
+ * 1. `ZodError` → 400 `VALIDATION_ERROR`（含首条 issue 的字段路径）；
+ * 2. body-parser `entity.too.large` / 413 → 413 `PAYLOAD_TOO_LARGE`；
+ * 3. body-parser `entity.parse.failed` → 400 `INVALID_JSON`；
+ * 4. `HttpError` → 其 `status` 与可读中文 `message`；
+ * 5. 其它带合法 4xx `status`/`statusCode` 的业务错误（如存储层 `ArchiveServiceError`）
+ *    → 对应 4xx 且**保留**业务可读提示（生产环境同样不替换为通用 500 文案）；
+ * 6. SQLite 约束失败 → 422/409 `CONSTRAINT_VIOLATION`；
+ * 7. 其余未知异常 → 500 `INTERNAL_ERROR`（非生产环境透出原始消息便于联调）。
+ *
+ * `code` 始终取自白名单：`HttpError.code`、固定类别常量或 `HTTP_<status>`，
+ * 绝不直接把内部 `err.name` 透出。
+ */
+export function mapErrorToHttpResponse(
+  err: unknown,
+  options: { nodeEnv: string; maxUploadMb: number },
+): ErrorResponsePayload {
+  if (err instanceof ZodError) {
+    const first = err.issues[0]
+    const fieldPath = first ? first.path.filter((seg) => String(seg).length > 0).join('.') : ''
+    return {
+      status: 400,
+      error: `参数校验失败（${fieldPath || 'body'}）：${first?.message ?? '参数格式不正确'}`,
+      code: 'VALIDATION_ERROR',
+    }
+  }
+
+  const statusBearing = typeof err === 'object' && err !== null ? (err as StatusBearingError) : null
+  const errorType = typeof statusBearing?.type === 'string' ? statusBearing.type : ''
+  const clientStatus = readClientErrorStatus(err)
+
+  if (errorType === 'entity.too.large' || clientStatus === 413) {
+    return {
+      status: 413,
+      error: `上传内容过大：单次请求上限 ${options.maxUploadMb} MB，请压缩或拆分后再上传`,
+      code: 'PAYLOAD_TOO_LARGE',
+    }
+  }
+  if (errorType === 'entity.parse.failed') {
+    return {
+      status: 400,
+      error: '请求体不是合法的 JSON，请检查字段格式（如多余逗号、未闭合的引号）后重试',
+      code: 'INVALID_JSON',
+    }
+  }
+
+  if (err instanceof HttpError) {
+    return {
+      status: err.status,
+      error: err.message,
+      code: readBusinessCode(err) ?? `HTTP_${err.status}`,
+    }
+  }
+
+  if (clientStatus !== null) {
+    const message = err instanceof Error && err.message ? err.message : '请求未被接受，请检查后重试'
+    return {
+      status: clientStatus,
+      error: message,
+      code: readBusinessCode(err) ?? `HTTP_${clientStatus}`,
+    }
+  }
+
+  const constraint = describeConstraintViolation(err)
+  if (constraint) {
+    return { status: constraint.status, error: constraint.message, code: 'CONSTRAINT_VIOLATION' }
+  }
+
+  const isErrorObj = err instanceof Error
+  return {
+    status: 500,
+    error:
+      isErrorObj && options.nodeEnv !== 'production'
+        ? err.message || '请求处理失败'
+        : '服务器内部错误，请稍后重试',
+    code: 'INTERNAL_ERROR',
+  }
+}
+
+/** 带 4xx 语义的业务错误（`HttpError` / 存储层 `ArchiveServiceError` / body-parser 错误） */
+interface StatusBearingError {
+  status?: unknown
+  statusCode?: unknown
+  code?: unknown
+  type?: unknown
+}
+
+/** 读取错误对象上合法的 4xx 状态码；500+ 与非法值一律返回 null（按未知异常处理） */
+function readClientErrorStatus(err: unknown): number | null {
+  if (typeof err !== 'object' || err === null) return null
+  const candidate = err as StatusBearingError
+  for (const raw of [candidate.status, candidate.statusCode]) {
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 400 && raw <= 499) {
+      return raw
+    }
+    // body-parser 的 `status` 一定是数字；这里不解析字符串，避免畸形输入干扰分类。
+  }
+  return null
+}
+
+/** 业务错误自带的 `code`：只接受全大写标识符形态，其余（如内部堆栈名）丢弃 */
+function readBusinessCode(err: unknown): string | null {
+  if (typeof err !== 'object' || err === null) return null
+  const raw = (err as StatusBearingError).code
+  if (typeof raw !== 'string' || !/^[A-Z][A-Z0-9_]{2,63}$/.test(raw)) return null
+  return raw
 }
 
 export function createApiRouter(options: {
@@ -230,10 +357,60 @@ export function createApiRouter(options: {
   // 前瞻课表计算是纯 CPU 重活且无需登录，按 IP 限流避免被匿名请求打满
   const forecastRateLimiter = createSlidingRateLimiter(20, 5 * 60 * 1000)
 
+  /**
+   * 上传文本的显式字符上限（P2-17）。
+   *
+   * express 的 `limit: '<N>mb'` 校验的是**整个请求体字节数**，一旦超限只会抛
+   * `entity.too.large`，客户端拿不到「哪个字段超标」。因此在 Zod 层补一道与
+   * `maxUploadMb` 对齐的显式 `.max()`：UTF-8 下每个字符至少占 1 字节，
+   * 超长的字符串必然先在这里被拦下并给出字段级中文提示。
+   */
+  const maxUploadChars = Math.max(1024, Math.floor(config.maxUploadMb * 1024 * 1024))
+  const uploadTooLongMessage = `内容超出单次上传上限（${config.maxUploadMb} MB），请压缩或拆分后再上传`
+
+  /** 管理员上传：空教室快照 / 课表备份等 JSON 字符串载荷 */
+  const RawUploadJsonSchema = z
+    .string()
+    .min(2, '内容不能为空')
+    .max(maxUploadChars, uploadTooLongMessage)
+  /** 管理员上传：全校课表 JSONL 文本载荷 */
+  const RawUploadTextSchema = z
+    .string()
+    .min(2, '内容不能为空')
+    .max(maxUploadChars, uploadTooLongMessage)
+
+
+  // 会话解析采用**懒加载 + 单请求缓存**（P2-16）：
+  // 公开只读接口（/campus/terms、/campus/manifest、/campus/snapshot、/campus/class-archive/*、
+  // /campus/rooms/*、/campus/forecast/* …）完全不需要用户态，不应为每个请求都执行一次
+  // 同步 SQLite 会话查询。因此这里把 `authUser` 定义为 getter：首次读取才查库，
+  // 之后命中本次请求内的闭包缓存；`/auth/me` 与所有 requireAuth/requireAdmin 路由
+  // 读取方式不变，行为与原先「每个请求都查一次」完全一致（同一 token → 同一结果）。
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    const token = extractRequestToken(req, cookieNames.sessionCookie)
-    req.authUser = token ? authDb.findUserBySessionToken(token) : null
+    let resolved = false
+    let cachedUser: AuthUser | null = null
+    let cachedToken: string | null | undefined
+    Object.defineProperty(req, 'authUser', {
+      configurable: true,
+      enumerable: true,
+      get(): AuthUser | null {
+        const token = extractRequestToken(req, cookieNames.sessionCookie)
+        if (resolved && cachedToken === token) {
+          return cachedUser
+        }
+        cachedToken = token
+        cachedUser = token ? authDb.findUserBySessionToken(token) : null
+        resolved = true
+        return cachedUser
+      },
+      set(value: AuthUser | null | undefined) {
+        // 兼容既有赋值点（如测试或未来中间件直接写入用户态）
+        cachedUser = value ?? null
+        cachedToken = undefined
+        resolved = true
+      },
+    })
     next()
   })
 
@@ -449,7 +626,7 @@ export function createApiRouter(options: {
 
   router.post('/campus/snapshot', requireAdmin, (req, res) => {
     const parsed = z
-      .object({ rawJson: z.string().min(2), sourceName: z.string().max(180).optional() })
+      .object({ rawJson: RawUploadJsonSchema, sourceName: z.string().max(180).optional() })
       .parse(req.body)
     const saved: CampusSnapshot = campusSnapshotStore.saveRawJson(parsed.rawJson)
     recordCampusAudit(req, {
@@ -474,7 +651,7 @@ export function createApiRouter(options: {
   router.post('/campus/class-archive', requireAdmin, (req, res) => {
     const { rawText, sourceName } = z
       .object({
-        rawText: z.string().min(2),
+        rawText: RawUploadTextSchema,
         sourceName: z.string().max(180).optional(),
       })
       .parse(req.body)
@@ -493,7 +670,7 @@ export function createApiRouter(options: {
   router.post('/campus/forecast/reference', requireAdmin, (req, res) => {
     const { rawText, sourceName } = z
       .object({
-        rawText: z.string().min(2),
+        rawText: RawUploadTextSchema,
         sourceName: z.string().max(180).optional(),
       })
       .parse(req.body)
@@ -526,7 +703,7 @@ export function createApiRouter(options: {
   router.post('/admin/campus/class-archive', requireAdmin, (req, res) => {
     const { rawText, sourceName } = z
       .object({
-        rawText: z.string().min(2),
+        rawText: RawUploadTextSchema,
         sourceName: z.string().max(180).optional(),
       })
       .parse(req.body)
@@ -553,7 +730,7 @@ export function createApiRouter(options: {
 
   router.post('/admin/campus/snapshot', requireAdmin, (req, res) => {
     const parsed = z
-      .object({ rawJson: z.string().min(2), sourceName: z.string().max(180).optional() })
+      .object({ rawJson: RawUploadJsonSchema, sourceName: z.string().max(180).optional() })
       .parse(req.body)
     const saved = campusSnapshotStore.saveRawJson(parsed.rawJson)
     recordCampusAudit(req, {
@@ -578,7 +755,7 @@ export function createApiRouter(options: {
   router.post('/admin/campus/forecast-reference', requireAdmin, (req, res) => {
     const { rawText, sourceName } = z
       .object({
-        rawText: z.string().min(2),
+        rawText: RawUploadTextSchema,
         sourceName: z.string().max(180).optional(),
       })
       .parse(req.body)
@@ -607,7 +784,7 @@ export function createApiRouter(options: {
   router.post('/admin/campus/terms', requireAdmin, (req, res) => {
     const parsed = z
       .object({
-        rawText: z.string().min(2),
+        rawText: RawUploadTextSchema,
         sourceName: z.string().max(180).optional(),
         yearStart: z.number().int().min(1900).max(2098).optional(),
         term: z.union([z.literal(1), z.literal(2)]).optional(),
@@ -1393,7 +1570,7 @@ export function createApiRouter(options: {
     const ws = await getUserWorkspace(req)
     const input = z
       .object({
-        rawJson: z.string().min(2),
+        rawJson: RawUploadJsonSchema,
         activate: z.boolean().optional(),
       })
       .parse(req.body)
@@ -1425,7 +1602,7 @@ export function createApiRouter(options: {
     const input = z
       .object({
         semesterId: PositiveIdSchema,
-        rawJson: z.string().min(2),
+        rawJson: RawUploadJsonSchema,
         term: ZhengfangTermSchema.optional(),
       })
       .parse(req.body)
@@ -1522,34 +1699,17 @@ export function createApiRouter(options: {
     res.json({ ok: true })
   })
 
-  // 统一 JSON 错误处理
+  // 统一 JSON 错误处理：与 app 全局错误出口共用同一套分类映射，
+  // 保证 /api/v1 与 /api/auth、静态资源等路径的错误语义完全一致。
   router.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof HttpError) {
-      res.status(err.status).json({ error: err.message })
-      return
+    const mapped = mapErrorToHttpResponse(err, {
+      nodeEnv: config.nodeEnv,
+      maxUploadMb: config.maxUploadMb,
+    })
+    if (mapped.status >= 500) {
+      console.error('[api] 未处理的请求异常', err)
     }
-    const explicitStatus = (err as { status?: unknown }).status
-    if (typeof explicitStatus === 'number' && explicitStatus >= 400 && explicitStatus < 600) {
-      res.status(explicitStatus).json({ error: err instanceof Error ? err.message : '请求失败' })
-      return
-    }
-    const constraint = describeConstraintViolation(err)
-    if (constraint) {
-      res.status(constraint.status).json({ error: constraint.message, code: 'CONSTRAINT_VIOLATION' })
-      return
-    }
-    if (err instanceof ZodError) {
-      const first = err.issues[0]
-      res.status(400).json({
-        error: first ? `参数校验失败（${first.path.join('.') || 'body'}）：${first.message}` : '参数校验失败',
-      })
-      return
-    }
-    if (err instanceof Error) {
-      res.status(400).json({ error: err.message })
-      return
-    }
-    res.status(500).json({ error: '服务器内部错误' })
+    res.status(mapped.status).json({ error: mapped.error, code: mapped.code })
   })
 
   return router

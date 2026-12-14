@@ -1,7 +1,11 @@
 package com.example.mobileschedule.data.cloud
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -10,17 +14,19 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.w3c.dom.Element
-import org.w3c.dom.Node
 import org.xml.sax.InputSource
+import java.io.IOException
 import java.io.StringReader
-import java.net.URLDecoder
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import com.example.mobileschedule.data.diagnostics.AppLog
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Singleton
 class WebDavClient(
@@ -39,7 +45,7 @@ class WebDavClient(
      * Tests connectivity and authentication against the WebDAV server.
      */
     suspend fun testConnection(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             require(config.isConfigured) { "请填写完整的服务器地址、用户名及密码" }
             val targetUrl = config.serverUrl.trim().removeSuffix("/")
 
@@ -63,15 +69,15 @@ class WebDavClient(
      * Ensures that the target remote collection directory exists on the WebDAV server.
      */
     suspend fun ensureRemoteDir(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val dirPath = config.normalizedRemoteDir()
-            if (dirPath == "/") return@runCatching
+            if (dirPath == "/") return@runCatchingCancellable
 
             val segments = dirPath.split("/").filter { it.isNotBlank() }
             var currentPath = config.serverUrl.trim().removeSuffix("/")
 
             for (segment in segments) {
-                currentPath = "$currentPath/$segment"
+                currentPath = "$currentPath/${WebDavConfig.encodePathSegment(segment)}"
                 val mkcolRequest = buildRequest(config, currentPath, method = "MKCOL", body = null).build()
                 execute(mkcolRequest).use { response ->
                     when (response.code) {
@@ -85,7 +91,11 @@ class WebDavClient(
                                 .build()
                             execute(checkRequest).use { checkResponse ->
                                 if (checkResponse.code !in listOf(200, 207, 204)) {
-                                    throw IllegalStateException("创建远程目录失败: $currentPath (HTTP ${response.code})")
+                                    // 报错里的状态码必须是这次 PROPFIND 复查得到的，
+                                    // 用外层 MKCOL 的 response.code 会把真正原因（如 401/404）藏起来。
+                                    throw IllegalStateException(
+                                        "创建远程目录失败: $currentPath (HTTP ${checkResponse.code})"
+                                    )
                                 }
                             }
                         }
@@ -99,7 +109,7 @@ class WebDavClient(
      * Lists files inside the configured remote directory (Depth: 1).
      */
     suspend fun listFiles(config: WebDavConfig): Result<List<WebDavFileItem>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val collectionUrl = config.resolveCollectionUrl()
             val request = buildRequest(config, collectionUrl, method = "PROPFIND")
                 .header("Depth", "1")
@@ -123,7 +133,7 @@ class WebDavClient(
      * Uploads content to a file in the configured remote directory.
      */
     suspend fun uploadFile(config: WebDavConfig, fileName: String, content: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             ensureRemoteDir(config).getOrThrow()
             val fileUrl = config.resolveFileUrl(fileName)
             val requestBody = content.toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -143,14 +153,14 @@ class WebDavClient(
 
     /**
      * Downloads file content from the WebDAV server.
+     *
+     * 只允许访问与 [WebDavConfig.serverUrl] 严格同源（scheme + host + effective port）的地址：
+     * 绝对 URL 可能来自被篡改的 PROPFIND `href`，若不加校验就会把 Basic Authorization
+     * 连同账号密码一起发给第三方域名。
      */
     suspend fun downloadFile(config: WebDavConfig, fileNameOrUrl: String): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val fileUrl = if (fileNameOrUrl.startsWith("http://") || fileNameOrUrl.startsWith("https://")) {
-                fileNameOrUrl
-            } else {
-                config.resolveFileUrl(fileNameOrUrl)
-            }
+        runCatchingCancellable {
+            val fileUrl = resolveTargetFileUrl(config, fileNameOrUrl)
 
             val request = buildRequest(config, fileUrl, method = "GET").build()
             execute(request).use { response ->
@@ -169,14 +179,12 @@ class WebDavClient(
 
     /**
      * Deletes a file on the WebDAV server.
+     *
+     * 与 [downloadFile] 一致，绝对 URL 必须先通过同源校验，绝不向第三方域名附带凭据。
      */
     suspend fun deleteFile(config: WebDavConfig, fileNameOrUrl: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val fileUrl = if (fileNameOrUrl.startsWith("http://") || fileNameOrUrl.startsWith("https://")) {
-                fileNameOrUrl
-            } else {
-                config.resolveFileUrl(fileNameOrUrl)
-            }
+        runCatchingCancellable {
+            val fileUrl = resolveTargetFileUrl(config, fileNameOrUrl)
 
             val request = buildRequest(config, fileUrl, method = "DELETE").build()
             execute(request).use { response ->
@@ -187,6 +195,23 @@ class WebDavClient(
                 }
             }
         }
+    }
+
+    /**
+     * 解析下载 / 删除的目标 URL，并在**发请求之前**完成同源校验。
+     *
+     * - 绝对 URL（`http://` / `https://` 开头，通常来自服务端返回的 `href`）先校验同源；
+     * - 相对文件名走 [WebDavConfig.resolveFileUrl] 的路径段安全编码。
+     */
+    private fun resolveTargetFileUrl(config: WebDavConfig, fileNameOrUrl: String): String {
+        val trimmed = fileNameOrUrl.trim()
+        val isAbsoluteUrl = trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        val target = if (isAbsoluteUrl) trimmed else config.resolveFileUrl(trimmed)
+        if (!config.isSameOriginAsConfig(target)) {
+            throw IllegalArgumentException("拒绝向非配置源发送 WebDAV 凭据")
+        }
+        return target
     }
 
     private fun buildRequest(
@@ -211,21 +236,60 @@ class WebDavClient(
         }
     }
 
-    private fun execute(request: Request): Response {
-        return okHttpClient.newCall(request).execute()
+    /**
+     * 执行请求：用 `enqueue` + `suspendCancellableCoroutine` 而不是阻塞式 `execute()`。
+     *
+     * 前者在协程取消时会立刻 `call.cancel()` 断开连接；阻塞式 `execute()` 只能等
+     * 读超时（25s）结束，期间 IO 线程一直被占用。调用方负责 `use { }` 关闭响应。
+     */
+    private suspend fun execute(request: Request): Response = suspendCancellableCoroutine { cont ->
+        val call = okHttpClient.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isCancelled) return
+                cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isCancelled) {
+                    response.close()
+                    return
+                }
+                cont.resume(response)
+            }
+        })
     }
 
     /**
      * Parses standard WebDAV XML response for PROPFIND Depth: 1.
+     *
+     * 解析器必须加固：外部实体 / DOCTYPE / XInclude 一律禁用，
+     * 否则一个恶意或被劫持的 WebDAV 服务端可以在 PROPFIND 响应里塞 XXE 载荷，
+     * 读取 App 私有目录文件或触发实体展开导致内存爆炸（Billion Laughs）。
      */
     private fun parseMultiStatusXml(xml: String, collectionUrl: String): List<WebDavFileItem> {
         if (xml.isBlank()) return emptyList()
 
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = true
+        val doc = try {
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                // XXE / 实体展开加固：各平台对个别特性支持不一致，逐项 runCatching
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+                runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+                runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+                runCatching { isExpandEntityReferences = false }
+                runCatching { isXIncludeAware = false }
+            }
+            factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            AppLog.warn("WebDavClient", "parseMultiStatusXml 执行失败", error)
+            throw IllegalStateException("无法解析 WebDAV 服务器返回的目录列表（响应不是有效的 XML 或包含不受支持的内容）")
         }
-        val builder = factory.newDocumentBuilder()
-        val doc = builder.parse(InputSource(StringReader(xml)))
+
         val responseNodes = doc.getElementsByTagNameNS("*", "response")
 
         val items = mutableListOf<WebDavFileItem>()
@@ -242,14 +306,11 @@ class WebDavClient(
             }
 
             val isDirectory = hasChild(element, "collection")
+            // displayname 是服务端给出的**字面量**文件名，绝不能再做 URL 解码：
+            // URLDecoder 会把 `+` 变成空格，把 `backup_2026+秋季.json` 破坏成 `backup_2026 秋季.json`。
             val rawName = getChildText(element, "displayname")
-                ?: href.removeSuffix("/").substringAfterLast("/")
-            val decodedName = try {
-                URLDecoder.decode(rawName, "UTF-8")
-            } catch (error: Exception) {
-                AppLog.warn("WebDavClient", "parseMultiStatusXml 执行失败", error)
-                rawName
-            }
+                ?.takeIf { it.isNotBlank() }
+                ?: hrefHrefFileName(href)
 
             val lengthStr = getChildText(element, "getcontentlength")
             val contentLength = lengthStr?.toLongOrNull() ?: 0L
@@ -260,7 +321,7 @@ class WebDavClient(
             items.add(
                 WebDavFileItem(
                     href = href,
-                    name = decodedName,
+                    name = rawName,
                     isDirectory = isDirectory,
                     contentLength = contentLength,
                     lastModified = lastModifiedStr,
@@ -269,6 +330,17 @@ class WebDavClient(
             )
         }
         return items
+    }
+
+    /**
+     * 从 `href` 里提取文件名：只对路径做百分号解码，且保留 `+` 字面值。
+     *
+     * 手写安全解码而不是 [java.net.URLDecoder.decode]：后者按表单规则把 `+` 解码成空格。
+     */
+    private fun hrefHrefFileName(href: String): String {
+        val pathPart = href.substringBefore('?').substringBefore('#').removeSuffix("/")
+        val encodedName = pathPart.substringAfterLast("/")
+        return WebDavConfig.percentDecodePreservingPlus(encodedName)
     }
 
     private fun cleanPath(urlOrPath: String): String {
@@ -293,8 +365,15 @@ class WebDavClient(
         return list.length > 0
     }
 
+    /**
+     * 解析 HTTP 日期。
+     *
+     * 缺失 / 空白 / 无法解析时统一返回 `0L`（表示「未知时间」），
+     * 绝不回退到 [System.currentTimeMillis]：否则每次列表刷新都会把
+     * 一个没有元数据的旧备份显示成「刚刚更新」并排到最前面。
+     */
     private fun parseHttpDate(dateStr: String?): Long {
-        if (dateStr.isNullOrBlank()) return System.currentTimeMillis()
+        if (dateStr.isNullOrBlank()) return 0L
         return try {
             ZonedDateTime.parse(dateStr, DateTimeFormatter.RFC_1123_DATE_TIME)
                 .toInstant()
@@ -307,8 +386,23 @@ class WebDavClient(
                     .toEpochMilli()
             } catch (error: Exception) {
                 AppLog.warn("WebDavClient", "parseHttpDate 执行失败", error)
-                System.currentTimeMillis()
+                0L
             }
         }
     }
+
+    /**
+     * 与 [runCatching] 相同，但**不吞协程取消**。
+     *
+     * 协程取消时 OkHttp / withContext 抛出的 [CancellationException] 若被 `runCatching`
+     * 转成 `Result.failure`，取消信号就丢失了（界面已退出但连接仍在继续）。
+     */
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
 }

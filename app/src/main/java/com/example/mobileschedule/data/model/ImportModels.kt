@@ -52,6 +52,13 @@ data class ImportIssue(
     val code: ImportIssueCode,
     val sourceIndex: Int? = null,
     val ruleIssues: List<RuleIssue> = emptyList(),
+    /**
+     * 解析阶段诊断细节（形如 `MISSING_REQUIRED_FIELD:kcmc`），仅由解析器填充。
+     *
+     * 隐私约定：只允许携带错误码与字段名，**绝不包含原始响应文本或任何个人数据**。
+     * 默认 `null`，因此既有的 2 参 / 3 参 / 4 参构造调用完全向后兼容。
+     */
+    val detail: String? = null,
 )
 
 data class PreviewArrangement(

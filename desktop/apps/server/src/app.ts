@@ -11,7 +11,7 @@ import { CampusSnapshotStore, ClassTimetableArchiveService } from '@fjnu-schedul
 import { createAuthRouter, type OidcProviderAdapter } from './auth/oidcRouter.js'
 import type { ServerConfig } from './config.js'
 import { AuthDatabase } from './db/authDatabase.js'
-import { HttpError, createApiRouter } from './routes/apiRouter.js'
+import { createApiRouter, mapErrorToHttpResponse } from './routes/apiRouter.js'
 import { CloudSyncService } from './services/cloudSyncService.js'
 import { UserWorkspaceManager } from './services/userWorkspaceManager.js'
 
@@ -148,28 +148,23 @@ export async function createScheduleServer(
 
   // 统一错误出口：始终返回 JSON，避免 Express 默认错误页在非生产环境泄露堆栈。
   // `error` 保持字符串以兼容既有客户端解析，`code` 供新客户端区分错误类别。
+  // 具体分类逻辑集中在 `mapErrorToHttpResponse`（与 /api/v1 路由层共用同一实现）：
+  // ZodError → 400 VALIDATION_ERROR；body-parser 413/JSON 语法错误 →
+  // PAYLOAD_TOO_LARGE / INVALID_JSON；业务 4xx → 保留中文可读提示；
+  // 其余 → 500 INTERNAL_ERROR（生产环境统一兜底文案）。
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) {
       next(err)
       return
     }
-    const status = err instanceof HttpError ? err.status : 500
-    const message =
-      err instanceof HttpError
-        ? err.message
-        : err instanceof Error && config.nodeEnv !== 'production'
-          ? err.message
-          : '服务器内部错误，请稍后重试'
-    const code =
-      err instanceof HttpError
-        ? `HTTP_${status}`
-        : err instanceof Error && err.name !== 'Error'
-          ? err.name
-          : 'INTERNAL_ERROR'
-    if (status >= 500) {
+    const mapped = mapErrorToHttpResponse(err, {
+      nodeEnv: config.nodeEnv,
+      maxUploadMb: config.maxUploadMb,
+    })
+    if (mapped.status >= 500) {
       console.error('[server] 未处理的请求异常', err)
     }
-    res.status(status).json({ error: message, code })
+    res.status(mapped.status).json({ error: mapped.error, code: mapped.code })
   })
 
   return {

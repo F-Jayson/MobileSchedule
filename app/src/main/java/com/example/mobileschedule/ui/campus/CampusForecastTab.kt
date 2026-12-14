@@ -237,7 +237,7 @@ private fun ForecastFilterPanel(
             label = stringResource(R.string.campus_forecast_tab_008),
             value = if (state.selectedGrade > 0) state.selectedGrade.toString() else "",
             emptyLabel = stringResource(R.string.campus_forecast_tab_007),
-            options = state.gradeChoices.map { it.toString() to "大${it} / ${it} 年级" },
+            options = state.gradeChoices.map { it.toString() to forecastGradeLabel(it) },
             onSelect = { value -> value.toIntOrNull()?.let(onGradeSelected) },
             modifier = Modifier.fillMaxWidth().testTag("campus_forecast_grade"),
         )
@@ -256,6 +256,17 @@ private fun ForecastFilterPanel(
         }
     }
 }
+
+/**
+ * 年级选项的展示文案。
+ *
+ * 服务端下发的年级既可能是 1..6 这样的「大几」序号，也可能是 `2024` 这类四位入学年份；
+ * 旧写法 `"大${it} / ${it} 年级"` 会把年份渲染成「大2024 / 2024 年级」，
+ * 因此这里按取值范围区分：1..6 保留「大N / N 年级」，其余（年份）统一显示「YYYY 级」，
+ * 与结果摘要行的「目标2024级」保持一致。
+ */
+internal fun forecastGradeLabel(grade: Int): String =
+    if (grade in 1..6) "大$grade / $grade 年级" else "$grade 级"
 
 @Composable
 private fun ForecastResultSummaryLine(
