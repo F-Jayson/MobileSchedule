@@ -244,6 +244,20 @@ data class CampusForecastCourse(
 
     val badgeLabel: String get() = if (isCommonRequired) "多班共修" else "选修 / 分方向"
 
+    /**
+     * 列表内容键。同一门课可能按不同结束节次或周次拆成多条安排，
+     * 仅用「课程名 + 星期 + 起始节」会重复；该键用于区分这些安排，
+     * 渲染时仍需与列表下标组合，以兼容服务端返回完全相同的多条记录。
+     */
+    val listKey: String
+        get() = buildString {
+            append(arrangement.name).append('_')
+            append(arrangement.dayOfWeek).append('_')
+            append(arrangement.startSection).append('_')
+            append(arrangement.endSection).append('_')
+            append(arrangement.weeks.joinToString(","))
+        }
+
     val coverageLabel: String
         get() = if (totalSiblingClasses <= 0) {
             "共修班级 ${matchedClassCount} 个"

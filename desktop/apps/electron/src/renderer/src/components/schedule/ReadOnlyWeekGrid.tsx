@@ -40,6 +40,8 @@ interface ReadOnlyWeekGridProps {
   items: ReadOnlyGridItem[]
   maxWeek?: number
   defaultWeek?: number // 0 = 全部周次
+  /** 合并同课程分段前的原始排课条数；大于 items.length 时在头部标注 */
+  mergedFromCount?: number
   headerTitle?: string
   headerSubtitle?: string
   emptyMessage?: string
@@ -119,6 +121,7 @@ export function ReadOnlyWeekGrid({
   items,
   maxWeek = 20,
   defaultWeek = 0,
+  mergedFromCount,
   headerTitle,
   headerSubtitle,
   emptyMessage = '当前筛选周次暂无排课记录',
@@ -302,6 +305,9 @@ export function ReadOnlyWeekGrid({
             <span>
               · 当前显示 <strong className="text-slate-700 dark:text-slate-200">{visibleCount}</strong> /{' '}
               {items.length} 条排课
+              {mergedFromCount != null && mergedFromCount > items.length
+                ? `（同课程分段合并前 ${mergedFromCount} 条）`
+                : ''}
             </span>
           </div>
         </div>

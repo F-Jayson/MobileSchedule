@@ -20,6 +20,7 @@ import type {
   ForecastTermTarget,
   ImportPreviewSummary,
 } from '@fjnu-schedule/core'
+import { formatWeekInterval, mergeForecastCourseSegments } from '@fjnu-schedule/core'
 import {
   ReadOnlyWeekGrid,
   type ReadOnlyGridItem,
@@ -385,26 +386,56 @@ export function ForecastSchedulePage() {
     [result],
   )
 
+  const mergedCourses = useMemo(
+    () => mergeForecastCourseSegments(displayedCourses),
+    [displayedCourses],
+  )
+
   const gridItems: ReadOnlyGridItem[] = useMemo(() => {
     if (!result) return []
-    return displayedCourses.map((item) => {
+    return mergedCourses.map((item) => {
       const multiSibling = item.totalSiblingClasses > 1
-      const coveragePct = Math.round((item.matchedClassCount / item.totalSiblingClasses) * 100)
-      const badgeText = multiSibling
+      const coveragePct =
+        item.totalSiblingClasses > 0
+          ? Math.round((item.matchedClassCount / item.totalSiblingClasses) * 100)
+          : 0
+      const baseBadgeText = multiSibling
         ? item.isCommonRequired
           ? `共修 ${item.matchedClassCount}/${item.totalSiblingClasses}班`
           : `${item.matchedClassCount}/${item.totalSiblingClasses}班`
         : '前瞻参考'
+      const badgeText =
+        item.segments.length > 1
+          ? `${baseBadgeText} · ${item.segments.length}段`
+          : baseBadgeText
+      const locationText =
+        item.locations.length > 1
+          ? `${item.locations[0]} 等 ${item.locations.length} 处`
+          : (item.locations[0] ?? null)
+      const teacherText =
+        item.teachers.length > 1
+          ? `${item.teachers[0]} 等 ${item.teachers.length} 人`
+          : (item.teachers[0] ?? null)
+      const segmentLines = item.segments.map((segment) => {
+        const teacher = segment.arrangement.teacher?.trim() || '教师未标注'
+        const location = segment.arrangement.location?.trim() || '地点未标注'
+        return `${formatWeekInterval(segment.arrangement.weeks)} · ${teacher} · ${location}`
+      })
 
       return {
-        id: `forecast-${item.arrangement.id}`,
-        title: item.arrangement.name,
-        subtitle: item.arrangement.location,
-        secondaryText: item.arrangement.teacher,
-        dayOfWeek: item.arrangement.dayOfWeek,
-        startSection: item.arrangement.startSection,
-        endSection: item.arrangement.endSection,
-        weeks: item.arrangement.weeks,
+        // 未合并的单条安排沿用旧 id，保留用户此前在本地隐藏的课程；
+        // 合并项使用内容键，避免不同分段互相覆盖。
+        id:
+          item.segments.length === 1
+            ? `forecast-${item.segments[0].arrangement.id}`
+            : item.key,
+        title: item.name,
+        subtitle: locationText,
+        secondaryText: teacherText,
+        dayOfWeek: item.dayOfWeek,
+        startSection: item.startSection,
+        endSection: item.endSection,
+        weeks: item.weeks,
         badgeText,
         badgeTone: multiSibling ? (item.isCommonRequired ? 'emerald' : 'amber') : 'blue',
         dimmed: multiSibling && !item.isCommonRequired,
@@ -419,6 +450,15 @@ export function ForecastSchedulePage() {
               item.isCommonRequired ? '高概率共同必修' : '分班/选修课程'
             }`,
           },
+          ...(item.segments.length > 1 &&
+          (item.teachers.length > 1 || item.locations.length > 1)
+            ? [
+                {
+                  label: `分段安排（${item.segments.length} 段）`,
+                  value: segmentLines.join('；'),
+                },
+              ]
+            : []),
           {
             label: '来源历史班级',
             value: item.sourceClassNames.join('、'),
@@ -426,7 +466,7 @@ export function ForecastSchedulePage() {
         ],
       }
     })
-  }, [displayedCourses, result])
+  }, [mergedCourses, result])
 
   const referenceGrade = targetGrade + effectiveReferenceGradeDelta
   /** 当前生效参考学期的可读标签 */
@@ -830,6 +870,13 @@ export function ForecastSchedulePage() {
                   </div>
                 </div>
 
+                {mergedCourses.length < displayedCourses.length && (
+                  <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    同一课程不同周次的分段已合并：{mergedCourses.length} 门课程（原始{' '}
+                    {displayedCourses.length} 条排课）
+                  </p>
+                )}
+
                 {selectedRefClassKey && (
                   <button
                     type="button"
@@ -869,6 +916,7 @@ export function ForecastSchedulePage() {
                 <ReadOnlyWeekGrid
                   key={`${selectedTarget?.targetTermKey ?? 'legacy'}-${effectiveReferenceTermKey ?? 'default'}-${result.targetGrade}-${result.referenceGrade}-${result.majorName}-${result.selectedReferenceClassKey ?? 'all'}`}
                   items={gridItems}
+                  mergedFromCount={displayedCourses.length}
                   defaultWeek={0}
                   headerTitle={
                     selectedTarget
