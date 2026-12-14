@@ -18,9 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusClassArchiveItem
-import com.example.mobileschedule.data.campus.CampusScheduleCourse
 @Composable
 internal fun SchoolScheduleTab(
     state: CampusSchedulesUiState,
@@ -43,6 +43,16 @@ internal fun SchoolScheduleTab(
     onCloseClass: () -> Unit,
     onWeekSelected: (Int?) -> Unit,
 ) {
+    val selected = state.selectedClass
+    if (selected != null) {
+        SchoolClassWeekGridView(
+            state = state,
+            item = selected,
+            onCloseClass = onCloseClass,
+            onWeekSelected = onWeekSelected,
+        )
+        return
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("campus_school_list"),
         contentPadding = PaddingValues(16.dp),
@@ -64,61 +74,77 @@ internal fun SchoolScheduleTab(
                 onClassKeywordChange = onClassKeywordChange,
             )
         }
-        val selected = state.selectedClass
-        val classSchedule = state.classSchedule
-        if (selected != null) {
-            item {
-                ClassDetailHeader(
-                    item = selected,
-                    onClose = onCloseClass,
-                    termLabel = state.termLabel,
+        if (state.classesLoading) {
+            item { LoadingBlock(stringResource(R.string.campus_school_tab_010)) }
+        }
+        if (state.classesError != null) {
+            item { ErrorBlock(state.classesError, null) }
+        }
+        if (!state.classesLoading && state.classes.isEmpty() && state.classesError == null) {
+            item { EmptyHint(state.classTotalHint.ifBlank { stringResource(R.string.campus_school_tab_009) }) }
+        }
+        items(state.classes, key = { it.key.ifBlank { it.classId + it.className } }) { item ->
+            ClassResultRow(item = item, onSelect = { onClassSelected(item) })
+        }
+    }
+}
+
+/**
+ * 班级详情：紧凑顶栏 + `Modifier.weight(1f)` 承载只读周课表网格。
+ */
+@Composable
+private fun SchoolClassWeekGridView(
+    state: CampusSchedulesUiState,
+    item: CampusClassArchiveItem,
+    onCloseClass: () -> Unit,
+    onWeekSelected: (Int?) -> Unit,
+) {
+    var showWeekend by remember(item.key, item.classId) { mutableStateOf(false) }
+    val schedule = state.classSchedule
+    val gridItems = remember(schedule) { campusGridItemsFromClassSchedule(schedule?.courses.orEmpty()) }
+    val maxWeek = remember(gridItems, schedule) {
+        campusGridMaxWeek(gridItems, schedule?.effectiveMaxWeek ?: 0)
+    }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp).testTag("campus_class_detail"),
+    ) {
+        CompactDetailBar(
+            title = item.displayName,
+            subtitle = listOf(state.termLabel, item.subtitle).filter { it.isNotBlank() }.joinToString(" · "),
+            onClose = onCloseClass,
+            testTag = "campus_class_back",
+        )
+        when {
+            state.classScheduleLoading -> LoadingBlock(stringResource(R.string.campus_school_tab_012))
+            state.classScheduleError != null -> ErrorBlock(state.classScheduleError, null)
+            else -> {
+                CampusGridToolbar(
+                    maxWeek = maxWeek,
+                    selectedWeek = state.selectedWeek,
+                    onWeekSelected = onWeekSelected,
+                    showWeekend = showWeekend,
+                    onShowWeekendChange = { showWeekend = it },
+                    weekTestTag = "campus_class_weeks",
+                    weekendTestTag = "campus_class_weekend",
                 )
-            }
-            when {
-                state.classScheduleLoading -> item { LoadingBlock(stringResource(R.string.campus_school_tab_012)) }
-                state.classScheduleError != null -> item { ErrorBlock(state.classScheduleError, null) }
-                classSchedule != null -> {
-                    item {
-                        WeekFilterRow(
-                            maxWeek = classSchedule.effectiveMaxWeek,
-                            selectedWeek = state.selectedWeek,
-                            onWeekSelected = onWeekSelected,
-                            testTag = "campus_class_weeks",
-                        )
-                    }
-                    if (classSchedule.summary.isNotBlank()) {
-                        item { InfoLine(classSchedule.summary) }
-                    }
-                    val visible = state.visibleSchoolCourses
-                    if (visible.isEmpty()) {
-                        item { EmptyHint(stringResource(R.string.campus_school_tab_011)) }
-                    } else {
-                        val grouped = visible
-                            .sortedWith(compareBy({ it.dayOfWeek }, { it.startSection }))
-                            .groupBy { it.dayOfWeek }
-                        grouped.toSortedMap().forEach { (day, courses) ->
-                            item(key = "class_day_$day") {
-                                DayHeader(day)
-                            }
-                            items(courses, key = { "class_course_${day}_${it.id}_${it.startSection}" }) { course ->
-                                CampusCourseCard(course)
-                            }
-                        }
-                    }
+                if (!schedule?.summary.isNullOrBlank()) {
+                    Text(
+                        schedule!!.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
                 }
-            }
-        } else {
-            if (state.classesLoading) {
-                item { LoadingBlock(stringResource(R.string.campus_school_tab_010)) }
-            }
-            if (state.classesError != null) {
-                item { ErrorBlock(state.classesError, null) }
-            }
-            if (!state.classesLoading && state.classes.isEmpty() && state.classesError == null) {
-                item { EmptyHint(state.classTotalHint.ifBlank { stringResource(R.string.campus_school_tab_009) }) }
-            }
-            items(state.classes, key = { it.key.ifBlank { it.classId + it.className } }) { item ->
-                ClassResultRow(item = item, onSelect = { onClassSelected(item) })
+                CampusWeekGrid(
+                    items = gridItems,
+                    modifier = Modifier.weight(1f).padding(top = 4.dp),
+                    week = state.selectedWeek,
+                    showWeekend = showWeekend,
+                    resetKey = item.key.ifBlank { item.classId },
+                    emptyText = stringResource(R.string.campus_school_tab_011),
+                )
             }
         }
     }
@@ -207,49 +233,6 @@ internal fun ClassResultRow(item: CampusClassArchiveItem, onSelect: () -> Unit) 
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
-        }
-    }
-}
-
-@Composable
-internal fun ClassDetailHeader(
-    item: CampusClassArchiveItem,
-    onClose: () -> Unit,
-    termLabel: String,
-) {
-    SectionCard(tag = "campus_class_detail_header") {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(item.displayName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    listOf(termLabel, item.subtitle).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = onClose, modifier = Modifier.testTag("campus_class_back")) {
-                Text(stringResource(R.string.campus_school_tab_002))
-            }
-        }
-    }
-}
-
-@Composable
-internal fun CampusCourseCard(course: CampusScheduleCourse) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth().testTag("campus_course_card"),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(course.name.ifBlank { stringResource(R.string.campus_school_tab_001) }, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetaText(course.sectionLabel, primary = true)
-                course.location?.takeIf { it.isNotBlank() }?.let { MetaText(it) }
-            }
-            course.teacher?.takeIf { it.isNotBlank() }?.let { MetaText("教师 $it") }
-            MetaText(course.weekLabel)
         }
     }
 }

@@ -2,6 +2,7 @@
 package com.example.mobileschedule.ui.campus
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.mobileschedule.R
 import com.example.mobileschedule.data.campus.CampusTermInfo
 import com.example.mobileschedule.data.campus.CampusWeekFormatter
@@ -280,5 +282,66 @@ internal fun PublishHintBlock(state: CampusSchedulesUiState, onRefresh: () -> Un
                 }
             }
         }
+    }
+}
+
+/** 网格模式下的紧凑详情顶栏（单行标题 + 副标题 + 返回列表按钮）。 */
+@Composable
+internal fun CompactDetailBar(
+    title: String,
+    subtitle: String,
+    onClose: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                title,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        TextButton(onClick = onClose, modifier = Modifier.testTag(testTag)) {
+            Text(stringResource(R.string.campus_school_tab_002), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/** 网格顶栏内的紧凑筛选芯片（供 `CampusGridToolbar` 的 extraChips 使用）。 */
+@Composable
+internal fun CampusGridFilterChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            maxLines = 1,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

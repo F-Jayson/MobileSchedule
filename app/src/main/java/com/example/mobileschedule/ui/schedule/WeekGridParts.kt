@@ -2,7 +2,6 @@ package com.example.mobileschedule.ui.schedule
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -389,23 +388,14 @@ internal fun WeekGridCard(
         ),
     ) {
         Box(Modifier.fillMaxSize()) {
-            if (!isInactive) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .align(Alignment.TopCenter)
-                        .background(palette.accent.copy(alpha = 0.85f)),
-                )
-            }
             Column(
                 Modifier
                     .fillMaxSize()
                     .padding(
                         start = 4.dp,
                         end = if (unfinishedTaskCount > 0 && course != null) 12.dp else 4.dp,
-                        top = if (!isInactive) 5.dp else 3.dp,
-                        bottom = 3.dp,
+                        top = 4.dp,
+                        bottom = 4.dp,
                     ),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
