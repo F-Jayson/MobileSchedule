@@ -55,7 +55,27 @@ object CampusSnapshotCodec {
         return json.encodeToString(JsonObject.serializer(), root)
     }
 
-    fun decode(text: String): CampusSnapshot {
+    fun decode(text: String): CampusSnapshot = decodeInternal(text, verifyDigest = true)
+
+    /**
+     * 解码云端快照，并在发布方摘要与内容不一致时按内容重新计算摘要。
+     *
+     * 管理端发布链路会重写快照 JSON，发布方写入的 sourceDigest 可能仍是重写前的值。
+     * 这类快照结构完整、内容可校验，只是摘要标记过期；直接拒绝会让空教室功能一直无数据。
+     * 本地缓存读取仍走严格校验，避免损坏文件被当作可用快照。
+     */
+    fun decodeRepairingDigest(text: String): CampusSnapshotDecodeResult {
+        val parsed = decodeInternal(text, verifyDigest = false)
+        val actual = CampusDigest.of(parsed)
+        val repaired = !parsed.sourceDigest.equals(actual, ignoreCase = true)
+        return CampusSnapshotDecodeResult(
+            snapshot = if (repaired) parsed.copy(sourceDigest = actual) else parsed,
+            declaredDigest = parsed.sourceDigest,
+            digestRepaired = repaired,
+        )
+    }
+
+    private fun decodeInternal(text: String, verifyDigest: Boolean): CampusSnapshot {
         val root = try {
             json.parseToJsonElement(text).jsonObject
         } catch (_: Exception) {
@@ -120,7 +140,7 @@ object CampusSnapshotCodec {
             verifiedSections = intSet(root, "verifiedSections"),
             diagnostics = diagnostics,
         )
-        if (snapshot.sourceDigest != CampusDigest.of(snapshot)) {
+        if (verifyDigest && !snapshot.sourceDigest.equals(CampusDigest.of(snapshot), ignoreCase = true)) {
             throw CampusSnapshotFormatException("快照校验失败：内容摘要不一致")
         }
         return snapshot
@@ -268,3 +288,10 @@ object CampusSnapshotCodec {
 
     private fun JsonObject.array(name: String): JsonArray = this[name] as? JsonArray ?: JsonArray(emptyList())
 }
+
+/** 云端快照解码结果；[digestRepaired] 表示发布方摘要与内容不一致，已按内容重新计算。 */
+data class CampusSnapshotDecodeResult(
+    val snapshot: CampusSnapshot,
+    val declaredDigest: String,
+    val digestRepaired: Boolean,
+)

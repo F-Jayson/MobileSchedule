@@ -8,6 +8,9 @@ import com.example.mobileschedule.data.cloud.RemoteCampusSnapshotManifest
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 校园空教室快照云同步结果。
@@ -17,7 +20,11 @@ import javax.inject.Singleton
  * - [Failed]：网络/解析/校验失败，本地既有离线缓存绝不被清空。
  */
 sealed interface CampusCloudSyncResult {
-    data class Updated(val snapshot: CampusSnapshot, val reused: Boolean) : CampusCloudSyncResult
+    data class Updated(
+        val snapshot: CampusSnapshot,
+        val reused: Boolean,
+        val digestRepaired: Boolean = false,
+    ) : CampusCloudSyncResult
     data class AlreadyUpToDate(val label: String) : CampusCloudSyncResult
     data object NotPublished : CampusCloudSyncResult
     data class Failed(val reason: String) : CampusCloudSyncResult
@@ -72,16 +79,33 @@ class CampusSnapshotSyncManager @Inject constructor(
             return CampusCloudSyncResult.NotPublished
         }
 
-        val imported = try {
-            store.import(rawJson)
+        // 发布链路可能改写快照而保留旧摘要：先按内容校验，摘要过期时用重算后的 JSON 落盘。
+        val decoded = try {
+            withContext(Dispatchers.IO) { CampusSnapshotCodec.decodeRepairingDigest(rawJson) }
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            return CampusCloudSyncResult.Failed(describeFailure(error))
+        }
+
+        val imported = try {
+            withContext(Dispatchers.IO) {
+                store.import(
+                    if (decoded.digestRepaired) CampusSnapshotCodec.encode(decoded.snapshot) else rawJson,
+                )
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             return CampusCloudSyncResult.Failed(describeFailure(error))
         }
 
         return when (imported) {
             is CampusImportResult.Activated -> {
                 manifest.digest?.takeIf { it.isNotBlank() }?.let(store::rememberRemoteDigest)
-                CampusCloudSyncResult.Updated(imported.snapshot, imported.reused)
+                CampusCloudSyncResult.Updated(
+                    snapshot = imported.snapshot,
+                    reused = imported.reused,
+                    digestRepaired = decoded.digestRepaired,
+                )
             }
             is CampusImportResult.Rejected -> CampusCloudSyncResult.Failed(imported.reason)
         }

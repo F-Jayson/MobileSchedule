@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -731,10 +732,10 @@ private fun ForecastTab(
             if (result.courses.isEmpty()) {
                 item { EmptyHint("没有推算到课程，可能是参考学期缺少该专业的课表数据") }
             } else {
-                items(
+                itemsIndexed(
                     result.courses,
-                    key = { "${it.arrangement.name}_${it.arrangement.dayOfWeek}_${it.arrangement.startSection}" },
-                ) { course ->
+                    key = { index, course -> "${course.listKey}#$index" },
+                ) { _, course ->
                     ForecastCourseCard(course)
                 }
             }

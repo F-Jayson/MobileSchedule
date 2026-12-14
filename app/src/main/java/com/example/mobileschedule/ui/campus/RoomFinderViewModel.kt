@@ -163,10 +163,15 @@ class RoomFinderViewModel @Inject constructor(
         val hasSnapshot = store.active.value is CampusSnapshotLoad.Ready
         when (syncResult) {
             is CampusCloudSyncResult.Updated -> {
-                syncMessage = if (syncResult.reused) {
+                val base = if (syncResult.reused) {
                     "已是最新校园数据（${syncResult.snapshot.label}）"
                 } else {
                     "已同步最新校园数据：${syncResult.snapshot.label}"
+                }
+                syncMessage = if (syncResult.digestRepaired) {
+                    "$base；快照摘要已按内容重新校验"
+                } else {
+                    base
                 }
                 if (!hadSnapshot) {
                     load = store.active.value

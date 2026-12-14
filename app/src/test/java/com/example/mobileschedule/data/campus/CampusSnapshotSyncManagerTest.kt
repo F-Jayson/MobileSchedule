@@ -105,6 +105,26 @@ class CampusSnapshotSyncManagerTest {
     }
 
     @Test
+    fun repairsStalePublishedDigestAndActivatesSnapshot() = runTest {
+        val fresh = CampusIndexBuilder.build(bundle(roomCount = 2, extraRoom = true))
+        val staleDigest = "0".repeat(64)
+        val published = CampusSnapshotCodec.encode(fresh).replace(fresh.sourceDigest, staleDigest)
+        server.enqueue(json(manifestJson(loaded = true, digest = staleDigest)))
+        server.enqueue(json(published))
+
+        val result = syncManager.syncFromCloud()
+
+        assertTrue(result is CampusCloudSyncResult.Updated)
+        val updated = result as CampusCloudSyncResult.Updated
+        assertTrue(updated.digestRepaired)
+        assertEquals(fresh.sourceDigest, updated.snapshot.sourceDigest)
+        val ready = store.active.value as CampusSnapshotLoad.Ready
+        assertEquals(fresh.sourceDigest, ready.snapshot.sourceDigest)
+        assertEquals(fresh.rooms.size, ready.snapshot.rooms.size)
+        assertEquals(staleDigest, store.lastRemoteDigest())
+    }
+
+    @Test
     fun returnsFailedWhenServerSendsUndecodableSnapshot() = runTest {
         store.import(CampusSnapshotCodec.encode(payload))
         server.enqueue(json(manifestJson(loaded = true, digest = "DEADBEEF0011")))
