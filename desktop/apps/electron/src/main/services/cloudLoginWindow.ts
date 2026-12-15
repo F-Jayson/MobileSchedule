@@ -1,23 +1,33 @@
+import { randomUUID } from 'node:crypto'
 import { BrowserWindow, session } from 'electron'
 import { isSafeCloudOrigin, normalizeCloudOrigin, type AuthUser } from '@fjnu-schedule/core'
 
 /**
  * 云账号统一登录隔离窗口。
  *
- * 与教务导入窗口（`zhengfangImportWindow.ts`）同样的加固思路：独立分区并开启
+ * 与教务导入窗口（`zhengfangImportWindow.ts`）同样的加固思路：每次登录使用独立内存分区并开启
  * `contextIsolation` / `sandbox`、禁用 `nodeIntegration`，页面里运行的任何脚本都拿不到主进程权限。
- * 登录成功后服务端会把统一账号会话交给「移动端代理流程」：服务端 302 到
- * `mobileschedule://auth/callback?ticket=...`，窗口拦截该深链并把一次性票据交回主进程换票。
+ * 登录成功后服务端回调 `/api/auth/oidc/callback` 并通过 `mobileschedule://auth/callback?ticket=...`
+ * 回传一次性票据；本模块通过四层捕获机制确保无论是否有用户手势、系统是否注册自定义协议都能稳定收票：
+ * 1. 会话级 `protocol.handle('mobileschedule', ...)` 直接拦截自定义协议请求；
+ * 2. `will-redirect` 与 `will-navigate` 拦截重定向与脚本跳转；
+ * 3. `did-finish-load` 抵达 `/api/auth/oidc/callback` 时兜底从 DOM 读取 `a[href^="mobileschedule://auth/callback"]`；
+ * 4. 自动检测 `/?authError=...` 回跳并立即给出可读中文错误，避免窗口停留在异常页面。
  */
 
-/** 云账号登录专用分区：与其它模块完全隔离，登录完成后立即清理存储。 */
-export const CLOUD_AUTH_PARTITION = 'persist:fjnu-cloud-auth'
-
-/** 服务端回调到客户端的自定义深链协议头。 */
-export const CLOUD_AUTH_CALLBACK_PREFIX = 'mobileschedule://auth/callback'
+/** 云账号登录专用协议名与深链前缀。 */
+export const CLOUD_AUTH_SCHEME = 'mobileschedule'
+export const CLOUD_AUTH_CALLBACK_PREFIX = `${CLOUD_AUTH_SCHEME}://auth/callback`
 
 /** 登录窗口最长存活时间：IdP 长时间无响应时必须给调用方一个明确结果，而不是永久挂起。 */
 const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  oidc_not_configured: '服务端尚未完成统一账号中心（OIDC）配置，请联系管理员',
+  idp_unavailable: '统一账号中心暂时无法连接，请稍后重试或切换备用线路',
+  expired: '登录会话已过期或已使用，请重新点击登录',
+  verification_failed: '统一账号身份校验未通过，请重新登录',
+}
 
 /** 移动端 OIDC 代理登录在服务端侧的深链结果。 */
 export interface CloudLoginCallbackResult {
@@ -68,7 +78,6 @@ export function isAllowedCloudAuthNavigation(rawUrl: string): boolean {
 export function extractCloudAuthTicket(rawUrl: string): string | null {
   if (!rawUrl.startsWith(CLOUD_AUTH_CALLBACK_PREFIX)) return null
   try {
-    // 自定义协议不是标准 http(s)，URL 仍能解析出 searched query；用 slice 兜底避免个别平台的兼容差异。
     const queryStart = rawUrl.indexOf('?')
     if (queryStart < 0) return null
     const params = new URLSearchParams(rawUrl.slice(queryStart + 1))
@@ -78,6 +87,28 @@ export function extractCloudAuthTicket(rawUrl: string): string | null {
     return trimmed
   } catch {
     return null
+  }
+}
+
+/** 检测服务端失败回跳 `/?authError=...` 并转换为可读中文错误消息。 */
+export function extractCloudAuthError(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl)
+    const code = parsed.searchParams.get('authError')?.trim()
+    if (!code) return null
+    return AUTH_ERROR_MESSAGES[code] ?? `统一账号登录失败（${code}），请重新登录`
+  } catch {
+    return null
+  }
+}
+
+/** 判断 URL 是否为服务端 OIDC 回调中转页。 */
+export function isCloudOidcCallbackPage(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    return parsed.pathname.replace(/\/+$/, '').endsWith('/api/auth/oidc/callback')
+  } catch {
+    return false
   }
 }
 
@@ -105,7 +136,7 @@ type LoginOutcome =
   | { ok: false; error: Error }
 
 /**
- * 云账号 OIDC 登录窗口管理器：一次登录打开一个隔离窗口，等待深链回跳并取回票据。
+ * 云账号 OIDC 登录窗口管理器：一次登录打开一个独立内存隔离窗口，等待深链回跳或回调页收票。
  */
 export class CloudLoginWindowManager {
   private activeWindow: BrowserWindow | null = null
@@ -129,7 +160,10 @@ export class CloudLoginWindowManager {
     // 同一时刻只允许一个登录窗口：旧窗口会主动关闭并让旧的 Promise 立即失败。
     this.closeActive('登录窗口已被新的登录请求替换')
 
-    const authSession = session.fromPartition(CLOUD_AUTH_PARTITION)
+    // 每次登录使用独立非持久化内存分区，彻底规避关闭清理竞态与残留会话干扰。
+    const partitionName = `fjnu-cloud-auth-${randomUUID().slice(0, 12)}`
+    const authSession = session.fromPartition(partitionName)
+
     const win = new BrowserWindow({
       width: 980,
       height: 760,
@@ -137,7 +171,7 @@ export class CloudLoginWindowManager {
       title: '统一账号登录（安全隔离窗口）',
       autoHideMenuBar: true,
       webPreferences: {
-        partition: CLOUD_AUTH_PARTITION,
+        partition: partitionName,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -152,6 +186,16 @@ export class CloudLoginWindowManager {
       resolvePending = resolve
     })
 
+    const cleanupSession = (): void => {
+      try {
+        authSession.protocol.unhandle(CLOUD_AUTH_SCHEME)
+      } catch {
+        // 协议未注册或会话已回收时忽略
+      }
+      void authSession.clearStorageData().catch(() => undefined)
+      void authSession.clearCache().catch(() => undefined)
+    }
+
     const finish = (outcome: LoginOutcome): void => {
       if (settled) return
       settled = true
@@ -163,11 +207,11 @@ export class CloudLoginWindowManager {
       if (this.activeWindow === win) {
         this.activeWindow = null
       }
-      // 让关闭窗口这类同步事件也能把结果交给同一个出口。
       resolvePending?.(outcome)
       if (!win.isDestroyed()) {
         win.close()
       }
+      cleanupSession()
     }
     this.activeReject = (error: Error) => {
       finish({ ok: false, error })
@@ -181,20 +225,38 @@ export class CloudLoginWindowManager {
     }, timeoutMs)
 
     const handleTargetUrl = (targetUrl: string): boolean => {
-      if (!targetUrl.startsWith(CLOUD_AUTH_CALLBACK_PREFIX)) return false
-      const ticket = extractCloudAuthTicket(targetUrl)
-      if (!ticket) {
-        finish({
-          ok: false,
-          error: new Error('统一账号登录回调缺少有效票据，请重新登录'),
-        })
+      if (targetUrl.startsWith(CLOUD_AUTH_CALLBACK_PREFIX)) {
+        const ticket = extractCloudAuthTicket(targetUrl)
+        if (!ticket) {
+          finish({
+            ok: false,
+            error: new Error('统一账号登录回调缺少有效票据，请重新登录'),
+          })
+          return true
+        }
+        finish({ ok: true, value: { ticket, callbackUrl: targetUrl } })
         return true
       }
-      finish({ ok: true, value: { ticket, callbackUrl: targetUrl } })
-      return true
+
+      const authError = extractCloudAuthError(targetUrl)
+      if (authError) {
+        finish({ ok: false, error: new Error(authError) })
+        return true
+      }
+      return false
     }
 
-    // 深链回跳可能以重定向或页面内 location.replace 两种方式触发，两条链路都要拦截。
+    // 第 1 层：在独立会话中直接接管 mobileschedule:// 协议，避免 Chromium 无手势拦截或弹窗。
+    try {
+      authSession.protocol.handle(CLOUD_AUTH_SCHEME, (request) => {
+        handleTargetUrl(request.url)
+        return new Response('', { status: 204 })
+      })
+    } catch {
+      // 某些受限环境下协议注册不可用时，仍由后续事件与 DOM 兜底拦截
+    }
+
+    // 第 2 层：拦截 HTTP 重定向与页面脚本跳转。
     win.webContents.on('will-redirect', (event, targetUrl) => {
       if (handleTargetUrl(targetUrl)) {
         event.preventDefault()
@@ -215,10 +277,36 @@ export class CloudLoginWindowManager {
       }
     })
 
+    win.webContents.on('did-navigate', (_event, url) => {
+      handleTargetUrl(url)
+    })
+
+    // 第 3 层：当服务端回调中转页加载完成但脚本跳自定义协议被拦截时，直接从 DOM 提取票据链接。
+    win.webContents.on('did-finish-load', () => {
+      if (settled || win.isDestroyed()) return
+      const currentUrl = win.webContents.getURL()
+      if (handleTargetUrl(currentUrl)) return
+      if (!isCloudOidcCallbackPage(currentUrl)) return
+
+      void win.webContents
+        .executeJavaScript(
+          `(() => {
+            const link = document.querySelector('a[href^="${CLOUD_AUTH_CALLBACK_PREFIX}"]');
+            return link ? link.getAttribute('href') : null;
+          })()`,
+        )
+        .then((href: unknown) => {
+          if (typeof href === 'string' && href.startsWith(CLOUD_AUTH_CALLBACK_PREFIX)) {
+            handleTargetUrl(href)
+          }
+        })
+        .catch(() => undefined)
+    })
+
     win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedUrl) => {
       // -3 (ABORTED) 是窗口被主动关闭/重定向打断时的正常状态码，不视为失败。
-      if (errorCode === -3) return
-      if (validatedUrl && validatedUrl.startsWith(CLOUD_AUTH_CALLBACK_PREFIX)) return
+      if (errorCode === -3 || settled) return
+      if (validatedUrl && handleTargetUrl(validatedUrl)) return
       finish({
         ok: false,
         error: new Error(
@@ -227,7 +315,10 @@ export class CloudLoginWindowManager {
       })
     })
 
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      handleTargetUrl(url)
+      return { action: 'deny' }
+    })
 
     win.webContents.on('certificate-error', (event, _url, _error, _cert, callback) => {
       event.preventDefault()
@@ -239,21 +330,23 @@ export class CloudLoginWindowManager {
         const error = new Error('已取消统一账号登录：登录窗口被关闭')
         options.onError?.(error.message)
         finish({ ok: false, error })
+      } else {
+        cleanupSession()
       }
-      // 窗口关闭后清空会话存储：登录态只用于换票，不需要留在浏览器分区里。
-      void authSession.clearStorageData().catch(() => undefined)
-      void authSession.clearCache().catch(() => undefined)
     })
 
     try {
       await win.loadURL(startUrl)
     } catch (error) {
-      finish({
-        ok: false,
-        error: new Error(
-          `无法打开云账号登录页面：${error instanceof Error ? error.message : String(error)}`,
-        ),
-      })
+      const code = (error as { code?: string } | null)?.code
+      if (!settled && code !== 'ERR_ABORTED') {
+        finish({
+          ok: false,
+          error: new Error(
+            `无法打开云账号登录页面：${error instanceof Error ? error.message : String(error)}`,
+          ),
+        })
+      }
     }
 
     const outcome = await pending
@@ -276,12 +369,12 @@ export class CloudLoginWindowManager {
     reject?.(new Error(reason))
   }
 
-  /** 清理登录分区数据（退出应用时调用，确保分区里不留残留会话）。 */
+  /** 清理遗留的持久化登录分区数据（应用退出时兜底调用）。 */
   async clearPartition(): Promise<void> {
     try {
-      const authSession = session.fromPartition(CLOUD_AUTH_PARTITION)
-      await authSession.clearStorageData()
-      await authSession.clearCache()
+      const legacySession = session.fromPartition('persist:fjnu-cloud-auth')
+      await legacySession.clearStorageData()
+      await legacySession.clearCache()
     } catch {
       // 应用退出阶段 session 可能已不可用，忽略清理失败。
     }

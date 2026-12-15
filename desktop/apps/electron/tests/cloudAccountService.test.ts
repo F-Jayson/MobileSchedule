@@ -73,7 +73,7 @@ describe('CloudAccountService & CloudCampusProxy', () => {
 
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = String(input)
-      if (url === 'https://cdn-kb.fjayson.com/api/auth/oidc/mobile/exchange') {
+      if (url === 'https://cdn-kb.fjayson.com/api/auth/mobile/exchange') {
         exchangedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
         return new Response(
           JSON.stringify({ ok: true, token: 'tok_secret_abcdef0123456789abcdef0123456789', user: SAMPLE_USER }),

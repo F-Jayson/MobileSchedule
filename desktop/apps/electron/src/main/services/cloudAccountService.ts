@@ -699,7 +699,7 @@ export class CloudAccountService {
 
   /**
    * 统一账号 OIDC + PKCE 登录：打开隔离窗口 → 拦截 `mobileschedule://auth/callback?ticket=...`
-   * → `POST /api/auth/oidc/mobile/exchange` 换取会话令牌。
+   * → `POST /api/auth/mobile/exchange` 换取会话令牌。
    */
   async loginWithOidc(authChannel: 'primary' | 'cdn' = 'primary'): Promise<DesktopCloudStatus> {
     const openLoginWindow = this.options.openLoginWindow
@@ -729,7 +729,7 @@ export class CloudAccountService {
     for (const candidate of ordered) {
       let response: { status: number; text: string; setCookie: string[] }
       try {
-        response = await this.requestOnce(candidate, '/api/auth/oidc/mobile/exchange', {
+        response = await this.requestOnce(candidate, '/api/auth/mobile/exchange', {
           method: 'POST',
           body: { ticket, codeVerifier },
           auth: false,
