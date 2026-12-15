@@ -55,6 +55,26 @@ object ChangelogRepository {
      */
     val bundledChangelogs: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            versionName = "1.9.2",
+            releaseDate = "2026-12-15",
+            releaseTitle = "桌面端安装向导/便携双形态发布、双端联合发版与桌面更新检查",
+            highlights = listOf(
+                "Windows 桌面端打包升级：支持一次性生成 NSIS 安装向导版、Portable 便携单文件版与 Zip 免安装压缩包，自动在无 '@' 临时目录暂存以规避特殊路径构建异常",
+                "双端联合发布流水线：GitHub Actions 在 v* 发版时并行构建 Android 四架构 APK 与 Windows 桌面端三形态产物，完成桌面端冒烟测试后统一汇总至同一 Release",
+                "桌面端检查更新：设置中心新增版本检查卡片，支持识别强制更新标记并切换 GitHub 直连或加速镜像下载对应安装包",
+                "版本体系对齐：桌面端与 Android 端默认版本统一对齐至 1.9.2（Android versionCode 10902）",
+            ),
+            fullNotes = """
+                ### 桌面端双形态打包与工程增强
+                - `electron-builder` 默认同时产出 `FJNU-Schedule-Setup-<version>-x64.exe`（安装向导版）、`FJNU-Schedule-Portable-<version>-x64.exe`（便携单文件版）与 `FJNU-Schedule-<version>-x64.zip`（免安装压缩包）。
+                - 打包脚本支持版本与输出目录覆写，在工作区含 `@` 字符时自动切换至系统临时目录无 `@` 暂存区打包并容错同步产物。
+
+                ### 桌面端检查更新与双端联合发布
+                - 桌面端「设置中心」新增版本检查与下载镜像切换（GitHub 直连、`gh-proxy.com`、`ghproxy.net`），支持一键直达安装向导版、便携版或压缩包下载。
+                - GitHub Actions 联合发布流水线新增 Windows 构建与 `--smoke-test` 校验任务，与 Android 产物共同生成统一 `SHA256SUMS.txt` 并发布至同一 GitHub Release。
+            """.trimIndent(),
+        ),
+        ChangelogEntry(
             versionName = "1.9.1",
             releaseDate = "2026-12-15",
             releaseTitle = "修复全校课表筛选/搜索闪退与全仓安全、并发稳定性加固",
