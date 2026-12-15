@@ -14,13 +14,13 @@ val ciVersionName = (project.findProperty("appVersionName") as? String)
     ?.removePrefix("v")
     ?.removePrefix("V")
     ?.takeIf { it.isNotEmpty() }
-    ?: "1.9.3"
+    ?: "1.9.4"
 
 val ciVersionCode = (project.findProperty("appVersionCode") as? String)
     ?.trim()
     ?.toIntOrNull()
     ?.takeIf { it > 0 }
-    ?: 10903
+    ?: 10904
 
 val releaseKeystorePath = (project.findProperty("ANDROID_KEYSTORE_PATH") as? String)
     ?.trim()

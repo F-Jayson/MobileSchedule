@@ -55,6 +55,21 @@ object ChangelogRepository {
      */
     val bundledChangelogs: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            versionName = "1.9.4",
+            releaseDate = "2026-12-15",
+            releaseTitle = "修复桌面端统一账号登录换票与回调窗口拦截问题",
+            highlights = listOf(
+                "修复桌面端首次统一账号登录时 PKCE 换票接口路径偏差导致的换票失败问题",
+                "重构桌面端隔离登录窗口为非持久化独立会话，并接入协议层与回调页 DOM 双重拦截，彻底解决登录后停留成功页不关闭问题",
+                "同步双端版本号至 1.9.4 并补充登录窗口自动化回归测试",
+            ),
+            fullNotes = """
+                • 桌面端统一账号登录修复：将 PKCE 换票请求路径与服务端 `/api/auth/mobile/exchange` 对齐，解决首次认证后提示换票失败的问题。
+                • 登录窗口会话隔离与回调捕获升级：每次登录启用独立非持久化内存分区，并通过 Electron 协议层拦截 `mobileschedule://auth/callback` 及回调页 DOM 兜底读取，解决再次登录停留在登录成功页不跳转关闭的问题。
+                • 工程与回归保障：新增桌面端登录窗口单元测试，保持 Android 端与桌面端版本号同步至 1.9.4。
+            """.trimIndent(),
+        ),
+        ChangelogEntry(
             versionName = "1.9.3",
             releaseDate = "2026-12-15",
             releaseTitle = "桌面端接入完整云账号登录、三端课表同步与账号中心",

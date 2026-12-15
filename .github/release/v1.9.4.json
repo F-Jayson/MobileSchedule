@@ -1,0 +1,27 @@
+{
+  "version": "1.9.4",
+  "forceUpdate": false,
+  "summary": "修复桌面端统一账号首次登录提示换票失败及再次登录停留在登录成功页不关闭的问题，并同步双端版本号至 1.9.4。",
+  "reasons": [],
+  "sections": [
+    {
+      "title": "桌面端统一账号登录修复",
+      "items": [
+        "将桌面端 PKCE 换票接口路径对齐服务端 `/api/auth/mobile/exchange`，彻底解决首次统一账号认证后提示换票失败的问题。",
+        "将桌面端隔离登录窗口改为每次登录创建独立非持久化内存会话分区，消除旧 SSO 会话残留与异步清理竞态。",
+        "接入 Electron 会话协议层 `mobileschedule://` 拦截，并保留导航事件监听与 `/api/auth/oidc/callback` 页面 DOM 兜底提取，解决登录后停留在「统一账号登录成功」页面不自动跳转关闭的问题。"
+      ]
+    },
+    {
+      "title": "稳定性与双端同步",
+      "items": [
+        "补充桌面端登录窗口回归单元测试，覆盖协议拦截、回调页 DOM 兜底与认证错误即刻关闭提示。",
+        "Android 与 Windows 桌面端版本号同步对齐至 1.9.4，现有本地课表、设置与云同步数据均可平滑保留。"
+      ]
+    }
+  ],
+  "upgradeSteps": [
+    "Android 用户：下载与设备架构匹配的 APK（不确定时选 universal）直接覆盖安装，本地课表与设置会自动保留。",
+    "Windows 桌面端用户：推荐下载 `FJNU-Schedule-Setup-1.9.4-x64.exe` 覆盖安装，或下载 `FJNU-Schedule-Portable-1.9.4-x64.exe` 直接运行，更新后即可正常完成统一账号登录与三端云同步。"
+  ]
+}
