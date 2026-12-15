@@ -1,6 +1,6 @@
 {
   "name": "@fjnu-schedule/desktop",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "private": true,
   "author": "FJNU MobileSchedule Team",
   "description": "福建师范大学课程表 Electron 桌面端应用",
