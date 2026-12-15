@@ -425,6 +425,8 @@ export interface RuntimeCapabilities {
   supportsDesktopWidget: boolean
   supportsWebDav: boolean
   canManageCampusArchive: boolean
+  /** 桌面端是否已接入云账号体系（统一登录 + 课表云同步）；缺省视为 false，保持旧调用方向后兼容。 */
+  supportsCloudAccount?: boolean
 }
 
 /**
@@ -634,6 +636,150 @@ export interface CampusManifest {
   termsOverview?: ClassArchiveTermsOverview
   /** 可自动复用历史学期推算的前瞻目标学期列表 */
   forecastTargets?: ForecastTermTarget[]
+}
+
+// ==================== 桌面端云账号与课表云同步 ====================
+
+/** 云端快照里单条课程安排的来源标记（与 server `SyncOriginSchema` 对齐）。 */
+export type CloudSyncOriginType = 'MANUAL' | 'LEGACY' | 'SCHOOL_IMPORT'
+
+export interface CloudSyncOriginPayload {
+  type: CloudSyncOriginType
+  schoolId?: string | null
+  sourceId?: string | null
+  sourceTermId?: string | null
+  sourceEntryId?: string | null
+}
+
+export interface CloudSyncSectionTimePayload {
+  section: number
+  start: string // HH:mm
+  end: string // HH:mm
+}
+
+export interface CloudSyncArrangementPayload {
+  name: string
+  teacher?: string | null
+  location?: string | null
+  dayOfWeek: number
+  startSection: number
+  endSection: number
+  weeks: number[]
+  origin?: CloudSyncOriginPayload
+}
+
+export interface CloudSyncCourseNotePayload {
+  courseName: string
+  noteText?: string
+  customColorIndex?: number | null
+  updatedAt?: number
+}
+
+/** 调休规则以课程标识（courseKey）而非课程主键引用课程，跨设备重建后主键必然不同。 */
+export interface CloudSyncOverridePayload {
+  type: ScheduleOverrideType
+  targetCourseKey?: string | null
+  targetWeek?: number | null
+  sourceDate?: string | null
+  mappedDate?: string | null
+  overrideLocation?: string | null
+  overrideStartSection?: number | null
+  overrideEndSection?: number | null
+  reason?: string | null
+  createdAt?: number
+}
+
+export interface CloudSyncCourseTaskPayload {
+  courseKey: string
+  title: string
+  content?: string | null
+  deadlineEpochMillis: number
+  type?: CourseTaskType
+  isCompleted?: boolean
+  createdAt?: number
+}
+
+export interface CloudSyncCampusTaskPayload {
+  title: string
+  content?: string | null
+  deadlineEpochMillis: number
+  type?: CourseTaskType
+  isCompleted?: boolean
+  createdAt?: number
+}
+
+/** 单学期完整云端快照（与 server `SyncSemesterSchema` 的字段一一对应）。 */
+export interface CloudSyncSemesterPayload {
+  displayName: string
+  isActive: boolean
+  firstWeekMonday?: string | null
+  totalWeeks?: number | null
+  totalSections?: number | null
+  sectionTimes: CloudSyncSectionTimePayload[]
+  arrangements: CloudSyncArrangementPayload[]
+  courseNotes: CloudSyncCourseNotePayload[]
+  overrides: CloudSyncOverridePayload[]
+  courseTasks: CloudSyncCourseTaskPayload[]
+  campusTasks: CloudSyncCampusTaskPayload[]
+}
+
+/**
+ * 推送到 `/sync/snapshot` 的请求体（与 server `CloudSyncPutBodySchema` 对齐）。
+ * 云端 GET 响应会额外携带 `revision` / `updatedAt` / `contentHash`，因此一并声明为可选字段，
+ * 便于客户端在同一个类型下同时表达「拉取结果」与「推送负载」。
+ */
+export interface CloudSyncSnapshotPayload {
+  formatVersion: 1
+  updatedBy: string
+  /** 推送所基于的云端版本号；云端已有数据时必须提供，避免旧快照覆盖新数据。 */
+  baseRevision?: number
+  semesters: CloudSyncSemesterPayload[]
+  /** 以下字段仅在服务端返回的快照元信息中出现，推送时可忽略。 */
+  revision?: number
+  updatedAt?: number
+  contentHash?: string
+}
+
+/** 桌面端云账号配置（作用于桌面端本地，不随课表快照同步）。 */
+export interface DesktopCloudConfig {
+  serverOrigin: string
+  fallbackOrigin: string
+  autoSyncCampus: boolean
+}
+
+/** 桌面端云账号与云同步的综合状态快照，供设置页与状态栏展示。 */
+export interface DesktopCloudStatus {
+  serverOrigin: string
+  fallbackOrigin: string
+  authenticated: boolean
+  /** 刷新令牌是否已写入系统安全存储（keytar / 安全存储不可用时为 false）。 */
+  persistedTokenSecurely: boolean
+  tokenError: string | null
+  authStatus: AuthSessionStatus | null
+  lastSyncedRevision: number | null
+  lastSyncedHash: string | null
+  lastSyncedAt: number | null
+}
+
+/** 一次桌面端课表云同步的结论动作。 */
+export type DesktopCloudSyncAction = 'pull' | 'push' | 'noop' | 'conflict'
+
+export interface DesktopCloudSyncResult {
+  action: DesktopCloudSyncAction
+  revision: number
+  contentHash: string
+  semesterCount: number
+  totalCourses: number
+  syncMode: CloudSyncMode
+  message: string
+}
+
+/** 全校课表（校园共享数据集）云同步结果。 */
+export interface DesktopCampusCloudSyncResult {
+  snapshotUpdated: boolean
+  termsCount: number
+  activeTermKey: string | null
+  message: string
 }
 
 

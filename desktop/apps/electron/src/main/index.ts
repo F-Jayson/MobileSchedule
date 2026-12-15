@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, safeStorage, shell } from 'electron'
 import { DesktopDatabase } from './db/database.js'
 import { scheduleChangeBus } from './bus/scheduleChangeBus.js'
 import { registerIpcHandlers } from './ipc/registerIpcHandlers.js'
@@ -15,6 +15,9 @@ import { ReminderScheduler } from './services/reminderScheduler.js'
 import { WebDavService } from './services/webDavService.js'
 import { TrayManager, createAppNativeIcon } from './services/trayManager.js'
 import { ClassTimetableArchiveService } from './services/classTimetableArchiveService.js'
+import { CloudAccountService } from './services/cloudAccountService.js'
+import { CloudCampusProxy } from './services/cloudCampusProxy.js'
+import { CloudLoginWindowManager } from './services/cloudLoginWindow.js'
 import { isExternalLinkAllowed } from './utils/externalLink.js'
 
 let mainWindow: BrowserWindow | null = null
@@ -25,6 +28,7 @@ let widgetWindow: WidgetWindowManager | null = null
 let isQuitting = false
 
 const zhengfangWindow = new ZhengfangImportWindowManager()
+const cloudLoginWindow = new CloudLoginWindowManager()
 const trayManager = new TrayManager()
 
 const isSmokeTest = process.argv.includes('--smoke-test')
@@ -117,6 +121,29 @@ async function bootstrap(): Promise<void> {
     join(userDataDir, 'campus-snapshots'),
   )
 
+  // 云账号（统一登录 + 三端课表同步）：令牌经 safeStorage（Windows DPAPI / macOS Keychain）加密落盘。
+  const cloudAccountService = new CloudAccountService({
+    db: database,
+    repository,
+    changeBus: scheduleChangeBus,
+    campusSnapshotStore,
+    configFilePath: join(userDataDir, 'cloud-account-config.json'),
+    safeStorage,
+    openLoginWindow: (options) =>
+      cloudLoginWindow.openAndWait({
+        startUrl: options.startUrl,
+        parent: mainWindow,
+        timeoutMs: options.timeoutMs,
+      }),
+    openExternal: (url) => shell.openExternal(url),
+  })
+  const cloudCampusProxy = new CloudCampusProxy({
+    cloudAccountService,
+    campusSnapshotStore,
+    classArchiveService,
+    changeBus: scheduleChangeBus,
+  })
+
   widgetWindow = new WidgetWindowManager(settingsStore)
   reminderScheduler = new ReminderScheduler(effectiveSchedule, settingsStore, () =>
     focusOrCreateMainWindow(settingsStore),
@@ -135,6 +162,8 @@ async function bootstrap(): Promise<void> {
     reminderScheduler,
     webDavService,
     classArchiveService,
+    cloudAccountService,
+    cloudCampusProxy,
     getMainWindow: () => mainWindow,
   })
 
@@ -358,6 +387,8 @@ app.on('before-quit', () => {
   widgetWindow = null
   trayManager.destroy()
   void zhengfangWindow.closeAndClear()
+  cloudLoginWindow.closeActive('应用即将退出，已取消统一账号登录')
+  void cloudLoginWindow.clearPartition()
   unsubscribeBus?.()
   unsubscribeBus = null
   database?.close()

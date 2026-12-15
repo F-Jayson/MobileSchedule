@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   BookOpen,
   Building2,
@@ -6,6 +6,7 @@ import {
   CalendarRange,
   CheckSquare,
   Clock3,
+  Cloud,
   Compass,
   DownloadCloud,
   Moon,
@@ -13,7 +14,7 @@ import {
   Sun,
   Users,
 } from 'lucide-react'
-import { formatLocalIsoDate } from '@fjnu-schedule/core'
+import { formatLocalIsoDate, type DesktopCloudStatus } from '@fjnu-schedule/core'
 import { type NavTab, type ThemeColor, useAppStore } from './stores/appStore'
 import { useScheduleStore } from './stores/scheduleStore'
 import { SchedulePage } from './pages/SchedulePage'
@@ -26,6 +27,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import { SchoolSchedulePage } from './pages/SchoolSchedulePage'
 import { RoomSchedulePage } from './pages/RoomSchedulePage'
 import { ForecastSchedulePage } from './pages/ForecastSchedulePage'
+import { getCloudApi } from './components/settings/CloudAccountCard'
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof CalendarDays }> = [
   { id: 'schedule', label: '周课表', icon: CalendarDays },
@@ -62,6 +64,24 @@ export function App() {
     setErrorMessage,
   } = useAppStore()
   const { refreshAll } = useScheduleStore()
+  const [cloudStatus, setCloudStatus] = useState<DesktopCloudStatus | null>(null)
+  const supportsCloudAccount = typeof getCloudApi()?.getCloudStatus === 'function'
+
+  /** 静默刷新云账号登录态：失败时保持上一次状态，不打断离线使用。 */
+  const refreshCloudStatus = useCallback(async () => {
+    const cloudApi = getCloudApi()
+    if (!cloudApi?.getCloudStatus) return
+    try {
+      setCloudStatus(await cloudApi.getCloudStatus())
+    } catch {
+      // 云端不可达时保持离线优先，不弹出错误
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!supportsCloudAccount) return
+    void refreshCloudStatus()
+  }, [refreshCloudStatus, supportsCloudAccount])
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', themeMode === 'dark')
@@ -80,6 +100,11 @@ export function App() {
       if (!cancelled) {
         setLastBusEvent(event)
         void refreshAll()
+        // 账号登录/登出会改写桌面端设置并广播 settings 事件，
+        // 学期切换广播 semester 事件；两者都可能改变云账号绑定状态，静默刷新即可。
+        if (event.topic === 'settings' || event.topic === 'semester') {
+          void refreshCloudStatus()
+        }
       }
     })
 
@@ -101,7 +126,7 @@ export function App() {
       cancelled = true
       unsubscribe()
     }
-  }, [refreshAll, setBootstrap, setDbHealth, setErrorMessage, setLastBusEvent])
+  }, [refreshAll, refreshCloudStatus, setBootstrap, setDbHealth, setErrorMessage, setLastBusEvent])
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0]
 
@@ -212,11 +237,36 @@ export function App() {
             <h1 className="text-sm font-semibold">{currentNav.label}</h1>
             <span className="text-xs text-slate-400">{formatLocalIsoDate()}</span>
           </div>
-          {errorMessage && (
-            <span className="max-w-md truncate text-xs text-rose-600 dark:text-rose-400">
-              {errorMessage}
-            </span>
-          )}
+          <div className="flex items-center gap-3">
+            {errorMessage && (
+              <span className="max-w-md truncate text-xs text-rose-600 dark:text-rose-400">
+                {errorMessage}
+              </span>
+            )}
+            {supportsCloudAccount && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                title={
+                  cloudStatus?.authenticated
+                    ? `当前云账号：${cloudStatus.authStatus?.user?.nickname ?? '已登录'}（点击前往云账号中心）`
+                    : '未绑定云账号（点击前往设置中心绑定）'
+                }
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  cloudStatus?.authenticated
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                <span className="max-w-40 truncate">
+                  {cloudStatus?.authenticated
+                    ? `已登录 · ${cloudStatus.authStatus?.user?.nickname ?? '云账号'}`
+                    : '未登录 · 点击绑定云账号'}
+                </span>
+              </button>
+            )}
+          </div>
         </header>
         <section className="min-h-0 flex-1 overflow-hidden">{renderContent()}</section>
       </main>

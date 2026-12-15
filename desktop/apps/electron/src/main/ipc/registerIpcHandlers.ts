@@ -59,6 +59,26 @@ import type {
 } from '../services/classTimetableArchiveService.js'
 import { checkForDesktopUpdate } from '../services/desktopUpdateService.js'
 import { isExternalLinkAllowed } from '../utils/externalLink.js'
+import type { CloudAccountService } from '../services/cloudAccountService.js'
+import type { CloudCampusProxy } from '../services/cloudCampusProxy.js'
+import type {
+  CalendarSubscriptionStatus,
+  CloudHistorySnapshotItem,
+  CloudSyncMeta,
+  CloudSyncMode,
+  DesktopCampusCloudSyncResult,
+  DesktopCloudConfig,
+  DesktopCloudStatus,
+  DesktopCloudSyncResult,
+  RedeemedScheduleShare,
+  RedeemedShareSchedule,
+  ScheduleShareCreated,
+  ScheduleShareSummary,
+  ShareKeyCreated,
+  ShareKeyPrivacyMode,
+  ShareKeySummary,
+  UserSessionSummary,
+} from '@fjnu-schedule/core'
 
 const PositiveIdSchema = z.number().int().positive()
 
@@ -118,6 +138,8 @@ export interface RegisterIpcDeps {
   reminderScheduler: ReminderScheduler
   webDavService: WebDavService
   classArchiveService: ClassTimetableArchiveService
+  cloudAccountService: CloudAccountService
+  cloudCampusProxy: CloudCampusProxy
   getMainWindow: () => BrowserWindow | null
 }
 
@@ -137,6 +159,8 @@ export function registerIpcHandlers({
   reminderScheduler,
   webDavService,
   classArchiveService,
+  cloudAccountService,
+  cloudCampusProxy,
   getMainWindow,
 }: RegisterIpcDeps): void {
   // ---- 系统与健康度 ----
@@ -503,12 +527,12 @@ export function registerIpcHandlers({
     return classArchiveService.loadFromFile(picked.filePaths[0])
   })
 
-  ipcMain.handle('import:getClassJsonlInfo', (_event, rawInput: unknown): ClassArchiveLoadInfo | null => {
+  ipcMain.handle('import:getClassJsonlInfo', async (_event, rawInput: unknown): Promise<ClassArchiveLoadInfo | null> => {
     const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
-    return classArchiveService.getInfo(input?.termKey)
+    return cloudCampusProxy.getClassArchiveInfo(input?.termKey)
   })
 
-  ipcMain.handle('import:searchClassJsonl', (_event, rawInput: unknown): ClassTimetableSummary[] => {
+  ipcMain.handle('import:searchClassJsonl', async (_event, rawInput: unknown): Promise<ClassTimetableSummary[]> => {
     const input = z
       .object({
         keyword: z.string().optional(),
@@ -521,28 +545,28 @@ export function registerIpcHandlers({
       .optional()
       .parse(rawInput)
     const { termKey, ...searchOptions } = input ?? {}
-    return classArchiveService.search(searchOptions, termKey)
+    return cloudCampusProxy.searchClassArchive(searchOptions, termKey)
   })
 
   ipcMain.handle(
     'school:getClassSchedule',
-    (_event, rawInput: unknown): SchoolClassScheduleDetail | null => {
+    async (_event, rawInput: unknown): Promise<SchoolClassScheduleDetail | null> => {
       const { classKey, termKey } = z
         .object({ classKey: z.string().min(1), termKey: z.string().optional() })
         .parse(rawInput)
-      return classArchiveService.getClassSchedule(classKey, termKey)
+      return cloudCampusProxy.getClassSchedule(classKey, termKey)
     },
   )
 
   // ---- 教室课表（基于全校档案倒排索引） ----
-  ipcMain.handle('roomSchedule:getOverview', (_event, rawInput: unknown): RoomIndexOverview => {
+  ipcMain.handle('roomSchedule:getOverview', async (_event, rawInput: unknown): Promise<RoomIndexOverview> => {
     const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
-    return classArchiveService.getRoomIndexOverview(input?.termKey)
+    return cloudCampusProxy.getRoomOverview(input?.termKey)
   })
 
   ipcMain.handle(
     'roomSchedule:listRooms',
-    (_event, rawInput: unknown): IndexedRoomSummary[] => {
+    async (_event, rawInput: unknown): Promise<IndexedRoomSummary[]> => {
       const input = z
         .object({
           campus: z.string().optional(),
@@ -554,24 +578,24 @@ export function registerIpcHandlers({
         .optional()
         .parse(rawInput)
       const { termKey, ...listOptions } = input ?? {}
-      return classArchiveService.listIndexedRooms(listOptions, termKey)
+      return cloudCampusProxy.listRooms(listOptions, termKey)
     },
   )
 
   ipcMain.handle(
     'roomSchedule:getRoomDetail',
-    (_event, rawInput: unknown): IndexedRoomDetail | null => {
+    async (_event, rawInput: unknown): Promise<IndexedRoomDetail | null> => {
       const { roomName, termKey } = z
         .object({ roomName: z.string().min(1), termKey: z.string().optional() })
         .parse(rawInput)
-      return classArchiveService.getRoomScheduleDetail(roomName, termKey)
+      return cloudCampusProxy.getRoomDetail(roomName, termKey)
     },
   )
 
   // ---- 前瞻课表（参考一年前同专业历史课表） ----
-  ipcMain.handle('forecast:getSourceInfo', (_event, rawInput: unknown): ForecastSourceInfo => {
+  ipcMain.handle('forecast:getSourceInfo', async (_event, rawInput: unknown): Promise<ForecastSourceInfo> => {
     const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
-    return classArchiveService.getForecastSourceInfo(input?.termKey)
+    return cloudCampusProxy.getForecastSourceInfo(input?.termKey)
   })
 
   ipcMain.handle('forecast:pickReferenceJsonlFile', async (): Promise<ForecastSourceInfo | null> => {
@@ -592,12 +616,12 @@ export function registerIpcHandlers({
     return classArchiveService.clearForecastArchive()
   })
 
-  ipcMain.handle('forecast:getOptions', (_event, rawInput: unknown): ForecastTargetOption[] => {
+  ipcMain.handle('forecast:getOptions', async (_event, rawInput: unknown): Promise<ForecastTargetOption[]> => {
     const input = z.object({ termKey: z.string().optional() }).optional().parse(rawInput)
-    return classArchiveService.getForecastOptions(input?.termKey)
+    return cloudCampusProxy.getForecastOptions(input?.termKey)
   })
 
-  ipcMain.handle('forecast:compute', (_event, rawInput: unknown): ForecastScheduleResult => {
+  ipcMain.handle('forecast:compute', async (_event, rawInput: unknown): Promise<ForecastScheduleResult> => {
     const input = z
       .object({
         collegeName: z.string().optional(),
@@ -610,22 +634,22 @@ export function registerIpcHandlers({
         referenceTermKey: z.string().optional(),
       })
       .parse(rawInput)
-    return classArchiveService.computeForecast(input)
+    return cloudCampusProxy.computeForecast(input)
   })
 
   // ---- 多学期全校课表库（活跃学期 + 前瞻目标学期） ----
-  ipcMain.handle('campus:listTerms', (): ClassArchiveTermsOverview => {
-    return classArchiveService.listTerms()
+  ipcMain.handle('campus:listTerms', async (): Promise<ClassArchiveTermsOverview> => {
+    return cloudCampusProxy.listTerms()
   })
 
   ipcMain.handle(
     'campus:getForecastTermTargets',
-    (_event, rawInput: unknown): ForecastTermTarget[] => {
+    async (_event, rawInput: unknown): Promise<ForecastTermTarget[]> => {
       const input = z
         .object({ horizonSemesters: z.number().int().min(1).max(24).optional() })
         .optional()
         .parse(rawInput)
-      return classArchiveService.getForecastTermTargets(input?.horizonSemesters)
+      return cloudCampusProxy.getForecastTermTargets(input?.horizonSemesters)
     },
   )
 
@@ -747,4 +771,327 @@ export function registerIpcHandlers({
     const { fileName } = z.object({ fileName: z.string().min(1) }).parse(rawInput)
     await webDavService.deleteBackup(fileName)
   })
+
+  // ==================== 云账号与三端课表云同步 ====================
+
+  const CloudOriginInputSchema = z.object({
+    serverOrigin: z.string().optional(),
+    fallbackOrigin: z.string().optional(),
+    autoSyncCampus: z.boolean().optional(),
+  })
+
+  ipcMain.handle('cloud:getConfig', (): DesktopCloudConfig => cloudAccountService.getConfig())
+
+  ipcMain.handle(
+    'cloud:saveConfig',
+    (_event, rawInput: unknown): DesktopCloudConfig => {
+      const patch = CloudOriginInputSchema.parse(rawInput ?? {})
+      return cloudAccountService.saveConfig(patch)
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:getStatus',
+    async (_event, rawInput?: unknown): Promise<DesktopCloudStatus> => {
+      const input = z
+        .object({ refreshRemote: z.boolean().optional() })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.fetchStatus(Boolean(input?.refreshRemote))
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:loginWithOidc',
+    async (_event, rawInput: unknown): Promise<DesktopCloudStatus> => {
+      const input = z
+        .object({ authChannel: z.enum(['primary', 'cdn']).optional() })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.loginWithOidc(input?.authChannel ?? 'primary')
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:loginWithDev',
+    async (_event, rawInput: unknown): Promise<DesktopCloudStatus> => {
+      const input = z
+        .object({
+          subject: z.string().trim().min(1).max(120).optional(),
+          nickname: z.string().trim().min(1).max(60).optional(),
+          email: z.string().trim().email().max(190).optional(),
+          role: z.enum(['user', 'admin']).optional(),
+        })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.loginWithDev(input ?? {})
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:logout',
+    async (_event, rawInput: unknown): Promise<DesktopCloudStatus> => {
+      const input = z.object({ global: z.boolean().optional() }).optional().parse(rawInput)
+      return cloudAccountService.logout(input?.global ?? false)
+    },
+  )
+
+  ipcMain.handle('cloud:getSyncMeta', async (): Promise<CloudSyncMeta> => {
+    return cloudAccountService.getSyncMeta()
+  })
+
+  ipcMain.handle(
+    'cloud:updateSyncMode',
+    async (_event, rawInput: unknown): Promise<CloudSyncMeta> => {
+      const { syncMode } = z
+        .object({ syncMode: z.enum(['MOBILE_TO_WEB', 'WEB_TO_MOBILE', 'BIDIRECTIONAL']) })
+        .parse(rawInput)
+      return cloudAccountService.updateSyncMode(syncMode as CloudSyncMode)
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:syncNow',
+    async (_event, rawInput: unknown): Promise<DesktopCloudSyncResult> => {
+      const input = z
+        .object({ strategy: z.enum(['auto', 'pull', 'push']).optional() })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.syncNow(input?.strategy ?? 'auto')
+    },
+  )
+
+  // ---- 分享密钥（比对密钥） ----
+  ipcMain.handle('cloud:listShareKeys', async (): Promise<ShareKeySummary[]> => {
+    return cloudAccountService.listShareKeys()
+  })
+
+  ipcMain.handle(
+    'cloud:createShareKey',
+    async (_event, rawInput: unknown): Promise<ShareKeyCreated> => {
+      const input = z
+        .object({
+          label: z.string().trim().max(40).optional(),
+          ttlMinutes: z.number().int().min(5).max(10080).optional(),
+          privacyMode: z.enum(['BUSY_ONLY', 'FULL_SCHEDULE']).optional(),
+          maxUses: z.number().int().min(1).max(50).nullable().optional(),
+        })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.createShareKey({
+        label: input?.label,
+        ttlMinutes: input?.ttlMinutes,
+        privacyMode: input?.privacyMode as ShareKeyPrivacyMode | undefined,
+        maxUses: input?.maxUses,
+      })
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:revokeShareKey',
+    async (_event, rawInput: unknown): Promise<void> => {
+      const { shareKeyId } = z.object({ shareKeyId: PositiveIdSchema }).parse(rawInput)
+      await cloudAccountService.revokeShareKey(shareKeyId)
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:redeemShareKey',
+    async (_event, rawInput: unknown): Promise<RedeemedShareSchedule> => {
+      const { key } = z.object({ key: z.string().trim().min(8).max(40) }).parse(rawInput)
+      return cloudAccountService.redeemShareKey(key)
+    },
+  )
+
+  // ---- 课表分享码 ----
+  ipcMain.handle('cloud:listScheduleShares', async (): Promise<ScheduleShareSummary[]> => {
+    return cloudAccountService.listScheduleShares()
+  })
+
+  ipcMain.handle(
+    'cloud:createScheduleShare',
+    async (_event, rawInput: unknown): Promise<ScheduleShareCreated> => {
+      const input = z
+        .object({
+          semesterId: PositiveIdSchema.optional(),
+          label: z.string().trim().max(40).optional(),
+          ttlMinutes: z.number().int().min(15).max(10080).optional(),
+          maxUses: z.number().int().min(1).max(200).nullable().optional(),
+        })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.createScheduleShare(input ?? {})
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:revokeScheduleShare',
+    async (_event, rawInput: unknown): Promise<void> => {
+      const { shareId } = z.object({ shareId: PositiveIdSchema }).parse(rawInput)
+      await cloudAccountService.revokeScheduleShare(shareId)
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:redeemScheduleShare',
+    async (_event, rawInput: unknown): Promise<RedeemedScheduleShare> => {
+      const { code } = z.object({ code: z.string().trim().min(6).max(40) }).parse(rawInput)
+      return cloudAccountService.redeemScheduleShare(code)
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:importRedeemedScheduleShare',
+    async (
+      _event,
+      rawInput: unknown,
+    ): Promise<{ semester: Semester; importedCount: number }> => {
+      const input = z
+        .object({
+          share: z.record(z.string(), z.unknown()),
+          activate: z.boolean().optional(),
+        })
+        .parse(rawInput)
+      return cloudAccountService.importRedeemedScheduleShare(
+        input.share as unknown as RedeemedScheduleShare,
+        input.activate ?? true,
+      )
+    },
+  )
+
+  // ---- 云端历史快照（时光机） ----
+  ipcMain.handle('cloud:listHistorySnapshots', async (): Promise<CloudHistorySnapshotItem[]> => {
+    return cloudAccountService.listHistorySnapshots()
+  })
+
+  ipcMain.handle(
+    'cloud:createHistorySnapshot',
+    async (_event, rawInput: unknown): Promise<CloudHistorySnapshotItem> => {
+      const input = z
+        .object({ label: z.string().trim().max(60).optional() })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.createHistorySnapshot(input?.label)
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:restoreHistorySnapshot',
+    async (_event, rawInput: unknown) => {
+      const { snapshotId } = z.object({ snapshotId: PositiveIdSchema }).parse(rawInput)
+      return cloudAccountService.restoreHistorySnapshot(snapshotId)
+    },
+  )
+
+  // ---- 个人日历订阅 ----
+  ipcMain.handle(
+    'cloud:getCalendarSubscription',
+    async (): Promise<CalendarSubscriptionStatus> => {
+      return cloudAccountService.getCalendarSubscription()
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:enableCalendarSubscription',
+    async (): Promise<CalendarSubscriptionStatus> => {
+      return cloudAccountService.enableCalendarSubscription()
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:rotateCalendarSubscription',
+    async (): Promise<CalendarSubscriptionStatus> => {
+      return cloudAccountService.rotateCalendarSubscription()
+    },
+  )
+
+  ipcMain.handle(
+    'cloud:disableCalendarSubscription',
+    async (): Promise<CalendarSubscriptionStatus> => {
+      return cloudAccountService.disableCalendarSubscription()
+    },
+  )
+
+  // ---- 多端活跃会话 ----
+  ipcMain.handle('cloud:listSessions', async (): Promise<UserSessionSummary[]> => {
+    return cloudAccountService.listSessions()
+  })
+
+  ipcMain.handle('cloud:revokeSession', async (_event, rawInput: unknown): Promise<void> => {
+    const { sessionId } = z.object({ sessionId: z.string().trim().min(16).max(16) }).parse(rawInput)
+    await cloudAccountService.revokeSession(sessionId)
+  })
+
+  ipcMain.handle('cloud:revokeOtherSessions', async (): Promise<number> => {
+    const res = await cloudAccountService.revokeOtherSessions()
+    return res.revoked
+  })
+
+  // ---- 校园公共数据集云同步与代理 ----
+  ipcMain.handle('cloud:getCampusManifest', async () => {
+    return cloudCampusProxy.getCampusManifest()
+  })
+
+  ipcMain.handle(
+    'cloud:syncCampusSnapshot',
+    async (): Promise<DesktopCampusCloudSyncResult> => {
+      return cloudCampusProxy.syncCampusSnapshot()
+    },
+  )
+
+  // ---- 管理端校园数据集 ----
+  ipcMain.handle('cloud:getAdminCampusStatus', async () => {
+    return cloudAccountService.getAdminCampusStatus()
+  })
+
+  ipcMain.handle(
+    'cloud:uploadAdminCampusSnapshot',
+    async (_event, rawInput: unknown) => {
+      const input = z
+        .object({
+          rawJson: z.string().min(2),
+          sourceName: z.string().max(180).optional(),
+        })
+        .parse(rawInput)
+      return cloudAccountService.uploadAdminCampusSnapshot(input)
+    },
+  )
+
+  ipcMain.handle('cloud:upsertAdminCampusTerm', async (_event, rawInput: unknown) => {
+    const input = z
+      .object({
+        rawText: z.string().min(2),
+        sourceName: z.string().max(180).optional(),
+        yearStart: z.number().int().min(1900).max(2098).optional(),
+        term: z.union([z.literal(1), z.literal(2)]).optional(),
+        termKey: z.string().optional(),
+        setAsActive: z.boolean().optional(),
+      })
+      .parse(rawInput)
+    return cloudAccountService.upsertAdminCampusTerm(input)
+  })
+
+  ipcMain.handle(
+    'cloud:activateAdminCampusTerm',
+    async (_event, rawInput: unknown) => {
+      const { termKey } = z.object({ termKey: z.string().min(1) }).parse(rawInput)
+      return cloudAccountService.activateAdminCampusTerm(termKey)
+    },
+  )
+
+  ipcMain.handle('cloud:deleteAdminCampusTerm', async (_event, rawInput: unknown) => {
+    const { termKey } = z.object({ termKey: z.string().min(1) }).parse(rawInput)
+    return cloudAccountService.deleteAdminCampusTerm(termKey)
+  })
+
+  ipcMain.handle(
+    'cloud:listAdminAuditLogs',
+    async (_event, rawInput: unknown) => {
+      const input = z
+        .object({ limit: z.number().int().min(1).max(200).optional() })
+        .optional()
+        .parse(rawInput)
+      return cloudAccountService.listAdminAuditLogs(input?.limit ?? 50)
+    },
+  )
 }

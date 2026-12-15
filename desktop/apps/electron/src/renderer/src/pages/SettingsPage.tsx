@@ -3,6 +3,7 @@ import {
   FJNU_DEFAULT_SECTION_TIMES,
   FJNU_DEFAULT_TOTAL_SECTIONS,
   FJNU_DEFAULT_TOTAL_WEEKS,
+  type DesktopCloudStatus,
   type SectionTime,
   type Semester,
 } from '@fjnu-schedule/core'
@@ -21,6 +22,9 @@ import { useScheduleStore } from '../stores/scheduleStore'
 import { DesktopFeaturesCard } from '../components/settings/DesktopFeaturesCard'
 import { DesktopUpdateCard } from '../components/settings/DesktopUpdateCard'
 import { WebDavSyncCard } from '../components/settings/WebDavSyncCard'
+import { CloudAccountCard, getCloudApi } from '../components/settings/CloudAccountCard'
+import { CloudAccountHubCard } from '../components/settings/CloudAccountHubCard'
+import { CloudAdminCampusCard } from '../components/settings/CloudAdminCampusCard'
 
 export function SettingsPage() {
   const { bootstrap, dbHealth, setDbHealth } = useAppStore()
@@ -32,6 +36,11 @@ export function SettingsPage() {
   const activeSemesterId = activeWeek?.semester.id ?? null
   const [editingSemester, setEditingSemester] = useState<Semester | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const [cloudStatus, setCloudStatus] = useState<DesktopCloudStatus | null>(null)
+
+  // 桌面端云账号中心：仅在 Electron 渲染层且 preload 已暴露云能力时展示
+  const supportsCloudAccount =
+    !isWebRuntime && typeof getCloudApi()?.getCloudStatus === 'function'
 
   const [displayName, setDisplayName] = useState('2026-2027 学年第 1 学期')
   const [firstWeekMonday, setFirstWeekMonday] = useState('2026-09-07')
@@ -139,6 +148,17 @@ export function SettingsPage() {
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
           {error}
         </div>
+      )}
+
+      {/* 云账号与三端同步（仅 Electron 桌面端且 preload 已暴露云能力时展示） */}
+      {supportsCloudAccount && <CloudAccountCard onStatusChange={setCloudStatus} />}
+
+      {/* 云账号中心：分享码 / 隐私密钥 / 时机器 / 日历订阅 / 设备会话（已登录时展示） */}
+      {supportsCloudAccount && cloudStatus?.authenticated && <CloudAccountHubCard />}
+
+      {/* 管理员校园共享数据集（仅 admin 角色可见） */}
+      {supportsCloudAccount && cloudStatus?.authStatus?.user?.role === 'admin' && (
+        <CloudAdminCampusCard />
       )}
 
       {/* 多学期管理与 JSON 备份 */}

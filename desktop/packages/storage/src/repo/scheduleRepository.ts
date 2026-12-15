@@ -662,7 +662,7 @@ export class ScheduleRepository {
       SELECT id, semester_id, course_name, note_text, custom_color_index, updated_at
       FROM course_notes
       WHERE semester_id = ?
-      ORDER BY updated_at DESC
+      ORDER BY updated_at DESC, id ASC
       `,
       [semesterId],
     )

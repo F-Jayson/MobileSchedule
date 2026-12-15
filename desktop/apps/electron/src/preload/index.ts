@@ -1,19 +1,30 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   ActiveWeekBundle,
+  AdminCampusStatus,
   AppBootstrapInfo,
   ArrangementDraft,
+  CalendarSubscriptionStatus,
+  CampusAuditLogEntry,
+  CampusManifest,
   CampusSnapshot,
   CampusTask,
   CampusTaskDraft,
   ClassArchiveLoadInfo,
   ClassArchiveTermsOverview,
   ClassTimetableSummary,
+  CloudHistorySnapshotItem,
+  CloudSyncMeta,
+  CloudSyncMode,
   CourseArrangement,
   CourseNote,
   CourseTask,
   CourseTaskDraft,
   DatabaseHealthReport,
+  DesktopCampusCloudSyncResult,
+  DesktopCloudConfig,
+  DesktopCloudStatus,
+  DesktopCloudSyncResult,
   DesktopPreferences,
   DesktopUpdateCheckResult,
   ForecastScheduleResult,
@@ -24,16 +35,24 @@ import type {
   ImportPreviewSummary,
   IndexedRoomDetail,
   IndexedRoomSummary,
+  RedeemedScheduleShare,
+  RedeemedShareSchedule,
   RoomIndexOverview,
   RuntimeCapabilities,
   ScheduleChangeEvent,
   ScheduleChangeTopic,
   ScheduleOverride,
   ScheduleOverrideDraft,
+  ScheduleShareCreated,
+  ScheduleShareSummary,
   SchoolClassScheduleDetail,
   Semester,
   SemesterConfigDraft,
+  ShareKeyCreated,
+  ShareKeyPrivacyMode,
+  ShareKeySummary,
   TodaySchedule,
+  UserSessionSummary,
   WebDavBackupItem,
   WebDavConfig,
   WidgetScheduleData,
@@ -187,9 +206,94 @@ export interface ScheduleDesktopApi {
   backupSemesterToWebDav(semesterId: number): Promise<WebDavBackupItem>
   restoreWebDavBackup(fileName: string): Promise<{ semester: Semester; importedCount: number }>
   deleteWebDavBackup(fileName: string): Promise<void>
+
+  // ---- 云账号与三端课表云同步 ----
+  getCloudConfig(): Promise<DesktopCloudConfig>
+  saveCloudConfig(patch: Partial<DesktopCloudConfig>): Promise<DesktopCloudConfig>
+  getCloudStatus(refreshRemote?: boolean): Promise<DesktopCloudStatus>
+  loginCloudWithOidc(authChannel?: 'primary' | 'cdn'): Promise<DesktopCloudStatus>
+  loginCloudWithDev(input?: {
+    subject?: string
+    nickname?: string
+    email?: string
+    role?: 'user' | 'admin'
+  }): Promise<DesktopCloudStatus>
+  logoutCloud(global?: boolean): Promise<void>
+  getCloudSyncMeta(): Promise<CloudSyncMeta>
+  updateCloudSyncMode(syncMode: CloudSyncMode): Promise<CloudSyncMeta>
+  syncCloudNow(strategy?: 'auto' | 'pull' | 'push'): Promise<DesktopCloudSyncResult>
+
+  listCloudShareKeys(): Promise<ShareKeySummary[]>
+  createCloudShareKey(input?: {
+    label?: string
+    ttlMinutes?: number
+    privacyMode?: ShareKeyPrivacyMode
+    maxUses?: number | null
+  }): Promise<ShareKeyCreated>
+  revokeCloudShareKey(shareKeyId: number): Promise<void>
+  redeemCloudShareKey(key: string): Promise<RedeemedShareSchedule>
+
+  listCloudScheduleShares(): Promise<ScheduleShareSummary[]>
+  createCloudScheduleShare(input?: {
+    semesterId?: number
+    label?: string
+    ttlMinutes?: number
+    maxUses?: number | null
+  }): Promise<ScheduleShareCreated>
+  revokeCloudScheduleShare(shareId: number): Promise<void>
+  redeemCloudScheduleShare(code: string): Promise<RedeemedScheduleShare>
+  importRedeemedScheduleShare(
+    share: RedeemedScheduleShare,
+    activate?: boolean,
+  ): Promise<{ semester: Semester; importedCount: number }>
+
+  listCloudHistorySnapshots(): Promise<CloudHistorySnapshotItem[]>
+  createCloudHistorySnapshot(label?: string): Promise<CloudHistorySnapshotItem>
+  restoreCloudHistorySnapshot(snapshotId: number): Promise<{
+    revision: number
+    contentHash: string
+    semesterCount: number
+    totalCourses: number
+    syncMode: CloudSyncMode
+    message: string
+  }>
+
+  getCloudCalendarSubscription(): Promise<CalendarSubscriptionStatus>
+  enableCloudCalendarSubscription(): Promise<CalendarSubscriptionStatus>
+  rotateCloudCalendarSubscription(): Promise<CalendarSubscriptionStatus>
+  disableCloudCalendarSubscription(): Promise<CalendarSubscriptionStatus>
+
+  listCloudSessions(): Promise<UserSessionSummary[]>
+  revokeCloudSession(sessionId: string): Promise<void>
+  revokeOtherCloudSessions(): Promise<number>
+
+  getCloudCampusManifest(): Promise<CampusManifest | null>
+  syncCloudCampusSnapshot(): Promise<DesktopCampusCloudSyncResult>
+
+  getCloudAdminCampusStatus(): Promise<AdminCampusStatus>
+  uploadCloudAdminCampusSnapshot(rawJson: string, sourceName?: string): Promise<AdminCampusStatus>
+  upsertCloudAdminCampusTerm(input: {
+    rawText: string
+    sourceName?: string
+    yearStart?: number
+    term?: 1 | 2
+    termKey?: string
+    setAsActive?: boolean
+  }): Promise<AdminCampusStatus>
+  activateCloudAdminCampusTerm(termKey: string): Promise<AdminCampusStatus>
+  deleteCloudAdminCampusTerm(termKey: string): Promise<AdminCampusStatus>
+  listCloudAdminAuditLogs(limit?: number): Promise<CampusAuditLogEntry[]>
 }
 
 const scheduleApi: ScheduleDesktopApi = {
+  capabilities: {
+    runtime: 'electron',
+    supportsZhengfangWindow: true,
+    supportsDesktopWidget: true,
+    supportsWebDav: true,
+    canManageCampusArchive: true,
+    supportsCloudAccount: true,
+  },
   getBootstrap: () => ipcRenderer.invoke('app:getBootstrap'),
   checkDatabaseHealth: () => ipcRenderer.invoke('db:healthCheck'),
   pingChangeBus: (topic) => ipcRenderer.invoke('app:pingBus', { topic }),
@@ -306,6 +410,62 @@ const scheduleApi: ScheduleDesktopApi = {
   backupSemesterToWebDav: (semesterId) => ipcRenderer.invoke('webdav:backupSemester', { semesterId }),
   restoreWebDavBackup: (fileName) => ipcRenderer.invoke('webdav:restoreBackup', { fileName }),
   deleteWebDavBackup: (fileName) => ipcRenderer.invoke('webdav:deleteBackup', { fileName }),
+
+  getCloudConfig: () => ipcRenderer.invoke('cloud:getConfig'),
+  saveCloudConfig: (patch) => ipcRenderer.invoke('cloud:saveConfig', patch),
+  getCloudStatus: (refreshRemote = false) =>
+    ipcRenderer.invoke('cloud:getStatus', { refreshRemote }),
+  loginCloudWithOidc: (authChannel = 'primary') =>
+    ipcRenderer.invoke('cloud:loginWithOidc', { authChannel }),
+  loginCloudWithDev: (input = {}) => ipcRenderer.invoke('cloud:loginWithDev', input),
+  logoutCloud: async (global = false) => {
+    await ipcRenderer.invoke('cloud:logout', { global })
+  },
+  getCloudSyncMeta: () => ipcRenderer.invoke('cloud:getSyncMeta'),
+  updateCloudSyncMode: (syncMode) => ipcRenderer.invoke('cloud:updateSyncMode', { syncMode }),
+  syncCloudNow: (strategy = 'auto') => ipcRenderer.invoke('cloud:syncNow', { strategy }),
+
+  listCloudShareKeys: () => ipcRenderer.invoke('cloud:listShareKeys'),
+  createCloudShareKey: (input = {}) => ipcRenderer.invoke('cloud:createShareKey', input),
+  revokeCloudShareKey: (shareKeyId) => ipcRenderer.invoke('cloud:revokeShareKey', { shareKeyId }),
+  redeemCloudShareKey: (key) => ipcRenderer.invoke('cloud:redeemShareKey', { key }),
+
+  listCloudScheduleShares: () => ipcRenderer.invoke('cloud:listScheduleShares'),
+  createCloudScheduleShare: (input = {}) => ipcRenderer.invoke('cloud:createScheduleShare', input),
+  revokeCloudScheduleShare: (shareId) =>
+    ipcRenderer.invoke('cloud:revokeScheduleShare', { shareId }),
+  redeemCloudScheduleShare: (code) => ipcRenderer.invoke('cloud:redeemScheduleShare', { code }),
+  importRedeemedScheduleShare: (share, activate = true) =>
+    ipcRenderer.invoke('cloud:importRedeemedScheduleShare', { share, activate }),
+
+  listCloudHistorySnapshots: () => ipcRenderer.invoke('cloud:listHistorySnapshots'),
+  createCloudHistorySnapshot: (label) =>
+    ipcRenderer.invoke('cloud:createHistorySnapshot', label ? { label } : {}),
+  restoreCloudHistorySnapshot: (snapshotId) =>
+    ipcRenderer.invoke('cloud:restoreHistorySnapshot', { snapshotId }),
+
+  getCloudCalendarSubscription: () => ipcRenderer.invoke('cloud:getCalendarSubscription'),
+  enableCloudCalendarSubscription: () => ipcRenderer.invoke('cloud:enableCalendarSubscription'),
+  rotateCloudCalendarSubscription: () => ipcRenderer.invoke('cloud:rotateCalendarSubscription'),
+  disableCloudCalendarSubscription: () => ipcRenderer.invoke('cloud:disableCalendarSubscription'),
+
+  listCloudSessions: () => ipcRenderer.invoke('cloud:listSessions'),
+  revokeCloudSession: (sessionId) => ipcRenderer.invoke('cloud:revokeSession', { sessionId }),
+  revokeOtherCloudSessions: () => ipcRenderer.invoke('cloud:revokeOtherSessions'),
+
+  getCloudCampusManifest: () => ipcRenderer.invoke('cloud:getCampusManifest'),
+  syncCloudCampusSnapshot: () => ipcRenderer.invoke('cloud:syncCampusSnapshot'),
+
+  getCloudAdminCampusStatus: () => ipcRenderer.invoke('cloud:getAdminCampusStatus'),
+  uploadCloudAdminCampusSnapshot: (rawJson, sourceName) =>
+    ipcRenderer.invoke('cloud:uploadAdminCampusSnapshot', { rawJson, sourceName }),
+  upsertCloudAdminCampusTerm: (input) => ipcRenderer.invoke('cloud:upsertAdminCampusTerm', input),
+  activateCloudAdminCampusTerm: (termKey) =>
+    ipcRenderer.invoke('cloud:activateAdminCampusTerm', { termKey }),
+  deleteCloudAdminCampusTerm: (termKey) =>
+    ipcRenderer.invoke('cloud:deleteAdminCampusTerm', { termKey }),
+  listCloudAdminAuditLogs: (limit) =>
+    ipcRenderer.invoke('cloud:listAdminAuditLogs', limit !== undefined ? { limit } : {}),
 }
 
 contextBridge.exposeInMainWorld('scheduleApi', scheduleApi)

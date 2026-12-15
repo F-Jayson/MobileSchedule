@@ -6,25 +6,271 @@ import {
   type ClassTimetableSummary,
   type ImportCommitReceipt,
   type ImportPreviewSummary,
+  type RedeemedScheduleShare,
+  type SharedScheduleCourseItem,
 } from '@fjnu-schedule/core'
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardCopy,
+  Download,
   DownloadCloud,
   ExternalLink,
   FileJson,
   FolderOpen,
   GraduationCap,
+  Loader2,
   Search,
   ShieldCheck,
+  Ticket,
+  Users,
   XCircle,
 } from 'lucide-react'
 import { useScheduleStore } from '../stores/scheduleStore'
 import { useAppStore } from '../stores/appStore'
+import { describeCloudError, getCloudApi } from '../components/settings/CloudAccountCard'
 
 const WEEKDAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
 /** 班级搜索结果上限；达到上限时界面提示用户细化关键字，避免「静默截断」。 */
 const CLASS_SEARCH_LIMIT = 80
+
+/** 分享码中单条课程的展示文案（周几 · 节次 · 教师 · 地点）。 */
+function describeSharedCourse(course: SharedScheduleCourseItem): string {
+  const sections =
+    course.startSection === course.endSection
+      ? `第 ${course.startSection} 节`
+      : `第 ${course.startSection}-${course.endSection} 节`
+  const parts = [WEEKDAYS[course.dayOfWeek] ?? `周${course.dayOfWeek}`, sections]
+  if (course.teacher) parts.push(course.teacher)
+  if (course.location) parts.push(course.location)
+  return parts.join(' · ')
+}
+
+function sortSharedCourses(courses: SharedScheduleCourseItem[]): SharedScheduleCourseItem[] {
+  return [...courses].sort(
+    (a, b) =>
+      a.dayOfWeek - b.dayOfWeek ||
+      a.startSection - b.startSection ||
+      a.name.localeCompare(b.name, 'zh-CN'),
+  )
+}
+
+/** 分享码格式规整：兼容小写、缺少连字符与漏写 SC- 前缀的粘贴内容。 */
+function normalizeShareCode(raw: string): string {
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (!cleaned) return ''
+  let body = cleaned.startsWith('SC') ? cleaned.slice(2) : cleaned
+  if (body.length > 12 && body.startsWith('SC')) body = body.slice(2)
+  body = body.slice(0, 12)
+  if (body.length === 0) return ''
+  const groups = body.match(/.{1,4}/g) ?? []
+  return `SC-${groups.join('-')}`
+}
+
+/**
+ * 桌面端专属：课表分享码（SC-XXXX-XXXX-XXXX）快速导入面板。
+ *
+ * 仅在 Electron 桌面端且 preload 已暴露 `redeemCloudScheduleShare` 时渲染；
+ * 与 Web 端「课表分享码」面板逻辑一致，但直接落盘到本地 SQLite 学期。
+ */
+function ShareCodeImportCard({ onViewSchedule }: { onViewSchedule: () => void }) {
+  const { refreshAll } = useScheduleStore()
+  const [code, setCode] = useState('')
+  const [preview, setPreview] = useState<RedeemedScheduleShare | null>(null)
+  const [redeeming, setRedeeming] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<{ count: number; semesterName: string } | null>(null)
+
+  const normalizedCode = normalizeShareCode(code)
+  const codeReady = normalizedCode.length === 17
+  const sortedCourses = preview ? sortSharedCourses(preview.courses) : []
+
+  const handleRedeem = async (event?: React.FormEvent) => {
+    event?.preventDefault()
+    const api = getCloudApi()
+    if (!api?.redeemCloudScheduleShare) return
+    setError(null)
+    setSuccess(null)
+    if (!codeReady) {
+      setError('请输入完整的课表分享码（格式：SC-XXXX-XXXX-XXXX）')
+      return
+    }
+    setRedeeming(true)
+    try {
+      setPreview(await api.redeemCloudScheduleShare(normalizedCode))
+    } catch (err) {
+      setPreview(null)
+      setError(describeCloudError(err))
+    } finally {
+      setRedeeming(false)
+    }
+  }
+
+  const handleImport = async () => {
+    const api = getCloudApi()
+    if (!api?.importRedeemedScheduleShare || !preview) return
+    setImporting(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const result = await api.importRedeemedScheduleShare(preview, true)
+      await refreshAll(null)
+      setSuccess({ count: result.importedCount, semesterName: result.semester.displayName })
+    } catch (err) {
+      setError(describeCloudError(err))
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 shadow-2xs dark:border-amber-900/60 dark:bg-amber-950/20">
+      <div className="flex items-center gap-2">
+        <Ticket className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+        <div>
+          <h2 className="text-sm font-semibold">分享码快速导入（SC-XXXX-XXXX-XXXX）</h2>
+          <p className="text-xs text-slate-500">
+            输入同学发给你的分享码即可预览对方课表，并一键导入为本地新学期（免登录可用）
+          </p>
+        </div>
+      </div>
+
+      <form onSubmit={(e) => void handleRedeem(e)} className="mt-3 flex flex-wrap gap-2">
+        <div className="relative min-w-56 flex-1">
+          <ClipboardCopy className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+            onBlur={() => setCode((prev) => normalizeShareCode(prev))}
+            onPaste={(e) => {
+              e.preventDefault()
+              setCode(normalizeShareCode(e.clipboardData.getData('text')))
+            }}
+            placeholder="SC-XXXX-XXXX-XXXX"
+            spellCheck={false}
+            autoComplete="off"
+            maxLength={24}
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 font-mono text-sm tracking-wider uppercase focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={redeeming || !codeReady}
+          className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium text-white shadow-xs disabled:opacity-45"
+          style={{ backgroundColor: 'var(--brand-primary)' }}
+        >
+          {redeeming ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Download className="h-3.5 w-3.5" />
+          )}
+          {redeeming ? '获取中…' : '兑换并预览课表'}
+        </button>
+        {preview && (
+          <button
+            type="button"
+            onClick={() => {
+              setPreview(null)
+              setSuccess(null)
+              setError(null)
+              setCode('')
+            }}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          >
+            清空
+          </button>
+        )}
+      </form>
+
+      {error && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {success && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            导入成功！已把「{success.semesterName}」的 {success.count} 条课程写入本地课表。
+          </span>
+          <button
+            type="button"
+            onClick={onViewSchedule}
+            className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
+          >
+            前往查看课表
+          </button>
+        </div>
+      )}
+
+      {preview && (
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+            <span className="inline-flex items-center gap-1 font-medium">
+              <Users className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              分享人：{preview.ownerNickname || preview.ownerLabel}
+            </span>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] dark:bg-slate-800">
+              {preview.semesterName}
+            </span>
+            <span className="text-[11px] text-slate-500">
+              {preview.courses.length} 门课 · 共 {preview.totalWeeks} 周 · {preview.totalSections} 节/天
+            </span>
+            {preview.label && (
+              <span className="text-[11px] text-slate-400">备注：{preview.label}</span>
+            )}
+          </div>
+
+          {sortedCourses.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400 dark:border-slate-800">
+              该分享码中没有课程
+            </div>
+          ) : (
+            <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white px-3 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+              {sortedCourses.map((course, index) => (
+                <div
+                  key={`${course.name}-${course.dayOfWeek}-${course.startSection}-${index}`}
+                  className="flex items-center justify-between gap-2 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{course.name}</div>
+                    <div className="text-[11px] text-slate-500">{describeSharedCourse(course)}</div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {formatWeekInterval(course.weeks)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={importing || sortedCourses.length === 0}
+              onClick={() => void handleImport()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {importing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {importing ? '导入中…' : '一键导入为新学期'}
+            </button>
+            <span className="text-[11px] text-slate-400">
+              将按分享快照的周次与节次自动创建（或匹配同名）学期并设为当前学期
+            </span>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
 
 export function ImportPage() {
   const { semesters, activeWeek, refreshAll } = useScheduleStore()
@@ -61,6 +307,10 @@ export function ImportPage() {
   const [receipt, setReceipt] = useState<ImportCommitReceipt | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // 桌面端专属：课表分享码（SC-XXXX-XXXX-XXXX）快速导入，仅 Electron 且 preload 暴露兑换能力时可用
+  const supportsShareImport =
+    !isWebRuntime && typeof getCloudApi()?.redeemCloudScheduleShare === 'function'
 
   const effectiveSemesterId =
     targetSemesterId || activeWeek?.semester.id || semesters[0]?.id || 0
@@ -224,6 +474,17 @@ export function ImportPage() {
   }
 
   if (semesters.length === 0) {
+    // 桌面端尚无任何学期时，仍允许先通过分享码一键导入为新学期
+    if (supportsShareImport) {
+      return (
+        <div className="mx-auto flex h-full max-w-5xl flex-col gap-5 overflow-y-auto p-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-500 shadow-2xs dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+            当前还没有任何学期。你可以先用下面的分享码快速导入一份同学的课表，或前往「设置中心」新建学期后再进行教务导入。
+          </div>
+          <ShareCodeImportCard onViewSchedule={() => setActiveTab('schedule')} />
+        </div>
+      )
+    }
     return (
       <div className="flex h-full items-center justify-center p-8 text-sm text-slate-500">
         请先在「周课表」或「设置中心」创建一个目标学期，再进行课表导入。
@@ -285,6 +546,9 @@ export function ImportPage() {
           </select>
         </div>
       </div>
+
+      {/* 桌面端专属：课表分享码快速导入（仅 Electron 且 preload 已暴露分享码兑换能力） */}
+      {supportsShareImport && <ShareCodeImportCard onViewSchedule={() => setActiveTab('schedule')} />}
 
       {error && (
         <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">

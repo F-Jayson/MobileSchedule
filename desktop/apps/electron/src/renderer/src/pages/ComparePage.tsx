@@ -4,8 +4,9 @@ import {
   parseSemesterBackup,
   type CompareParticipant,
 } from '@fjnu-schedule/core'
-import { Trash2, Upload, Users } from 'lucide-react'
+import { KeyRound, Plus, Trash2, Upload, Users } from 'lucide-react'
 import { useScheduleStore } from '../stores/scheduleStore'
+import { describeCloudError, getCloudApi } from '../components/settings/CloudAccountCard'
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
@@ -14,7 +15,13 @@ export function ComparePage() {
   const [week, setWeek] = useState(activeWeek?.schedule.week ?? 1)
   const [extraParticipants, setExtraParticipants] = useState<CompareParticipant[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<string | null>(null)
+  const [peerKeyInput, setPeerKeyInput] = useState('')
+  const [redeeming, setRedeeming] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
+
+  // 桌面端专属：通过云端隐私分享密钥兑换同学课表参与比对
+  const supportsCloudShareKey = typeof getCloudApi()?.redeemCloudShareKey === 'function'
 
   const participants = useMemo<CompareParticipant[]>(() => {
     const list: CompareParticipant[] = []
@@ -37,6 +44,36 @@ export function ComparePage() {
       ),
     [activeWeek?.semester.config?.totalSections, participants, week],
   )
+
+  const handleRedeemPeerKey = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const api = getCloudApi()
+    const raw = peerKeyInput.trim()
+    if (!api?.redeemCloudShareKey || !raw) return
+    setRedeeming(true)
+    setError(null)
+    setFeedback(null)
+    try {
+      const redeemed = await api.redeemCloudShareKey(raw)
+      const privacyTag = redeemed.privacyMode === 'BUSY_ONLY' ? '仅忙闲' : '完整课表'
+      setExtraParticipants((prev) => [
+        ...prev,
+        {
+          id: `key-${Date.now()}-${prev.length}`,
+          name: `${redeemed.ownerLabel}（${privacyTag}）`,
+          arrangements: redeemed.arrangements,
+        },
+      ])
+      setPeerKeyInput('')
+      setFeedback(
+        `已加入「${redeemed.ownerLabel}」的课表参与共同空闲比对（${privacyTag} · ${redeemed.semesterName}）`,
+      )
+    } catch (err) {
+      setError(describeCloudError(err))
+    } finally {
+      setRedeeming(false)
+    }
+  }
 
   const handleAddFriendBackup = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -112,6 +149,52 @@ export function ComparePage() {
           </button>
         </div>
       </div>
+
+      {/* 桌面端专属：通过云端隐私分享密钥添加好友参与比对（仅在 preload 暴露兑换能力时展示） */}
+      {supportsCloudShareKey && (
+        <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 shadow-2xs dark:border-blue-900/60 dark:bg-blue-950/30">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <div>
+              <h2 className="text-sm font-semibold">通过云端隐私分享密钥添加好友</h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                为保护隐私，系统不支持通过账号或邮箱查询他人课表。请让同学在「设置中心 → 云账号中心 →
+                隐私空闲密钥」生成限时密钥发给你，输入后即可加入共同空闲比对（对方可选择仅共享忙闲）。
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={(e) => void handleRedeemPeerKey(e)} className="mt-3 flex flex-wrap gap-2">
+            <div className="relative min-w-56 flex-1">
+              <KeyRound className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={peerKeyInput}
+                onChange={(e) => setPeerKeyInput(e.target.value)}
+                placeholder="输入同学的密钥（如 KB-XXXX-XXXX-XXXX）"
+                spellCheck={false}
+                autoComplete="off"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={redeeming || !peerKeyInput.trim()}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium text-white shadow-xs disabled:opacity-45"
+              style={{ backgroundColor: 'var(--brand-primary)' }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {redeeming ? '校验中…' : '兑换并加入比对'}
+            </button>
+          </form>
+
+          {feedback && (
+            <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+              {feedback}
+            </div>
+          )}
+        </section>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
