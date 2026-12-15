@@ -13,10 +13,18 @@ import sys
 
 INSTALL_SECTION = """### 安装包说明
 
+#### Android 客户端
 - **`arm64-v8a`**（推荐）：适用于绝大多数 64 位安卓手机
 - **`universal`**：全架构通用安装包
 - **`armeabi-v7a`** / **`x86_64`**：适用于旧款 32 位设备或模拟器
-- **`SHA256SUMS.txt`**：安装包完整性校验文件
+
+#### Windows 桌面端（x64）
+- **`FJNU-Schedule-Setup-*-x64.exe`**（推荐）：Windows 安装向导版（支持自选安装路径、创建快捷方式与标准卸载）
+- **`FJNU-Schedule-Portable-*-x64.exe`**：Windows 便携单文件版（免安装，双击即可运行）
+- **`FJNU-Schedule-*-x64.zip`**：免安装绿色压缩包（解压后运行目录内的 `福建师范大学课程表.exe`）
+
+#### 校验文件
+- **`SHA256SUMS.txt`**：Android 与桌面端全部安装包的完整性校验文件
 """
 
 

@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs'
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import {
   FJNU_DEFAULT_TOTAL_SECTIONS,
@@ -18,6 +18,7 @@ import {
   type CourseNote,
   type CourseTask,
   type DatabaseHealthReport,
+  type DesktopUpdateCheckResult,
   type ForecastScheduleResult,
   type ForecastSourceInfo,
   type ForecastTargetOption,
@@ -56,6 +57,8 @@ import type {
   ClassArchiveLoadInfo,
   ClassTimetableArchiveService,
 } from '../services/classTimetableArchiveService.js'
+import { checkForDesktopUpdate } from '../services/desktopUpdateService.js'
+import { isExternalLinkAllowed } from '../utils/externalLink.js'
 
 const PositiveIdSchema = z.number().int().positive()
 
@@ -156,6 +159,18 @@ export function registerIpcHandlers({
   ipcMain.handle('app:pingBus', (_event, rawInput: unknown): ScheduleChangeEvent => {
     const parsed = PingBusSchema.parse(rawInput)
     return changeBus.emitChange(parsed.topic)
+  })
+
+  ipcMain.handle('app:checkUpdate', async (): Promise<DesktopUpdateCheckResult> => {
+    return checkForDesktopUpdate({ currentVersion: app.getVersion() })
+  })
+
+  ipcMain.handle('app:openExternalUrl', async (_event, rawInput: unknown): Promise<void> => {
+    const { url } = z.object({ url: z.string().min(1) }).parse(rawInput)
+    if (!isExternalLinkAllowed(url)) {
+      throw new Error('仅允许使用安全 HTTPS 外链在系统浏览器中打开')
+    }
+    await shell.openExternal(url)
   })
 
   // ---- 学期管理 ----

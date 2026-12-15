@@ -12,6 +12,7 @@
     "generate:icon": "node ./scripts/generate-app-icon.mjs",
     "package:win": "node ./scripts/package-win.mjs",
     "package:win:nsis": "node ./scripts/package-win.mjs --win nsis",
+    "package:win:portable": "node ./scripts/package-win.mjs --win portable zip",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run"
   },

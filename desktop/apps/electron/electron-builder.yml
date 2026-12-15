@@ -18,6 +18,9 @@ win:
   icon: resources/icon.ico
   artifactName: FJNU-Schedule-${version}-${arch}.${ext}
   target:
+    - target: nsis
+      arch:
+        - x64
     - target: portable
       arch:
         - x64

@@ -1,4 +1,4 @@
-name: Release Android APK
+name: Release MobileSchedule (Android & Desktop)
 
 on:
   push:
@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: '发布版本标签（如 v1.6.0）'
+        description: '发布版本标签（如 v1.9.2）'
         required: true
         type: string
       version_code:
-        description: '可选：覆盖 versionCode（留空自动按语义版本递增推导）'
+        description: '可选：覆盖 Android versionCode（留空自动按语义版本递增推导）'
         required: false
         type: string
       prerelease:
@@ -20,7 +20,7 @@ on:
         default: false
         type: boolean
       sync_blog:
-        description: '发布后自动通知 blog.fjayson.com 同步最新 APK'
+        description: '发布后自动通知 blog.fjayson.com 同步最新 Release'
         required: false
         default: true
         type: boolean
@@ -29,8 +29,13 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -77,6 +82,15 @@ jobs:
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
           echo "Resolved release: tag=${TAG_NAME}, versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}, prerelease=${IS_PRE}"
+
+  build-android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    outputs:
+      sign_mode: ${{ steps.signing.outputs.mode }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -130,23 +144,122 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease \
-            -PappVersionName="${{ steps.meta.outputs.version_name }}" \
-            -PappVersionCode="${{ steps.meta.outputs.version_code }}"
+            -PappVersionName="${{ needs.prepare.outputs.version_name }}" \
+            -PappVersionCode="${{ needs.prepare.outputs.version_code }}"
 
-      - name: Collect APKs and generate SHA256SUMS.txt
+      - name: Collect APKs
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p release-assets
-          cp app/build/outputs/apk/release/*.apk release-assets/
-          (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
+          mkdir -p android-assets
+          cp app/build/outputs/apk/release/*.apk android-assets/
+          ls -lh android-assets/
+
+      - name: Upload Android workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks-${{ needs.prepare.outputs.tag_name }}
+          path: android-assets/*.apk
+
+  build-desktop:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable Corepack and pnpm
+        shell: pwsh
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.14.0 --activate
+
+      - name: Install desktop workspace dependencies
+        working-directory: desktop
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+
+      - name: Run desktop typecheck and unit tests
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          pnpm typecheck
+          pnpm test
+
+      - name: Build and package Windows installers (NSIS + Portable + Zip)
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          pnpm build
+          node apps/electron/scripts/package-win.mjs --version "${{ needs.prepare.outputs.version_name }}"
+
+      - name: Smoke test packaged desktop executable
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "desktop/apps/electron/release/win-unpacked/福建师范大学课程表.exe"
+          $smokeDir = Join-Path $env:RUNNER_TEMP "fjnu-desktop-smoke"
+          $outFile = Join-Path $env:RUNNER_TEMP "fjnu-desktop-smoke-out.txt"
+          $errFile = Join-Path $env:RUNNER_TEMP "fjnu-desktop-smoke-err.txt"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--user-data-dir=$smokeDir", "--smoke-test" -RedirectStandardOutput $outFile -RedirectStandardError $errFile -Wait -PassThru
+          if (Test-Path $outFile) { Get-Content $outFile -Raw }
+          if (Test-Path $errFile) { Get-Content $errFile -Raw }
+          if ($proc.ExitCode -ne 0) {
+            throw "Desktop smoke test failed with exit code $($proc.ExitCode)"
+          }
+
+      - name: Collect Windows desktop artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop-assets | Out-Null
+          Copy-Item "desktop/apps/electron/release/FJNU-Schedule-Setup-*.exe" desktop-assets/
+          Copy-Item "desktop/apps/electron/release/FJNU-Schedule-Portable-*.exe" desktop-assets/
+          Copy-Item "desktop/apps/electron/release/FJNU-Schedule-*.zip" desktop-assets/
+          Get-ChildItem desktop-assets/
+
+      - name: Upload Desktop workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-${{ needs.prepare.outputs.tag_name }}
+          path: desktop-assets/*
+
+  publish-release:
+    needs: [prepare, build-android, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apks-${{ needs.prepare.outputs.tag_name }}
+          path: release-assets
+
+      - name: Download Desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows-${{ needs.prepare.outputs.tag_name }}
+          path: release-assets
+
+      - name: Generate unified SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum *.apk *.exe *.zip > SHA256SUMS.txt)
           ls -lh release-assets/
           cat release-assets/SHA256SUMS.txt
 
-      - name: Upload Release APKs as workflow artifact
+      - name: Upload unified release workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mobileschedule-${{ steps.meta.outputs.tag_name }}-apks
+          name: mobileschedule-${{ needs.prepare.outputs.tag_name }}-release-assets
           path: release-assets/*
 
       - name: Create or update GitHub Release
@@ -155,32 +268,40 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${{ steps.meta.outputs.tag_name }}"
-          VER="${{ steps.meta.outputs.version_name }}"
-          CODE="${{ steps.meta.outputs.version_code }}"
-          SIGN_MODE="${{ steps.signing.outputs.mode }}"
+          TAG="${{ needs.prepare.outputs.tag_name }}"
+          VER="${{ needs.prepare.outputs.version_name }}"
+          CODE="${{ needs.prepare.outputs.version_code }}"
+          SIGN_MODE="${{ needs.build-android.outputs.sign_mode }}"
 
-          SIGN_NOTE="已使用正式发布密钥签名（支持平滑覆盖升级）。"
+          SIGN_NOTE="Android 端已使用正式发布密钥签名（支持平滑覆盖升级）；Windows 桌面端未配置代码签名证书。"
           if [ "$SIGN_MODE" != "release" ]; then
-            SIGN_NOTE="⚠️ 当前使用 CI 临时 Debug 密钥签名（建议在仓库 Secrets 配置正式 ANDROID_KEYSTORE_* 以支持平滑覆盖升级）。"
+            SIGN_NOTE="⚠️ Android 端当前使用 CI 临时 Debug 密钥签名（建议在仓库 Secrets 配置正式 ANDROID_KEYSTORE_* 以支持平滑覆盖升级）；Windows 桌面端未配置代码签名证书。"
           fi
 
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
           NOTES_JSON=".github/release/${TAG}.json"
           if [ -f "$NOTES_JSON" ]; then
-            # 该版本在仓库内维护了发布说明时以它为准（强制更新等声明写在 JSON 中，逐版本维护）
             python3 .github/release/render-notes.py "$NOTES_JSON" "$TAG" "$CODE" "$SIGN_NOTE" > "$NOTES_FILE"
           else
             cat > "$NOTES_FILE" <<EOF
-          ## 福建师范大学课程表 ${TAG}（versionCode: ${CODE}）
+          ## 福建师范大学课程表 ${TAG}（Android versionCode: ${CODE}）
 
           ${SIGN_NOTE}
 
           ### 安装包说明
+
+          #### Android 客户端
           - **\`arm64-v8a\`**（推荐）：适用于绝大多数 64 位安卓手机
           - **\`universal\`**：全架构通用安装包
           - **\`armeabi-v7a\`** / **\`x86_64\`**：适用于旧款 32 位设备或模拟器
-          - **\`SHA256SUMS.txt\`**：安装包完整性校验文件
+
+          #### Windows 桌面端（x64）
+          - **\`FJNU-Schedule-Setup-${VER}-x64.exe\`**（推荐）：Windows 安装向导版（支持自选安装路径、快捷方式与标准卸载）
+          - **\`FJNU-Schedule-Portable-${VER}-x64.exe\`**：Windows 便携单文件版（免安装，双击直接运行）
+          - **\`FJNU-Schedule-${VER}-x64.zip\`**：免安装绿色压缩包（解压后运行目录内的 \`福建师范大学课程表.exe\`）
+
+          #### 校验文件
+          - **\`SHA256SUMS.txt\`**：Android 与桌面端全部安装包的完整性校验文件
 
           EOF
           fi
@@ -193,7 +314,7 @@ jobs:
           fi
 
           PRE_FLAG=""
-          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+          if [ "${{ needs.prepare.outputs.prerelease }}" = "true" ]; then
             PRE_FLAG="--prerelease"
           fi
 
@@ -208,7 +329,7 @@ jobs:
               $PRE_FLAG
           fi
 
-      - name: Trigger myblog automatic APK mirror sync
+      - name: Trigger myblog automatic mirror sync
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.sync_blog }}
         env:
           SYNC_TOKEN: ${{ secrets.BLOG_RELEASE_SYNC_TOKEN }}
@@ -222,7 +343,7 @@ jobs:
           fi
           PRIMARY_URL="${SYNC_URL_PRIMARY:-https://blog.fjayson.com/api/app/schedule/sync-github}"
           FALLBACK_URL="https://cdn-blog.fjayson.com/api/app/schedule/sync-github"
-          PAYLOAD=$(printf '{"tag":"%s","versionCode":%s}' "${{ steps.meta.outputs.tag_name }}" "${{ steps.meta.outputs.version_code }}")
+          PAYLOAD=$(printf '{"tag":"%s","versionCode":%s}' "${{ needs.prepare.outputs.tag_name }}" "${{ needs.prepare.outputs.version_code }}")
 
           echo "Notifying primary blog sync endpoint: ${PRIMARY_URL}"
           if curl -fsS --max-time 180 -X POST "${PRIMARY_URL}" \

@@ -19,6 +19,7 @@ import {
 import { useAppStore } from '../stores/appStore'
 import { useScheduleStore } from '../stores/scheduleStore'
 import { DesktopFeaturesCard } from '../components/settings/DesktopFeaturesCard'
+import { DesktopUpdateCard } from '../components/settings/DesktopUpdateCard'
 import { WebDavSyncCard } from '../components/settings/WebDavSyncCard'
 
 export function SettingsPage() {
@@ -363,6 +364,11 @@ export function SettingsPage() {
 
       {/* 桌面挂件、托盘与课前提醒（仅 Electron 桌面端展示） */}
       {supportsDesktopWidget && <DesktopFeaturesCard />}
+
+      {/* 桌面端版本检查与更新（仅 Electron 桌面端展示） */}
+      {!isWebRuntime && typeof window.scheduleApi?.checkDesktopUpdate === 'function' && (
+        <DesktopUpdateCard currentVersion={bootstrap?.appVersion} />
+      )}
 
       {/* WebDAV 云备份同步 */}
       <WebDavSyncCard />

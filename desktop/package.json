@@ -14,6 +14,7 @@
     "start:server": "pnpm --filter @fjnu-schedule/server start",
     "package:win": "pnpm build && pnpm --filter @fjnu-schedule/desktop package:win",
     "package:win:nsis": "pnpm build && pnpm --filter @fjnu-schedule/desktop package:win:nsis",
+    "package:win:portable": "pnpm build && pnpm --filter @fjnu-schedule/desktop package:win:portable",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test"
   }

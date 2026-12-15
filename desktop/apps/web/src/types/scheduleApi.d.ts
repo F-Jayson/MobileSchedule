@@ -14,6 +14,7 @@ import type {
   CourseTaskDraft,
   DatabaseHealthReport,
   DesktopPreferences,
+  DesktopUpdateCheckResult,
   ForecastScheduleResult,
   ForecastSourceInfo,
   ForecastTargetOption,
@@ -44,6 +45,8 @@ export interface ScheduleWebApi {
   checkDatabaseHealth(): Promise<DatabaseHealthReport>
   pingChangeBus(topic: ScheduleChangeTopic): Promise<ScheduleChangeEvent>
   onScheduleChanged(listener: (event: ScheduleChangeEvent) => void): () => void
+  checkDesktopUpdate?: () => Promise<DesktopUpdateCheckResult>
+  openExternalUrl?: (url: string) => Promise<void>
 
   listSemesters(): Promise<Semester[]>
   getActiveSemester(): Promise<Semester | null>

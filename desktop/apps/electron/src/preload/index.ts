@@ -15,6 +15,7 @@ import type {
   CourseTaskDraft,
   DatabaseHealthReport,
   DesktopPreferences,
+  DesktopUpdateCheckResult,
   ForecastScheduleResult,
   ForecastSourceInfo,
   ForecastTargetOption,
@@ -45,6 +46,8 @@ export interface ScheduleDesktopApi {
   checkDatabaseHealth(): Promise<DatabaseHealthReport>
   pingChangeBus(topic: ScheduleChangeTopic): Promise<ScheduleChangeEvent>
   onScheduleChanged(listener: (event: ScheduleChangeEvent) => void): () => void
+  checkDesktopUpdate?: () => Promise<DesktopUpdateCheckResult>
+  openExternalUrl?: (url: string) => Promise<void>
 
   listSemesters(): Promise<Semester[]>
   getActiveSemester(): Promise<Semester | null>
@@ -190,6 +193,8 @@ const scheduleApi: ScheduleDesktopApi = {
   getBootstrap: () => ipcRenderer.invoke('app:getBootstrap'),
   checkDatabaseHealth: () => ipcRenderer.invoke('db:healthCheck'),
   pingChangeBus: (topic) => ipcRenderer.invoke('app:pingBus', { topic }),
+  checkDesktopUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
+  openExternalUrl: (url) => ipcRenderer.invoke('app:openExternalUrl', { url }),
   onScheduleChanged: (listener) => {
     const wrapped = (_ipcEvent: Electron.IpcRendererEvent, payload: ScheduleChangeEvent) => {
       listener(payload)
