@@ -184,19 +184,33 @@ jobs:
         shell: pwsh
         run: pnpm install --frozen-lockfile
 
-      - name: Run desktop typecheck and unit tests
-        working-directory: desktop
-        shell: pwsh
-        run: |
-          pnpm typecheck
-          pnpm test
-
-      - name: Build and package Windows installers (NSIS + Portable + Zip)
+      - name: Build workspace packages and desktop app
         working-directory: desktop
         shell: pwsh
         run: |
           pnpm build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run desktop typecheck
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          pnpm typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run desktop unit tests
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          pnpm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Windows installers (NSIS + Portable + Zip)
+        working-directory: desktop
+        shell: pwsh
+        run: |
           node apps/electron/scripts/package-win.mjs --version "${{ needs.prepare.outputs.version_name }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Smoke test packaged desktop executable
         shell: pwsh
