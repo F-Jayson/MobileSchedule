@@ -290,8 +290,13 @@ class CampusSchedulesViewModel @Inject constructor(
             val hadTerm = _state.value.selectedTermKey.isNotBlank()
             val termSwitched = loadTermsInternal()
             // 首次进入（原来没有学期）或旧学期下线被切到新默认学期：按当前标签页重新加载数据。
-            if (_state.value.selectedTermKey.isNotBlank() && (!hadTerm || termSwitched)) {
-                loadTabData(_state.value.tab)
+            // 前瞻课表由 init 并行启动的 loadForecastTargets() 驱动，首次 loadTerms 不再重复触发，
+            // 避免打断或二次请求 /forecast/targets。
+            val currentTab = _state.value.tab
+            if (_state.value.selectedTermKey.isNotBlank() &&
+                ((!hadTerm && currentTab != CampusSchedulesTab.FORECAST) || termSwitched)
+            ) {
+                loadTabData(currentTab)
             }
         }
     }

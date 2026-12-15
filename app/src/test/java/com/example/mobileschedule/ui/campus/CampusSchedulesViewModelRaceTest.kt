@@ -8,6 +8,7 @@ import com.example.mobileschedule.data.campus.CampusRemoteClient
 import com.example.mobileschedule.data.campus.CampusRoomSummary
 import com.example.mobileschedule.data.cloud.CloudAccountStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -53,7 +54,18 @@ class CampusSchedulesViewModelRaceTest {
 
     @After
     fun tearDown() {
-        createdViewModels.forEach { runCatching { it.viewModelScope.cancel() } }
+        createdViewModels.forEach { vm -> runCatching { vm.viewModelScope.cancel() } }
+        val deadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < deadline) {
+            mainDispatcherRule.dispatcher.scheduler.runCurrent()
+            val allDone = createdViewModels.all { vm ->
+                val job = vm.viewModelScope.coroutineContext[Job]
+                job == null || job.isCompleted
+            }
+            if (allDone) break
+            Thread.sleep(5)
+        }
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
         createdViewModels.clear()
         runCatching { server.shutdown() }
     }
@@ -433,7 +445,7 @@ class CampusSchedulesViewModelRaceTest {
             }
         }
         val vm = viewModel("forecast")
-        awaitUntil { vm.state.value.forecastError != null }
+        awaitUntil { !vm.state.value.termsLoading && vm.state.value.forecastError != null }
 
         assertEquals("", vm.state.value.selectedTargetKey)
         assertNotNull(vm.state.value.forecastError)
@@ -449,7 +461,7 @@ class CampusSchedulesViewModelRaceTest {
             }
         }
         val vm = viewModel("forecast")
-        awaitUntil { vm.state.value.forecastError == CampusSchedulesViewModel.PUBLISH_HINT }
+        awaitUntil { !vm.state.value.termsLoading && vm.state.value.forecastError == CampusSchedulesViewModel.PUBLISH_HINT }
 
         assertEquals(CampusSchedulesViewModel.PUBLISH_HINT, vm.state.value.forecastError)
     }
@@ -457,14 +469,15 @@ class CampusSchedulesViewModelRaceTest {
     @Test
     fun loadForecastOptionsFallsBackToLoadingTargetsWhenTargetKeyIsBlank() = runTest {
         val targetCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val targetsPublished = java.util.concurrent.atomic.AtomicBoolean(false)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
                 return when {
                     path.startsWith("/api/v1/campus/terms") -> json(termsBody("2025-2"))
                     path.startsWith("/api/v1/campus/forecast/targets") -> {
-                        val n = targetCalls.incrementAndGet()
-                        if (n == 1) json("[]") else json(targetsBody("2026-1"))
+                        targetCalls.incrementAndGet()
+                        if (!targetsPublished.get()) json("[]") else json(targetsBody("2026-1"))
                     }
                     path.startsWith("/api/v1/campus/forecast/options") ->
                         json(optionsBody("计算机学院", "软件工程"))
@@ -473,11 +486,13 @@ class CampusSchedulesViewModelRaceTest {
             }
         }
         val vm = viewModel("forecast")
-        awaitUntil { vm.state.value.forecastError == CampusSchedulesViewModel.PUBLISH_HINT }
+        awaitUntil { !vm.state.value.termsLoading && vm.state.value.forecastError == CampusSchedulesViewModel.PUBLISH_HINT }
         assertEquals("", vm.state.value.selectedTargetKey)
         assertEquals(CampusSchedulesViewModel.PUBLISH_HINT, vm.state.value.forecastError)
+        assertEquals(1, targetCalls.get())
 
-        // 目标键为空时再次请求选项，应回退去重新拉目标清单而不是静默空转。
+        // 服务端随后发布前瞻目标；目标键为空时再次请求选项，应回退去重新拉目标清单而不是静默空转。
+        targetsPublished.set(true)
         vm.loadForecastOptions()
         awaitUntil { vm.state.value.selectedTargetKey == "2026-1" && vm.state.value.forecastOptions.isNotEmpty() }
 
